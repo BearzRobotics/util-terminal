@@ -10,6 +10,7 @@ const getopt = core.getopt;
 const caps = @import("../../terminal/capabilities.zig");
 const detect = @import("../../terminal/detection/detect.zig");
 const kitty_checks = @import("../../terminal/verify/kitty_graphics.zig");
+const keyboard_checks = @import("../../terminal/verify/keyboard.zig");
 const Session = @import("../../terminal/session.zig").Session;
 const SessionError = @import("../../terminal/session.zig").Error;
 const root = @import("../../root.zig");
@@ -22,7 +23,10 @@ const help_text =
     \\the terminal do the work and reads its reply. Nothing visible is drawn and
     \\whatever was created is deleted again.
     \\
-    \\  graphics            Kitty graphics protocol features (the default)
+    \\  graphics            Kitty graphics protocol features
+    \\  keyboard            Kitty keyboard protocol and input modes
+    \\
+    \\With no group, every group runs.
     \\
     \\  -t, --timeout=MS    wait at most MS milliseconds of silence for a reply
     \\                        (1-60000, default 500)
@@ -63,9 +67,15 @@ pub fn main(ctx: cli.Context) u8 {
         getopt.usageError(ctx, "extra operand '{s}'", .{operands[1]});
         return 2;
     }
-    if (operands.len == 1 and !std.mem.eql(u8, operands[0], "graphics")) {
-        getopt.usageError(ctx, "unknown test group '{s}' (known: graphics)", .{operands[0]});
-        return 2;
+    var want_graphics = true;
+    var want_keyboard = true;
+    if (operands.len == 1) {
+        want_graphics = std.mem.eql(u8, operands[0], "graphics");
+        want_keyboard = std.mem.eql(u8, operands[0], "keyboard");
+        if (!want_graphics and !want_keyboard) {
+            getopt.usageError(ctx, "unknown test group '{s}' (known: graphics, keyboard)", .{operands[0]});
+            return 2;
+        }
     }
 
     const hints = caps.Hints.fromEnv(ctx, cli.getenv);
@@ -78,9 +88,9 @@ pub fn main(ctx: cli.Context) u8 {
     };
     // Results are collected while the terminal is in raw mode and printed
     // after it is restored, so output never mixes with the terminal's replies.
-    var report: [2048]u8 = undefined;
+    var report: [4096]u8 = undefined;
     var rw = Io.Writer.fixed(&report);
-    const status = runGraphics(&session, hints, timeout_ms, &rw);
+    const status = runGroups(&session, hints, timeout_ms, &rw, want_graphics, want_keyboard);
     session.close();
     const result = status catch {
         cli.warn(ctx, "terminal I/O failed", .{});
@@ -92,6 +102,42 @@ pub fn main(ctx: cli.Context) u8 {
 }
 
 const Status = enum { all_passed, some_failed, interrupted };
+
+fn runGroups(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.Writer, graphics: bool, keyboard: bool) SessionError!Status {
+    var all = true;
+    if (graphics) switch (try runGraphics(session, hints, timeout_ms, out)) {
+        .all_passed => {},
+        .some_failed => all = false,
+        .interrupted => return .interrupted,
+    };
+    if (keyboard) switch (try runKeyboard(session, timeout_ms, out)) {
+        .all_passed => {},
+        .some_failed => all = false,
+        .interrupted => return .interrupted,
+    };
+    return if (all) .all_passed else .some_failed;
+}
+
+/// Run the keyboard and input-mode checks, appending one line per check.
+fn runKeyboard(session: *Session, timeout_ms: i32, out: *Io.Writer) SessionError!Status {
+    var buf: [1024]u8 = undefined;
+    var all = true;
+    const Check = struct { name: []const u8, result: kitty_checks.Result };
+    const checks = [_]Check{
+        .{ .name = "kitty keyboard flags push/pop", .result = keyboard_checks.kittyKeyboardPushPop(session, timeout_ms, &buf) catch |e| return keyError(e) },
+        .{ .name = "bracketed paste (2004) set/reset", .result = keyboard_checks.modeSetReset(session, timeout_ms, &buf, 2004) catch |e| return keyError(e) },
+        .{ .name = "focus events (1004) set/reset", .result = keyboard_checks.modeSetReset(session, timeout_ms, &buf, 1004) catch |e| return keyError(e) },
+    };
+    for (checks) |c| {
+        line(out, c.name, c.result) catch return error.WriteFailed;
+        if (c.result.outcome != .pass) all = false;
+    }
+    return if (all) .all_passed else .some_failed;
+}
+
+fn keyError(e: SessionError) SessionError!Status {
+    return if (e == error.Interrupted) .interrupted else e;
+}
 
 /// Run the Kitty graphics checks, appending one line per check to `out`.
 fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.Writer) SessionError!Status {

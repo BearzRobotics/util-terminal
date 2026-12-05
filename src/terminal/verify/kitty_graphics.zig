@@ -17,23 +17,8 @@ const format = @import("../../media/image/format.zig");
 const Session = @import("../session.zig").Session;
 const SessionError = @import("../session.zig").Error;
 
-pub const Outcome = enum {
-    /// The terminal accepted the command and said so.
-    pass,
-    /// The terminal replied with an error.
-    fail,
-    /// The terminal did not reply to the command.
-    no_reply,
-    /// Not run because a check it depends on did not pass.
-    skipped,
-};
-
-pub const Result = struct {
-    outcome: Outcome,
-    /// The terminal's message (`OK`, or an error text). Untrusted bytes that
-    /// borrow from the caller's buffer; empty when there was no reply.
-    message: []const u8 = "",
-};
+pub const Outcome = @import("result.zig").Outcome;
+pub const Result = @import("result.zig").Result;
 
 pub const Options = struct {
     mode: passthrough.Mode = .none,
