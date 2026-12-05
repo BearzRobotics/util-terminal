@@ -24,6 +24,8 @@ pub const Outcome = enum {
     fail,
     /// The terminal did not reply to the command.
     no_reply,
+    /// Not run because a check it depends on did not pass.
+    skipped,
 };
 
 pub const Result = struct {
@@ -45,29 +47,33 @@ pub const check_id: u32 = 7001;
 /// Send `request` (already complete, including any passthrough wrapping) and
 /// return the reply to image `id`, or null if none arrives. Outside a
 /// multiplexer a trailing DA1 query ends the wait as soon as the terminal has
-/// processed the command, because replies come back in order; inside tmux the
+/// processed the command, because replies come back in order, and its reply
+/// is always consumed; inside tmux the
 /// reply may arrive after tmux's own DA1 answer, so only the idle timeout
 /// ends the wait.
-fn exchange(session: *Session, request: []const u8, o: Options, id: u32, buf: []u8) SessionError!?kitty.Reply {
+fn exchange(session: *Session, request: []const u8, o: Options, id: u32, placement: ?u32, buf: []u8) SessionError!?kitty.Reply {
     try session.write(request);
     const sentinel = o.mode == .none;
     if (sentinel) try session.write(queries.da1_request);
     var len: usize = 0;
     while (len < buf.len) {
-        if (findReply(buf[0..len], id)) |r| return r;
-        if (sentinel and probe.complete(buf[0..len])) return null;
+        // With a sentinel, read until its reply: it is the last thing sent, so
+        // nothing of this exchange may be left over to confuse the next one.
+        if (sentinel) {
+            if (probe.complete(buf[0..len])) return findReply(buf[0..len], id, placement);
+        } else if (findReply(buf[0..len], id, placement)) |r| return r;
         const n = try session.read(buf[len..], o.idle_timeout_ms);
-        if (n == 0) return null;
+        if (n == 0) break;
         len += n;
     }
-    return findReply(buf[0..len], id);
+    return findReply(buf[0..len], id, placement);
 }
 
-fn findReply(bytes: []const u8, id: u32) ?kitty.Reply {
+fn findReply(bytes: []const u8, id: u32, placement: ?u32) ?kitty.Reply {
     var s = reply.Scanner.init(bytes);
     while (s.next()) |item| switch (item) {
         .apc => |body| if (kitty.parseReply(body)) |r| {
-            if (r.id == id) return r;
+            if (r.id == id and (placement == null or r.placement == placement)) return r;
         },
         else => {},
     };
@@ -92,7 +98,37 @@ pub fn transmit(session: *Session, o: Options, buf: []u8) SessionError!Result {
         .quiet = false,
         .passthrough = o.mode,
     }) catch unreachable;
-    return result(try exchange(session, w.buffered(), o, check_id, buf));
+    return result(try exchange(session, w.buffered(), o, check_id, null, buf));
+}
+
+/// Placement ids used by the checks.
+pub const place_id: u32 = 1;
+pub const crop_id: u32 = 2;
+
+/// Place the stored image at the cursor, one cell wide and high, without
+/// moving the cursor, and wait for the terminal to accept it. Must follow a
+/// passing `transmit`. The placement shows for an instant until
+/// `deleteCheckImage` removes it.
+pub fn place(session: *Session, o: Options, buf: []u8) SessionError!Result {
+    return placeWith(session, o, buf, .{ .placement_id = place_id, .columns = 1, .rows = 1, .quiet = false }, place_id);
+}
+
+/// As `place`, showing only the top-left pixel of the image.
+pub fn placeCropped(session: *Session, o: Options, buf: []u8) SessionError!Result {
+    return placeWith(session, o, buf, .{
+        .placement_id = crop_id,
+        .columns = 1,
+        .rows = 1,
+        .crop = .{ .x = 0, .y = 0, .width = 1, .height = 1 },
+        .quiet = false,
+    }, crop_id);
+}
+
+fn placeWith(session: *Session, o: Options, buf: []u8, p: kitty.Placement, pid: u32) SessionError!Result {
+    var req_buf: [512]u8 = undefined;
+    var w = Io.Writer.fixed(&req_buf);
+    kitty.writePlace(&w, check_id, p, o.mode) catch unreachable;
+    return result(try exchange(session, w.buffered(), o, check_id, pid, buf));
 }
 
 /// Remove the image stored by the checks (no reply wanted).
@@ -106,11 +142,11 @@ pub fn deleteCheckImage(session: *Session, o: Options) SessionError!void {
 test "findReply matches only the wanted id" {
     const t = std.testing;
     const bytes = "\x1b_Gi=5;OK\x1b\\\x1b_Gi=7001;ENOENT:gone\x1b\\";
-    const r = findReply(bytes, 7001).?;
+    const r = findReply(bytes, 7001, null).?;
     try t.expect(!r.ok);
     try t.expectEqualStrings("ENOENT:gone", r.message);
-    try t.expect(findReply(bytes, 9) == null);
-    try t.expect(findReply("\x1b[?62c", 5) == null);
+    try t.expect(findReply(bytes, 9, null) == null);
+    try t.expect(findReply("\x1b[?62c", 5, null) == null);
 }
 
 test "result maps replies to outcomes" {
@@ -118,4 +154,12 @@ test "result maps replies to outcomes" {
     try t.expectEqual(Outcome.no_reply, result(null).outcome);
     try t.expectEqual(Outcome.pass, result(kitty.parseReply("Gi=1;OK")).outcome);
     try t.expectEqual(Outcome.fail, result(kitty.parseReply("Gi=1;EINVAL:bad")).outcome);
+}
+
+test "findReply distinguishes placements of the same image" {
+    const t = std.testing;
+    const bytes = "\x1b_Gi=7001,p=1;OK\x1b\\\x1b_Gi=7001,p=2;EINVAL:bad crop\x1b\\";
+    try t.expect(findReply(bytes, 7001, 1).?.ok);
+    try t.expect(!findReply(bytes, 7001, 2).?.ok);
+    try t.expect(findReply(bytes, 7001, 3) == null);
 }

@@ -16,6 +16,9 @@ As part of the multicall binary: `util-terminal test [OPTIONS]`. The standalone 
 
 Each check prints one line:
 
+SKIP
+: Not run, because a check it depends on did not pass.
+
 PASS
 : The terminal accepted the command and said so (`OK`).
 
@@ -25,12 +28,12 @@ FAIL
 NONE
 : The terminal did not reply. Inside a multiplexer that discards the command this is expected; see LIMITATIONS.
 
-Nothing visible is drawn, and whatever a check created is deleted again.
+Whatever a check created is deleted again. Placement checks show a one-cell image at the cursor for an instant.
 
 ## Test groups
 
 graphics
-: Kitty graphics protocol features. This is the default and, so far, the only group. Checks: transmission of a PNG (`a=t`).
+: Kitty graphics protocol features. This is the default and, so far, the only group. Checks: transmission of a PNG (`a=t`), placement of the stored image (`a=p`), placement with a crop (`x,y,w,h`).
 
 # OPTIONS
 
@@ -72,7 +75,7 @@ Linux (tested). Tested terminals are listed in `docs/protocols/graphics.md`. Com
 
 # LIMITATIONS
 
-- Only one check exists so far (transmission); placement, cropping, deletion and multiple images are planned.
+- Placement, crop and transmission are checked by the terminal's `OK` reply only; whether the picture appears correctly is not verified (visual checks are planned). Deletion and multiple images are planned.
 - Outside a multiplexer a final DA1 query ends the wait as soon as the terminal has answered. Inside tmux the wrapped command may be answered later or never (needs `allow-passthrough on`), so the whole idle timeout is waited. Inside GNU screen the checks report NONE.
 
 # SEE ALSO

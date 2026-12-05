@@ -25,14 +25,16 @@ Not implemented. `icat` selects and refuses them explicitly (exit 5).
 
 ## `test graphics` results (2026-12-05)
 
-Functional check: transmit a 2x2 PNG with `a=t,i=7001` and read the reply (see `docs/manpages/test.md`).
+Functional checks (see `docs/manpages/test.md`): transmit a 2x2 PNG (`a=t,i=7001`), place it 1x1 cells (`a=p`), place it with a 1x1 pixel crop; each is judged by the terminal's `OK` reply only.
 
-| Environment | `ttest graphics` |
-|---|---|
-| Kitty 0.45.0 | PASS |
-| Ghostty | PASS |
-| XTerm | NONE (no reply; exit 1) |
-| tmux 3.6 in Kitty, `allow-passthrough on` | PASS |
-| tmux 3.6 in Kitty, `allow-passthrough off` | NONE |
+| Environment | transmit | placement | placement + crop |
+|---|---|---|---|
+| Kitty 0.45.0 (3 runs) | PASS | PASS | PASS |
+| Ghostty | PASS | PASS | PASS |
+| XTerm | NONE | SKIP | SKIP |
+| tmux 3.6 in Kitty, `allow-passthrough on` | PASS | PASS | PASS |
+| tmux 3.6 in Kitty, `allow-passthrough off` | NONE | SKIP | SKIP |
+
+Lesson recorded: a command followed by a DA1 sentinel must read through the DA1 reply even when the graphics reply came first; otherwise the stale DA1 ends the next exchange early (Kitty then showed a spurious NONE for placement).
 
 Other terminals have not been run through `test` yet.

@@ -78,7 +78,7 @@ pub fn main(ctx: cli.Context) u8 {
     };
     // Results are collected while the terminal is in raw mode and printed
     // after it is restored, so output never mixes with the terminal's replies.
-    var report: [1024]u8 = undefined;
+    var report: [2048]u8 = undefined;
     var rw = Io.Writer.fixed(&report);
     const status = runGraphics(&session, hints, timeout_ms, &rw);
     session.close();
@@ -104,7 +104,23 @@ fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.W
         else => |other| return other,
     };
     line(out, "kitty transmit (a=t, PNG)", r) catch return error.WriteFailed;
-    if (r.outcome != .pass) all = false;
+    const stored = r.outcome == .pass;
+    if (!stored) all = false;
+
+    // Checks that need the stored image.
+    const Dependent = struct { name: []const u8, run: *const fn (*Session, kitty_checks.Options, []u8) SessionError!kitty_checks.Result };
+    const dependent = [_]Dependent{
+        .{ .name = "kitty placement (a=p, 1x1 cells)", .run = &kitty_checks.place },
+        .{ .name = "kitty placement with crop (x,y,w,h)", .run = &kitty_checks.placeCropped },
+    };
+    for (dependent) |d| {
+        const dr: kitty_checks.Result = if (stored) d.run(session, o, &reply_buf) catch |e| switch (e) {
+            error.Interrupted => return .interrupted,
+            else => |other| return other,
+        } else .{ .outcome = .skipped };
+        line(out, d.name, dr) catch return error.WriteFailed;
+        if (dr.outcome != .pass) all = false;
+    }
 
     kitty_checks.deleteCheckImage(session, o) catch |e| switch (e) {
         error.Interrupted => return .interrupted,
@@ -118,11 +134,14 @@ fn line(w: *Io.Writer, name: []const u8, r: kitty_checks.Result) error{WriteFail
         .pass => "PASS",
         .fail => "FAIL",
         .no_reply => "NONE",
+        .skipped => "SKIP",
     };
     w.print("{s}  {s}", .{ label, name }) catch return error.WriteFailed;
     if (r.outcome == .fail) {
         w.writeAll(": ") catch return error.WriteFailed;
         for (r.message) |b| w.writeByte(if (b < 0x20 or b == 0x7f) '?' else b) catch return error.WriteFailed;
+    } else if (r.outcome == .skipped) {
+        w.writeAll(": needs the transmission check to pass") catch return error.WriteFailed;
     } else if (r.outcome == .no_reply) {
         w.writeAll(": the terminal did not reply") catch return error.WriteFailed;
     }
@@ -136,5 +155,6 @@ test "line formats each outcome and sanitises the terminal's message" {
     try line(&w, "x", .{ .outcome = .pass, .message = "OK" });
     try line(&w, "y", .{ .outcome = .fail, .message = "E\x1b[2JBAD" });
     try line(&w, "z", .{ .outcome = .no_reply });
-    try t.expectEqualStrings("PASS  x\nFAIL  y: E?[2JBAD\nNONE  z: the terminal did not reply\n", w.buffered());
+    try line(&w, "s", .{ .outcome = .skipped });
+    try t.expectEqualStrings("PASS  x\nFAIL  y: E?[2JBAD\nNONE  z: the terminal did not reply\nSKIP  s: needs the transmission check to pass\n", w.buffered());
 }
