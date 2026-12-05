@@ -25,15 +25,16 @@ Not implemented. `icat` selects and refuses them explicitly (exit 5).
 
 ## `test graphics` results (2026-12-05)
 
-Functional checks (see `docs/manpages/test.md`): transmit a 2x2 PNG (`a=t,i=7001`), place it 1x1 cells (`a=p`), place it with a 1x1 pixel crop; each is judged by the terminal's `OK` reply only.
+Functional checks (see `docs/manpages/test.md`), each judged by the terminal's reply only: transmit a 2x2 PNG (`a=t,i=7001`); control: placing a never-transmitted id must be rejected; place it 1x1 cells (`a=p`); place with a 1x1 pixel crop; delete by id (`a=d,d=I`), observed by a following placement being rejected (the terminal does not answer a delete).
 
-| Environment | transmit | placement | placement + crop |
-|---|---|---|---|
-| Kitty 0.45.0 (3 runs) | PASS | PASS | PASS |
-| Ghostty | PASS | PASS | PASS |
-| XTerm | NONE | SKIP | SKIP |
-| tmux 3.6 in Kitty, `allow-passthrough on` | PASS | PASS | PASS |
-| tmux 3.6 in Kitty, `allow-passthrough off` | NONE | SKIP | SKIP |
+| Environment | transmit | control | placement | crop | delete |
+|---|---|---|---|---|---|
+| Kitty 0.45.0 | PASS | PASS | PASS | PASS | PASS |
+| Ghostty | PASS | PASS | PASS | PASS | PASS |
+| XTerm | NONE | NONE | SKIP | SKIP | SKIP |
+| tmux 3.6 in Kitty, `allow-passthrough on` | PASS | PASS | PASS | PASS | PASS |
+
+With `allow-passthrough off` tmux gives NONE for transmit and control.
 
 Lesson recorded: a command followed by a DA1 sentinel must read through the DA1 reply even when the graphics reply came first; otherwise the stale DA1 ends the next exchange early (Kitty then showed a spurious NONE for placement).
 

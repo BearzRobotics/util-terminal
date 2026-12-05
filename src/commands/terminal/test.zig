@@ -107,11 +107,21 @@ fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.W
     const stored = r.outcome == .pass;
     if (!stored) all = false;
 
-    // Checks that need the stored image.
+    // Control: an unknown image must be rejected, or the delete check below
+    // would pass on a terminal that answers OK to everything.
+    const control = kitty_checks.placeUnknown(session, o, &reply_buf) catch |e| switch (e) {
+        error.Interrupted => return .interrupted,
+        else => |other| return other,
+    };
+    line(out, "kitty rejects an unknown image id (control)", control) catch return error.WriteFailed;
+    if (control.outcome != .pass) all = false;
+
+    // Checks that need the stored image. Deletion goes last: it removes it.
     const Dependent = struct { name: []const u8, run: *const fn (*Session, kitty_checks.Options, []u8) SessionError!kitty_checks.Result };
     const dependent = [_]Dependent{
         .{ .name = "kitty placement (a=p, 1x1 cells)", .run = &kitty_checks.place },
         .{ .name = "kitty placement with crop (x,y,w,h)", .run = &kitty_checks.placeCropped },
+        .{ .name = "kitty delete by id (a=d,d=I)", .run = &kitty_checks.deleteThenPlace },
     };
     for (dependent) |d| {
         const dr: kitty_checks.Result = if (stored) d.run(session, o, &reply_buf) catch |e| switch (e) {

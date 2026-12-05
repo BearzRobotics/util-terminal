@@ -110,12 +110,12 @@ pub const crop_id: u32 = 2;
 /// passing `transmit`. The placement shows for an instant until
 /// `deleteCheckImage` removes it.
 pub fn place(session: *Session, o: Options, buf: []u8) SessionError!Result {
-    return placeWith(session, o, buf, .{ .placement_id = place_id, .columns = 1, .rows = 1, .quiet = false }, place_id);
+    return placeWith(session, o, buf, check_id, .{ .placement_id = place_id, .columns = 1, .rows = 1, .quiet = false }, place_id);
 }
 
 /// As `place`, showing only the top-left pixel of the image.
 pub fn placeCropped(session: *Session, o: Options, buf: []u8) SessionError!Result {
-    return placeWith(session, o, buf, .{
+    return placeWith(session, o, buf, check_id, .{
         .placement_id = crop_id,
         .columns = 1,
         .rows = 1,
@@ -124,11 +124,39 @@ pub fn placeCropped(session: *Session, o: Options, buf: []u8) SessionError!Resul
     }, crop_id);
 }
 
-fn placeWith(session: *Session, o: Options, buf: []u8, p: kitty.Placement, pid: u32) SessionError!Result {
+fn placeWith(session: *Session, o: Options, buf: []u8, id: u32, p: kitty.Placement, pid: ?u32) SessionError!Result {
     var req_buf: [512]u8 = undefined;
     var w = Io.Writer.fixed(&req_buf);
-    kitty.writePlace(&w, check_id, p, o.mode) catch unreachable;
-    return result(try exchange(session, w.buffered(), o, check_id, pid, buf));
+    kitty.writePlace(&w, id, p, o.mode) catch unreachable;
+    return result(try exchange(session, w.buffered(), o, id, pid, buf));
+}
+
+/// An id the checks never transmit.
+pub const missing_id: u32 = 7002;
+
+/// A check that passes when the terminal rejects the command: an accepted
+/// command is a failure, an error reply is the expected answer.
+fn expectRejected(r: Result) Result {
+    return switch (r.outcome) {
+        .fail => .{ .outcome = .pass, .message = r.message },
+        .pass => .{ .outcome = .fail, .message = "the terminal accepted a command it should have rejected" },
+        .no_reply, .skipped => r,
+    };
+}
+
+/// Control for the delete check: placing an image that was never transmitted
+/// must be rejected. A terminal that answers `OK` to everything fails here,
+/// which keeps the delete check below meaningful.
+pub fn placeUnknown(session: *Session, o: Options, buf: []u8) SessionError!Result {
+    return expectRejected(try placeWith(session, o, buf, missing_id, .{ .columns = 1, .rows = 1, .quiet = false }, null));
+}
+
+/// Delete the stored image by id (`a=d,d=I`), then try to place it: the
+/// terminal must now reject the placement because the image is gone. The
+/// delete itself gets no reply, so its effect is observed this way.
+pub fn deleteThenPlace(session: *Session, o: Options, buf: []u8) SessionError!Result {
+    try deleteCheckImage(session, o);
+    return expectRejected(try placeWith(session, o, buf, check_id, .{ .columns = 1, .rows = 1, .quiet = false }, null));
 }
 
 /// Remove the image stored by the checks (no reply wanted).
@@ -162,4 +190,12 @@ test "findReply distinguishes placements of the same image" {
     try t.expect(findReply(bytes, 7001, 1).?.ok);
     try t.expect(!findReply(bytes, 7001, 2).?.ok);
     try t.expect(findReply(bytes, 7001, 3) == null);
+}
+
+test "expectRejected inverts pass and fail only" {
+    const t = std.testing;
+    try t.expectEqual(Outcome.pass, expectRejected(.{ .outcome = .fail, .message = "ENOENT" }).outcome);
+    try t.expectEqual(Outcome.fail, expectRejected(.{ .outcome = .pass, .message = "OK" }).outcome);
+    try t.expectEqual(Outcome.no_reply, expectRejected(.{ .outcome = .no_reply }).outcome);
+    try t.expectEqual(Outcome.skipped, expectRejected(.{ .outcome = .skipped }).outcome);
 }
