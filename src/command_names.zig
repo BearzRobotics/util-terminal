@@ -12,6 +12,7 @@ pub const Entry = struct { name: []const u8, exe: []const u8 };
 pub const entries = [_]Entry{
     .{ .name = "icat", .exe = "icat" },
     .{ .name = "detect", .exe = "tdetect" },
+    .{ .name = "test", .exe = "ttest" },
 };
 
 /// Every command name, in registry order.

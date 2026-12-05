@@ -22,3 +22,17 @@ Unit tests show the encoder follows the documented chunk rules and round-trips t
 ## Sixel, iTerm2 inline images, ANSI fallback
 
 Not implemented. `icat` selects and refuses them explicitly (exit 5).
+
+## `test graphics` results (2026-12-05)
+
+Functional check: transmit a 2x2 PNG with `a=t,i=7001` and read the reply (see `docs/manpages/test.md`).
+
+| Environment | `ttest graphics` |
+|---|---|
+| Kitty 0.45.0 | PASS |
+| Ghostty | PASS |
+| XTerm | NONE (no reply; exit 1) |
+| tmux 3.6 in Kitty, `allow-passthrough on` | PASS |
+| tmux 3.6 in Kitty, `allow-passthrough off` | NONE |
+
+Other terminals have not been run through `test` yet.

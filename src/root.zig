@@ -20,6 +20,10 @@ pub const terminal = struct {
     pub const probe = @import("terminal/detection/probe.zig");
     pub const detect = @import("terminal/detection/detect.zig");
     pub const session = @import("terminal/session.zig");
+    /// Functional checks: make the terminal do the work and read its reply.
+    pub const verify = struct {
+        pub const kitty_graphics = @import("terminal/verify/kitty_graphics.zig");
+    };
     /// Terminal size and fitting pictures into it.
     pub const size = @import("terminal/size.zig");
     /// Refuse to continue when a required protocol is unavailable.

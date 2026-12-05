@@ -19,6 +19,9 @@ util-terminal - terminal-aware utilities in one multicall executable
 detect
 : Report terminal capabilities (standalone: `tdetect`). See detect(1).
 
+test
+: Exercise terminal features and report what works (standalone: `ttest`). See test(1).
+
 # EXIT STATUS
 
 | Status | Meaning |

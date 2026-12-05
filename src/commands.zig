@@ -16,6 +16,7 @@ pub const entries = names.entries;
 pub const modules = .{
     .icat = @import("commands/image/icat.zig"),
     .detect = @import("commands/terminal/detect.zig"),
+    .@"test" = @import("commands/terminal/test.zig"),
 };
 
 /// The frontend for command `name`. `name` must be in `all`.
