@@ -11,6 +11,8 @@ test {
     _ = @import("terminal/detection/probe.zig");
     _ = @import("media/image/format.zig");
     _ = @import("media/image/decode.zig");
+    _ = @import("media/image/info.zig");
+    _ = @import("commands/image/iinfo.zig");
     _ = @import("protocol/graphics/renderer.zig");
     _ = @import("terminal/require.zig");
     _ = @import("terminal/size.zig");

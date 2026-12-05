@@ -15,6 +15,7 @@ pub const entries = names.entries;
 /// Command source files keyed by command name (@import needs a literal).
 pub const modules = .{
     .icat = @import("commands/image/icat.zig"),
+    .iinfo = @import("commands/image/iinfo.zig"),
     .detect = @import("commands/terminal/detect.zig"),
     .@"test" = @import("commands/terminal/test.zig"),
 };

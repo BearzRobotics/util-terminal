@@ -16,6 +16,9 @@ util-terminal - terminal-aware utilities in one multicall executable
 
 # COMMANDS
 
+iinfo
+: Display image metadata. See iinfo(1).
+
 detect
 : Report terminal capabilities (standalone: `tdetect`). See detect(1).
 
