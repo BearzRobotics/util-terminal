@@ -21,6 +21,30 @@ pub const query_request = esc.APC ++ "Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA" ++ esc.ST
 
 pub const QueryResult = enum { ok, failed };
 
+/// Any reply to a graphics command: `ESC _ G i=ID[,p=PLACEMENT] ; MESSAGE ESC \\`.
+/// The message is `OK` or an error such as `ENOENT:...`.
+pub const Reply = struct {
+    id: ?u32,
+    placement: ?u32,
+    ok: bool,
+    /// Text after the `;`, borrowed from the input.
+    message: []const u8,
+};
+
+/// Parse the APC body of a graphics reply; null if it is not one.
+pub fn parseReply(apc_body: []const u8) ?Reply {
+    if (apc_body.len == 0 or apc_body[0] != 'G') return null;
+    const semi = std.mem.indexOfScalar(u8, apc_body, ';') orelse return null;
+    var r: Reply = .{ .id = null, .placement = null, .ok = false, .message = apc_body[semi + 1 ..] };
+    var it = std.mem.splitScalar(u8, apc_body[1..semi], ',');
+    while (it.next()) |kv| {
+        if (std.mem.startsWith(u8, kv, "i=")) r.id = std.fmt.parseInt(u32, kv[2..], 10) catch return null;
+        if (std.mem.startsWith(u8, kv, "p=")) r.placement = std.fmt.parseInt(u32, kv[2..], 10) catch return null;
+    }
+    r.ok = std.mem.eql(u8, r.message, "OK");
+    return r;
+}
+
 /// Interpret an APC body such as `Gi=31;OK`. Returns null when the body is
 /// not a graphics reply to our query.
 pub fn parseQueryReply(apc_body: []const u8) ?QueryResult {
@@ -76,8 +100,19 @@ pub const Format = enum(u8) {
     png = 100,
 };
 
+/// What a transmission asks the terminal to do (`a=`).
+pub const Action = enum(u8) {
+    /// Transmit and display at the cursor.
+    transmit_display = 'T',
+    /// Transmit and keep the image for later placement; nothing is shown.
+    transmit = 't',
+    /// Decode and report, without storing or showing anything.
+    query = 'q',
+};
+
 pub const Transmit = struct {
     format: Format,
+    action: Action = .transmit_display,
     /// Pixel dimensions, required for `rgb` and `rgba`, ignored for `png`
     /// (the terminal reads them from the PNG data).
     width: u32 = 0,
@@ -100,7 +135,7 @@ pub const Transmit = struct {
 
 pub const WriteError = Io.Writer.Error || error{InvalidTransmit};
 
-/// Transmit `data` and display it at the cursor (`a=T`), in chunks.
+/// Transmit `data` (and by default display it at the cursor, `a=T`), in chunks.
 pub fn writeImage(w: *Io.Writer, data: []const u8, t: Transmit) WriteError!void {
     if (data.len == 0) return error.InvalidTransmit;
     if (t.format != .png and (t.width == 0 or t.height == 0)) return error.InvalidTransmit;
@@ -119,7 +154,7 @@ pub fn writeImage(w: *Io.Writer, data: []const u8, t: Transmit) WriteError!void 
         var sw = Io.Writer.fixed(&seq_buf);
         sw.writeAll(esc.APC ++ "G") catch unreachable;
         if (first) {
-            sw.print("a=T,f={d}", .{@backingInt(t.format)}) catch unreachable;
+            sw.print("a={c},f={d}", .{ @backingInt(t.action), @backingInt(t.format) }) catch unreachable;
             if (t.format != .png) sw.print(",s={d},v={d}", .{ t.width, t.height }) catch unreachable;
             if (t.columns) |c| sw.print(",c={d}", .{c}) catch unreachable;
             if (t.rows) |r| sw.print(",r={d}", .{r}) catch unreachable;
@@ -139,6 +174,35 @@ pub fn writeImage(w: *Io.Writer, data: []const u8, t: Transmit) WriteError!void 
         rest = rest[n..];
         first = false;
     }
+}
+
+pub const Crop = struct { x: u32, y: u32, width: u32, height: u32 };
+
+pub const Placement = struct {
+    /// Placement id, to address this placement later. Null: anonymous.
+    placement_id: ?u32 = null,
+    columns: ?u32 = null,
+    rows: ?u32 = null,
+    /// Source rectangle in pixels; the rest of the image is not shown.
+    crop: ?Crop = null,
+    keep_cursor: bool = true,
+    /// Ask the terminal not to reply.
+    quiet: bool = true,
+};
+
+/// Place a previously transmitted image at the cursor (`a=p`).
+pub fn writePlace(w: *Io.Writer, id: u32, p: Placement, mode: passthrough.Mode) Io.Writer.Error!void {
+    var buf: [192]u8 = undefined;
+    var sw = Io.Writer.fixed(&buf);
+    sw.print(esc.APC ++ "Ga=p,i={d}", .{id}) catch unreachable;
+    if (p.placement_id) |pid| sw.print(",p={d}", .{pid}) catch unreachable;
+    if (p.columns) |c| sw.print(",c={d}", .{c}) catch unreachable;
+    if (p.rows) |r| sw.print(",r={d}", .{r}) catch unreachable;
+    if (p.crop) |c| sw.print(",x={d},y={d},w={d},h={d}", .{ c.x, c.y, c.width, c.height }) catch unreachable;
+    if (p.keep_cursor) sw.writeAll(",C=1") catch unreachable;
+    if (p.quiet) sw.writeAll(",q=2") catch unreachable;
+    sw.writeAll(esc.ST) catch unreachable;
+    try passthrough.write(w, mode, sw.buffered());
 }
 
 /// Delete every placement visible on screen and free the image data (`a=d,d=A`).
@@ -270,4 +334,33 @@ test "tmux passthrough wraps each chunk separately and keeps the payload intact"
     }
     try t.expectEqual(@as(usize, 3), envelopes); // ceil(7000 / 3072)
     try t.expectEqualSlices(u8, plain.written(), unwrapped.items);
+}
+
+test "reply parsing" {
+    const t = std.testing;
+    const ok = parseReply("Gi=41,p=2;OK").?;
+    try t.expectEqual(@as(?u32, 41), ok.id);
+    try t.expectEqual(@as(?u32, 2), ok.placement);
+    try t.expect(ok.ok);
+    const bad = parseReply("Gi=41;ENOENT:no such image").?;
+    try t.expect(!bad.ok);
+    try t.expectEqualStrings("ENOENT:no such image", bad.message);
+    try t.expect(parseReply("Xi=1;OK") == null);
+    try t.expect(parseReply("Gi=abc;OK") == null);
+    try t.expect(parseReply("Gi=1") == null);
+}
+
+test "transmit-only and query actions, and placement" {
+    const t = std.testing;
+    var aw: Io.Writer.Allocating = .init(t.allocator);
+    defer aw.deinit();
+    try writeImage(&aw.writer, "abc", .{ .format = .png, .action = .transmit, .id = 41, .quiet = false });
+    try writeImage(&aw.writer, "abc", .{ .format = .png, .action = .query, .id = 42, .quiet = false });
+    try writePlace(&aw.writer, 41, .{ .placement_id = 2, .columns = 4, .rows = 2, .crop = .{ .x = 1, .y = 2, .width = 3, .height = 4 }, .quiet = false }, .none);
+    try t.expectEqualStrings(
+        "\x1b_Ga=t,f=100,i=41,m=0;YWJj\x1b\\" ++
+            "\x1b_Ga=q,f=100,i=42,m=0;YWJj\x1b\\" ++
+            "\x1b_Ga=p,i=41,p=2,c=4,r=2,x=1,y=2,w=3,h=4,C=1\x1b\\",
+        aw.written(),
+    );
 }
