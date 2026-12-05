@@ -25,14 +25,14 @@ Not implemented. `icat` selects and refuses them explicitly (exit 5).
 
 ## `test graphics` results (2026-12-05)
 
-Functional checks (see `docs/manpages/test.md`), each judged by the terminal's reply only: transmit a 2x2 PNG (`a=t,i=7001`); control: placing a never-transmitted id must be rejected; place it 1x1 cells (`a=p`); place with a 1x1 pixel crop; delete by id (`a=d,d=I`), observed by a following placement being rejected (the terminal does not answer a delete).
+Functional checks (see `docs/manpages/test.md`), each judged by the terminal's reply only: transmit a 2x2 PNG (`a=t,i=7001`); control: placing a never-transmitted id must be rejected; place it 1x1 cells (`a=p`); place with a 1x1 pixel crop; store a second image (`i=7003`), place both, delete the second and require the first to stay placeable and the second to be gone; delete by id (`a=d,d=I`), observed by a following placement being rejected (the terminal does not answer a delete).
 
-| Environment | transmit | control | placement | crop | delete |
-|---|---|---|---|---|---|
-| Kitty 0.45.0 | PASS | PASS | PASS | PASS | PASS |
-| Ghostty | PASS | PASS | PASS | PASS | PASS |
-| XTerm | NONE | NONE | SKIP | SKIP | SKIP |
-| tmux 3.6 in Kitty, `allow-passthrough on` | PASS | PASS | PASS | PASS | PASS |
+| Environment | transmit | control | placement | crop | two images | delete |
+|---|---|---|---|---|---|---|
+| Kitty 0.45.0 | PASS | PASS | PASS | PASS | PASS | PASS |
+| Ghostty | PASS | PASS | PASS | PASS | PASS | PASS |
+| XTerm | NONE | NONE | SKIP | SKIP | SKIP | SKIP |
+| tmux 3.6 in Kitty, `allow-passthrough on` | PASS | PASS | PASS | PASS | PASS | PASS |
 
 With `allow-passthrough off` tmux gives NONE for transmit and control.
 

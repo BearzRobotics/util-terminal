@@ -121,6 +121,7 @@ fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.W
     const dependent = [_]Dependent{
         .{ .name = "kitty placement (a=p, 1x1 cells)", .run = &kitty_checks.place },
         .{ .name = "kitty placement with crop (x,y,w,h)", .run = &kitty_checks.placeCropped },
+        .{ .name = "kitty two images at once, delete one", .run = &kitty_checks.multipleImages },
         .{ .name = "kitty delete by id (a=d,d=I)", .run = &kitty_checks.deleteThenPlace },
     };
     for (dependent) |d| {

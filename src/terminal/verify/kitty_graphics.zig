@@ -89,16 +89,20 @@ fn result(r: ?kitty.Reply) Result {
 /// terminal to accept it. Leaves the image stored; `deleteCheckImage` removes
 /// it.
 pub fn transmit(session: *Session, o: Options, buf: []u8) SessionError!Result {
+    return transmitId(session, o, buf, check_id);
+}
+
+fn transmitId(session: *Session, o: Options, buf: []u8, id: u32) SessionError!Result {
     var req_buf: [2048]u8 = undefined;
     var w = Io.Writer.fixed(&req_buf);
     kitty.writeImage(&w, format.sample_png, .{
         .format = .png,
         .action = .transmit,
-        .id = check_id,
+        .id = id,
         .quiet = false,
         .passthrough = o.mode,
     }) catch unreachable;
-    return result(try exchange(session, w.buffered(), o, check_id, null, buf));
+    return result(try exchange(session, w.buffered(), o, id, null, buf));
 }
 
 /// Placement ids used by the checks.
@@ -151,6 +155,28 @@ pub fn placeUnknown(session: *Session, o: Options, buf: []u8) SessionError!Resul
     return expectRejected(try placeWith(session, o, buf, missing_id, .{ .columns = 1, .rows = 1, .quiet = false }, null));
 }
 
+/// Second image id, for the multiple-images check.
+pub const second_id: u32 = 7003;
+
+/// Two images stored at once: store a second image, place both, delete the
+/// second, and require the first to still be placeable (deleting one image
+/// must not disturb another). Needs the first image stored by `transmit`.
+/// Returns the first step that did not pass, or a pass.
+pub fn multipleImages(session: *Session, o: Options, buf: []u8) SessionError!Result {
+    const stored = try transmitId(session, o, buf, second_id);
+    if (stored.outcome != .pass) return stored;
+    const both = [_]u32{ check_id, second_id };
+    for (both) |id| {
+        const r = try placeWith(session, o, buf, id, .{ .placement_id = place_id, .columns = 1, .rows = 1, .quiet = false }, place_id);
+        if (r.outcome != .pass) return r;
+    }
+    try deleteId(session, o, second_id);
+    const first_still = try placeWith(session, o, buf, check_id, .{ .placement_id = crop_id, .columns = 1, .rows = 1, .quiet = false }, crop_id);
+    if (first_still.outcome != .pass) return first_still;
+    // The deleted one must be gone, so the test is not passing by accident.
+    return expectRejected(try placeWith(session, o, buf, second_id, .{ .columns = 1, .rows = 1, .quiet = false }, null));
+}
+
 /// Delete the stored image by id (`a=d,d=I`), then try to place it: the
 /// terminal must now reject the placement because the image is gone. The
 /// delete itself gets no reply, so its effect is observed this way.
@@ -161,9 +187,13 @@ pub fn deleteThenPlace(session: *Session, o: Options, buf: []u8) SessionError!Re
 
 /// Remove the image stored by the checks (no reply wanted).
 pub fn deleteCheckImage(session: *Session, o: Options) SessionError!void {
+    try deleteId(session, o, check_id);
+}
+
+fn deleteId(session: *Session, o: Options, id: u32) SessionError!void {
     var req_buf: [128]u8 = undefined;
     var w = Io.Writer.fixed(&req_buf);
-    kitty.writeDeleteImage(&w, check_id, true, o.mode) catch unreachable;
+    kitty.writeDeleteImage(&w, id, true, o.mode) catch unreachable;
     try session.write(w.buffered());
 }
 
