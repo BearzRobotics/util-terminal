@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Test root: every file with unit tests must be reachable from here.
+
+test {
+    _ = @import("root.zig");
+    _ = @import("protocol/common/reply.zig");
+    _ = @import("protocol/common/passthrough.zig");
+    _ = @import("protocol/csi/queries.zig");
+    _ = @import("protocol/graphics/kitty.zig");
+    _ = @import("terminal/capabilities.zig");
+    _ = @import("terminal/detection/probe.zig");
+    _ = @import("media/image/format.zig");
+    _ = @import("media/image/decode.zig");
+    _ = @import("protocol/graphics/renderer.zig");
+    _ = @import("terminal/require.zig");
+    _ = @import("terminal/size.zig");
+    _ = @import("commands/image/icat.zig");
+    _ = @import("commands/terminal/detect.zig");
+}

@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Command registry. Each command lives in src/commands/<category>/<name>.zig
+//! and exports `pub fn main(ctx: util_core.cli.Context) u8`.
+//!
+//! To add a command: create its file, add it to `command_names.entries` and to
+//! `modules` below.
+
+const std = @import("std");
+const cli = @import("util_core").cli;
+const names = @import("command_names.zig");
+
+pub const all = names.all;
+pub const entries = names.entries;
+
+/// Command source files keyed by command name (@import needs a literal).
+pub const modules = .{
+    .icat = @import("commands/image/icat.zig"),
+    .detect = @import("commands/terminal/detect.zig"),
+};
+
+/// The frontend for command `name`. `name` must be in `all`.
+pub fn get(name: []const u8) cli.CommandFn {
+    inline for (names.entries) |e| {
+        if (std.mem.eql(u8, e.name, name)) return &@field(modules, e.name).main;
+    }
+    unreachable;
+}
+
+/// Multicall subcommand lookup: `util-terminal detect`.
+pub fn findByName(enabled: []const []const u8, name: []const u8) ?cli.CommandFn {
+    for (enabled) |e| if (std.mem.eql(u8, e, name)) return get(e);
+    return null;
+}
+
+/// Lookup by the name the program was invoked as (a link named `tdetect`).
+pub fn findByExe(enabled: []const []const u8, exe: []const u8) ?struct { name: []const u8, run: cli.CommandFn } {
+    for (enabled) |e| {
+        if (std.mem.eql(u8, names.exeName(e), exe)) return .{ .name = e, .run = get(e) };
+    }
+    return null;
+}

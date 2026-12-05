@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Public library surface of util-terminal (the `util_terminal` module).
+//!
+//! Applications import this module and call it directly; nothing here spawns
+//! the command-line utilities. Consumers add the dependency in build.zig.zon
+//! and `exe.root_module.addImport("util_terminal", dep.module("util_terminal"))`.
+
+/// Terminal protocol encoders and reply parsers (ai/SPEC.md §6).
+pub const protocol = struct {
+    pub const escape = @import("protocol/common/escape.zig");
+    pub const reply = @import("protocol/common/reply.zig");
+    pub const queries = @import("protocol/csi/queries.zig");
+    pub const kitty_graphics = @import("protocol/graphics/kitty.zig");
+    pub const renderer = @import("protocol/graphics/renderer.zig");
+};
+
+/// Terminal sessions and capability detection (ai/SPEC.md §7).
+pub const terminal = struct {
+    pub const capabilities = @import("terminal/capabilities.zig");
+    pub const probe = @import("terminal/detection/probe.zig");
+    pub const detect = @import("terminal/detection/detect.zig");
+    pub const session = @import("terminal/session.zig");
+    /// Terminal size and fitting pictures into it.
+    pub const size = @import("terminal/size.zig");
+    /// Refuse to continue when a required protocol is unavailable.
+    pub const require = @import("terminal/require.zig");
+};
+
+/// Media decoding and inspection, independent of any terminal protocol.
+pub const media = struct {
+    pub const image = struct {
+        pub const format = @import("media/image/format.zig");
+        pub const decode = @import("media/image/decode.zig");
+    };
+};
+
+/// Version of the library and executables.
+pub const version = "0.1.0";

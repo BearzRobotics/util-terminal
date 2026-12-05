@@ -1,0 +1,14 @@
+.{
+    .name = .util_terminal,
+    .fingerprint = 0x28133b529975917f,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // Sibling checkout while util-core is developed alongside this project.
+        // Switch to a release URL + hash once a tagged util-core is pinned.
+        .util_core = .{ .path = "../util-core" },
+        // Vendored from dkde (patched against hostile files); see its PROVENANCE file.
+        .zigimg = .{ .path = "third_party/zigimg" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "third_party", "LICENSE", "README.md", "docs/manpages" },
+}
