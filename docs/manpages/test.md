@@ -4,7 +4,7 @@ test - exercise terminal features and report whether each one works
 
 # SYNOPSIS
 
-    test [-j | --json] [-t MS | --timeout=MS] [graphics | keyboard | visual]
+    test [-j | --json] [-t MS | --timeout=MS] [graphics | keyboard | visual | bench]
 
     test --help | --version
 
@@ -39,6 +39,9 @@ The terminal sends no reply to a delete, so the deletion check deletes the image
 
 visual
 : Checks only a person can judge. Pictures are drawn, each with a question, and you answer `y` or `n` (any other key skips that check). Four coloured blocks (is the picture drawn at all, with the right colours and alpha), a crop (only the red pixel shows), and a delete (the picture disappears after you press a key). Runs only when named, never as part of the default run. Answers that are `n` count as failures, skipped checks do not. Kitty graphics only so far.
+
+bench
+: How fast the terminal takes video-style frames. For each of four sizes (320x180, 640x360, 960x540, 1360x768) it sends raw RGBA frames (`f=32`) under one image id, each replacing the last and shown over 40x12 cells, and after every frame asks a question the terminal answers in order (DA1), so the answer means the frame has been taken. It reports frames per second, mean and worst time per frame, from the time between starting a frame (including encoding it) and the answer. A size ends after 90 frames or about 2 seconds. A refusal of a frame is a failure. Runs only when named, draws on the screen, and is skipped inside a multiplexer, where replies are not in order. The numbers say what a player such as `vplay` can expect; they include this program's own encoding time and so are lower than the terminal alone could do.
 
 keyboard
 : Kitty keyboard protocol and input modes. Checks: push and pop of the keyboard flags (`CSI > 1 u`, `CSI < u`, read back with `CSI ? u`), and set/reset of bracketed paste (mode 2004) and focus events (mode 1004), each read back with DECRQM. Every setting is put back as it was found.

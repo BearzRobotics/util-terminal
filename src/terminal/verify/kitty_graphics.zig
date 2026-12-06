@@ -36,7 +36,7 @@ pub const check_id: u32 = 7001;
 /// is always consumed; inside tmux the
 /// reply may arrive after tmux's own DA1 answer, so only the idle timeout
 /// ends the wait.
-fn exchange(session: *Session, request: []const u8, o: Options, id: u32, placement: ?u32, buf: []u8) SessionError!?kitty.Reply {
+pub fn exchange(session: *Session, request: []const u8, o: Options, id: u32, placement: ?u32, buf: []u8) SessionError!?kitty.Reply {
     try session.write(request);
     const sentinel = o.mode == .none;
     if (sentinel) try session.write(queries.da1_request);

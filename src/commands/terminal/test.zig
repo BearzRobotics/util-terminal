@@ -12,6 +12,7 @@ const detect = @import("../../terminal/detection/detect.zig");
 const kitty_checks = @import("../../terminal/verify/kitty_graphics.zig");
 const keyboard_checks = @import("../../terminal/verify/keyboard.zig");
 const visual_checks = @import("../../terminal/verify/visual.zig");
+const bench = @import("../../terminal/verify/bench.zig");
 const Session = @import("../../terminal/session.zig").Session;
 const SessionError = @import("../../terminal/session.zig").Error;
 const root = @import("../../root.zig");
@@ -27,9 +28,11 @@ const help_text =
     \\  graphics            Kitty graphics protocol features
     \\  keyboard            Kitty keyboard protocol and input modes
     \\  visual              draws pictures and asks you whether they look right
+    \\  bench               sends raw video-style frames at four sizes and reports
+    \\                        how many frames per second the terminal takes
     \\
-    \\With no group, graphics and keyboard run; visual needs a person and only
-    \\runs when named.
+    \\With no group, graphics and keyboard run; visual needs a person and bench
+    \\takes some seconds and draws; both only run when named.
     \\
     \\  -j, --json          write a JSON array of {"name","result","message"}
     \\  -t, --timeout=MS    wait at most MS milliseconds of silence for a reply
@@ -77,12 +80,14 @@ pub fn main(ctx: cli.Context) u8 {
     var want_graphics = true;
     var want_keyboard = true;
     var want_visual = false;
+    var want_bench = false;
     if (operands.len == 1) {
         want_graphics = std.mem.eql(u8, operands[0], "graphics");
         want_keyboard = std.mem.eql(u8, operands[0], "keyboard");
         want_visual = std.mem.eql(u8, operands[0], "visual");
-        if (!want_graphics and !want_keyboard and !want_visual) {
-            getopt.usageError(ctx, "unknown test group '{s}' (known: graphics, keyboard, visual)", .{operands[0]});
+        want_bench = std.mem.eql(u8, operands[0], "bench");
+        if (!want_graphics and !want_keyboard and !want_visual and !want_bench) {
+            getopt.usageError(ctx, "unknown test group '{s}' (known: graphics, keyboard, visual, bench)", .{operands[0]});
             return 2;
         }
     }
@@ -101,7 +106,7 @@ pub fn main(ctx: cli.Context) u8 {
     var rw = Io.Writer.fixed(&report);
     var rep: Report = .{ .w = &rw, .json = as_json };
     if (as_json) rw.writeByte('[') catch return 1;
-    const status = runGroups(&session, hints, timeout_ms, &rep, want_graphics, want_keyboard, want_visual);
+    const status = runGroups(ctx.gpa, &session, hints, timeout_ms, &rep, want_graphics, want_keyboard, want_visual, want_bench);
     session.close();
     const result = status catch {
         cli.warn(ctx, "terminal I/O failed", .{});
@@ -115,7 +120,7 @@ pub fn main(ctx: cli.Context) u8 {
 
 const Status = enum { all_passed, some_failed, interrupted };
 
-fn runGroups(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report, graphics: bool, keyboard: bool, visual: bool) SessionError!Status {
+fn runGroups(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report, graphics: bool, keyboard: bool, visual: bool, bench_group: bool) SessionError!Status {
     var all = true;
     if (graphics) switch (try runGraphics(session, hints, timeout_ms, out)) {
         .all_passed => {},
@@ -132,6 +137,44 @@ fn runGroups(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report
         .some_failed => all = false,
         .interrupted => return .interrupted,
     };
+    if (bench_group) switch (try runBench(gpa, session, hints, timeout_ms, out)) {
+        .all_passed => {},
+        .some_failed => all = false,
+        .interrupted => return .interrupted,
+    };
+    return if (all) .all_passed else .some_failed;
+}
+
+/// Frame throughput at several sizes; one line per size.
+fn runBench(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report) SessionError!Status {
+    const o: kitty_checks.Options = .{ .mode = detect.passthroughFor(hints), .idle_timeout_ms = timeout_ms };
+    if (o.mode != .none) {
+        out.add("bench: raw frames", .{ .outcome = .skipped, .message = "not meaningful through a multiplexer" }) catch return error.WriteFailed;
+        return .all_passed;
+    }
+    var buf: [1024]u8 = undefined;
+    var all = true;
+    for (bench.cases) |c| {
+        var stats: bench.Stats = .{};
+        const r = bench.run(session, gpa, o, c, &buf, &stats) catch |e| switch (e) {
+            error.OutOfMemory => kitty_checks.Result{ .outcome = .fail, .message = "out of memory" },
+            else => |se| {
+                bench.cleanup(session, o) catch {};
+                return keyError(se);
+            },
+        };
+        var name_buf: [160]u8 = undefined;
+        const name = if (r.outcome == .pass)
+            std.fmt.bufPrint(&name_buf, "bench {d}x{d} raw RGBA ({d} KiB/frame): {d:.1} frames/s, mean {d:.1} ms, worst {d:.1} ms ({d} frames)", .{ c.width, c.height, stats.frame_bytes / 1024, stats.fps(), stats.mean_ms, stats.worst_ms, stats.frames }) catch "bench"
+        else
+            std.fmt.bufPrint(&name_buf, "bench {d}x{d} raw RGBA", .{ c.width, c.height }) catch "bench";
+        out.add(name, r) catch return error.WriteFailed;
+        if (r.outcome != .pass) {
+            all = false;
+            break;
+        }
+    }
+    bench.cleanup(session, o) catch |e| return keyError(e);
     return if (all) .all_passed else .some_failed;
 }
 

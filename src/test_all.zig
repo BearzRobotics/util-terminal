@@ -41,4 +41,5 @@ test {
     _ = @import("commands/terminal/test.zig");
     _ = @import("terminal/verify/kitty_graphics.zig");
     _ = @import("terminal/verify/visual.zig");
+    _ = @import("terminal/verify/bench.zig");
 }
