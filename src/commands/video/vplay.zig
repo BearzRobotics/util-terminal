@@ -150,7 +150,7 @@ pub fn main(ctx: cli.Context) u8 {
         return 4;
     };
     var stats: Stats = .{};
-    const outcome = playLoop(ctx, &session, path, lay, fps, start, loop, timeout_ms, &stats);
+    const outcome = playLoop(ctx, &session, path, lay, fps, start, loop, timeout_ms, &stats, true);
     session.close();
 
     if (!quiet) {
@@ -171,8 +171,8 @@ fn badValue(ctx: cli.Context, arg: []const u8) u8 {
     return 2;
 }
 
-const Stats = struct { shown: u64 = 0, dropped: u64 = 0 };
-const Outcome = enum { ok, failed, no_ffmpeg, io, refused, interrupted };
+pub const Stats = struct { shown: u64 = 0, dropped: u64 = 0 };
+pub const Outcome = enum { ok, failed, no_ffmpeg, io, refused, interrupted };
 
 /// Id of the picture shown.
 const picture_id: u32 = 7200;
@@ -181,7 +181,10 @@ fn nowMs(io: Io, since: Io.Timestamp) f64 {
     return @as(f64, @floatFromInt(since.durationTo(Io.Timestamp.now(io, .awake)).toNanoseconds())) / 1e6;
 }
 
-fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play.Layout, fps: u32, start: f64, loop: bool, timeout_ms: i32, stats: *Stats) Outcome {
+/// Play `path` on `session`. With `alt_screen` the alternate screen is entered
+/// and left here; without it the caller owns the screen, which is cleared
+/// first and left cleared (only the picture is removed).
+pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play.Layout, fps: u32, start: f64, loop: bool, timeout_ms: i32, stats: *Stats, alt_screen: bool) Outcome {
     const o: kg.Options = .{ .mode = .none, .idle_timeout_ms = timeout_ms };
     var arena_state = std.heap.ArenaAllocator.init(ctx.gpa);
     defer arena_state.deinit();
@@ -197,13 +200,13 @@ fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play.Lay
     var reply_buf: [1024]u8 = undefined;
 
     // Alternate screen, cursor hidden, home.
-    session.write("\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H") catch return .io;
+    session.write(if (alt_screen) "\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H" else "\x1b[?25l\x1b[2J\x1b[H") catch return .io;
     defer {
         var b: [128]u8 = undefined;
         var w = Io.Writer.fixed(&b);
         kitty.writeDeleteImage(&w, picture_id, true, .none) catch {};
         session.write(w.buffered()) catch {};
-        session.write("\x1b[?25h\x1b[?1049l") catch {};
+        session.write(if (alt_screen) "\x1b[?25h\x1b[?1049l" else "\x1b[2J\x1b[H") catch {};
     }
 
     var outcome: Outcome = .ok;

@@ -17,12 +17,14 @@ test {
     _ = @import("media/video/frames.zig");
     _ = @import("media/video/filter.zig");
     _ = @import("media/video/play.zig");
+    _ = @import("media/video/browse.zig");
     _ = @import("commands/audio/ainfo.zig");
     _ = @import("commands/audio/aplay.zig");
     _ = @import("media/audio/decode.zig");
     _ = @import("commands/audio/agrep.zig");
     _ = @import("commands/video/vinfo.zig");
     _ = @import("commands/video/vplay.zig");
+    _ = @import("commands/video/vview.zig");
     _ = @import("commands/video/vthumb.zig");
     _ = @import("commands/video/vgrep.zig");
     _ = @import("media/image/info.zig");

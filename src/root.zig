@@ -46,6 +46,7 @@ pub const media = struct {
         pub const frames = @import("media/video/frames.zig");
         pub const filter = @import("media/video/filter.zig");
         pub const play = @import("media/video/play.zig");
+        pub const browse = @import("media/video/browse.zig");
     };
     pub const image = struct {
         pub const format = @import("media/image/format.zig");
