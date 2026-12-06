@@ -32,6 +32,25 @@ pub const Info = struct {
     dpi_y: ?u32 = null,
     /// Animation frame count when the header states it (PNG acTL).
     frames: ?u32 = null,
+    /// Embedded colour profile name (PNG iCCP or sRGB, JPEG ICC description);
+    /// copied here so it stays valid when the file buffer is reused.
+    icc_buf: [icc_max]u8 = undefined,
+    icc_len: u8 = 0,
+
+    pub const icc_max = 48;
+
+    pub fn icc(i: *const Info) ?[]const u8 {
+        return if (i.icc_len == 0) null else i.icc_buf[0..i.icc_len];
+    }
+
+    /// Store `name` as the profile name: control and non-ASCII bytes become
+    /// '?', long names are cut. Empty names are ignored.
+    pub fn setIcc(i: *Info, name: []const u8) void {
+        const n = @min(name.len, icc_max);
+        if (n == 0) return;
+        for (name[0..n], 0..) |c, k| i.icc_buf[k] = if (c < 0x20 or c >= 0x7f) '?' else c;
+        i.icc_len = @intCast(n);
+    }
 
     pub fn pixels(i: Info) u64 {
         return @as(u64, i.width) * i.height;
@@ -123,6 +142,12 @@ fn png(b: []const u8) ?Info {
         if (std.mem.eql(u8, kind, "pHYs") and len == 9 and data + 9 <= b.len and b[data + 8] == 1) {
             info.dpi_x = dpiFromMeter(be32(b, data));
             info.dpi_y = dpiFromMeter(be32(b, data + 4));
+        } else if (std.mem.eql(u8, kind, "iCCP") and len >= 2 and data + @min(len, 81) <= b.len) {
+            const avail = b[data..@min(data + len, b.len)];
+            const nul = std.mem.indexOfScalar(u8, avail[0..@min(avail.len, 80)], 0) orelse 0;
+            info.setIcc(avail[0..nul]);
+        } else if (std.mem.eql(u8, kind, "sRGB") and info.icc_len == 0) {
+            info.setIcc("sRGB");
         } else if (std.mem.eql(u8, kind, "acTL") and len == 8 and data + 8 <= b.len) {
             const n = be32(b, data);
             info.frames = n;
@@ -136,6 +161,8 @@ fn png(b: []const u8) ?Info {
 fn jpeg(b: []const u8) ?Info {
     var i: usize = 2;
     var dpi: ?[2]u32 = null;
+    var icc_name: ?[]const u8 = null;
+    var icc_tmp: [Info.icc_max]u8 = undefined;
     while (i + 4 <= b.len) {
         if (b[i] != 0xFF) return null;
         const marker = b[i + 1];
@@ -151,6 +178,14 @@ fn jpeg(b: []const u8) ?Info {
             if (units == 1) dpi = .{ dx, dy };
             if (units == 2) dpi = .{ (dx * 254 + 50) / 100, (dy * 254 + 50) / 100 };
         }
+        // ICC profile (APP2): only the first chunk is read, which holds the
+        // tag table in practice.
+        if (marker == 0xE2 and icc_name == null and i + 18 <= b.len and std.mem.eql(u8, b[i + 4 ..][0..12], "ICC_PROFILE\x00")) {
+            const seg_end = @min(i + 2 + @as(usize, be16(b, i + 2)), b.len);
+            if (seg_end > i + 18) {
+                if (iccDescription(b[i + 18 .. seg_end], &icc_tmp)) |n| icc_name = icc_tmp[0..n];
+            }
+        }
         if (marker >= 0xC0 and marker <= 0xCF and marker != 0xC4 and marker != 0xC8 and marker != 0xCC) {
             if (i + 10 > b.len) return null;
             const precision = b[i + 4];
@@ -158,7 +193,7 @@ fn jpeg(b: []const u8) ?Info {
             const w = be16(b, i + 7);
             const comps = b[i + 9];
             if (w == 0 or h == 0) return null;
-            return .{
+            var info: Info = .{
                 .format = .jpeg,
                 .width = w,
                 .height = h,
@@ -174,6 +209,8 @@ fn jpeg(b: []const u8) ?Info {
                 .dpi_x = if (dpi) |d| (if (d[0] > 0) d[0] else null) else null,
                 .dpi_y = if (dpi) |d| (if (d[1] > 0) d[1] else null) else null,
             };
+            if (icc_name) |n| info.setIcc(n);
+            return info;
         }
         if (marker == 0xD8 or marker == 0x01 or (marker >= 0xD0 and marker <= 0xD7)) {
             i += 2;
@@ -184,12 +221,113 @@ fn jpeg(b: []const u8) ?Info {
     return null;
 }
 
+/// The profile description from an ICC profile (ICC.1 §7.2, §10.13, §10.15),
+/// written ASCII-only into `out`; the length, or null if absent or malformed.
+fn iccDescription(p: []const u8, out: []u8) ?usize {
+    if (p.len < 132) return null;
+    const count = be32(p, 128);
+    if (count > 200) return null;
+    var k: usize = 0;
+    while (k < count) : (k += 1) {
+        const at = 132 + k * 12;
+        if (at + 12 > p.len) return null;
+        if (!std.mem.eql(u8, p[at..][0..4], "desc")) continue;
+        const off: usize = be32(p, at + 4);
+        const size: usize = be32(p, at + 8);
+        if (off > p.len or size > p.len - off or size < 12) return null;
+        const t = p[off .. off + size];
+        var n: usize = 0;
+        if (std.mem.eql(u8, t[0..4], "desc")) {
+            const len: usize = be32(t, 8);
+            if (len > t.len - 12) return null;
+            for (t[12 .. 12 + len]) |c| {
+                if (c == 0) break;
+                if (n == out.len) break;
+                out[n] = c;
+                n += 1;
+            }
+        } else if (std.mem.eql(u8, t[0..4], "mluc")) {
+            if (t.len < 28 or be32(t, 8) == 0) return null;
+            const slen: usize = be32(t, 20);
+            const soff: usize = be32(t, 24);
+            if (soff > t.len or slen > t.len - soff) return null;
+            var q: usize = 0;
+            while (q + 1 < slen and n < out.len) : (q += 2) {
+                const u = be16(t, soff + q);
+                if (u == 0) break;
+                out[n] = if (u < 0x80) @intCast(u) else '?';
+                n += 1;
+            }
+        } else return null;
+        return if (n == 0) null else n;
+    }
+    return null;
+}
+
+/// What a walk over GIF blocks found. `complete` is true when the trailer was
+/// reached inside the bytes given.
+const GifScan = struct { frames: u32 = 0, transparent: bool = false, complete: bool = false };
+
+fn gifScan(b: []const u8) GifScan {
+    var r: GifScan = .{};
+    if (b.len < 13) return r;
+    var at: usize = 13;
+    if (b[10] & 0x80 != 0) at += @as(usize, 3) << @intCast((b[10] & 7) + 1);
+    while (at < b.len) {
+        switch (b[at]) {
+            0x3B => {
+                r.complete = true;
+                return r;
+            },
+            0x21 => {
+                if (at + 2 > b.len) return r;
+                const label = b[at + 1];
+                at += 2;
+                if (label == 0xF9 and at + 2 <= b.len and b[at] >= 4 and at + 2 <= b.len and b[at + 1] & 1 != 0) r.transparent = true;
+                at = skipSubBlocks(b, at) orelse return r;
+            },
+            0x2C => {
+                if (at + 10 > b.len) return r;
+                const packed_byte = b[at + 9];
+                at += 10;
+                if (packed_byte & 0x80 != 0) at += @as(usize, 3) << @intCast((packed_byte & 7) + 1);
+                at += 1; // LZW minimum code size
+                if (at > b.len) return r;
+                r.frames += 1;
+                at = skipSubBlocks(b, at) orelse return r;
+            },
+            else => return r, // damaged
+        }
+    }
+    return r;
+}
+
+/// Position after a run of GIF data sub-blocks starting at `at`; null if the
+/// bytes run out first.
+fn skipSubBlocks(b: []const u8, start: usize) ?usize {
+    var at = start;
+    while (at < b.len) {
+        const n = b[at];
+        at += 1 + @as(usize, n);
+        if (n == 0) return at;
+    }
+    return null;
+}
+
 fn gif(b: []const u8) ?Info {
     if (b.len < 11) return null;
     const w = le16(b, 6);
     const h = le16(b, 8);
     if (w == 0 or h == 0) return null;
-    return .{ .format = .gif, .width = w, .height = h, .color = "palette", .bits_per_pixel = 8 };
+    var info: Info = .{ .format = .gif, .width = w, .height = h, .color = "palette", .bits_per_pixel = 8 };
+    const scan = gifScan(b);
+    if (scan.frames >= 2) info.animated = true;
+    if (scan.complete) {
+        info.frames = scan.frames;
+        info.animated = scan.frames > 1;
+    }
+    if (scan.transparent) info.alpha = true else if (scan.complete) info.alpha = false;
+    return info;
 }
 
 fn bmp(b: []const u8) ?Info {
@@ -336,7 +474,19 @@ fn webp(b: []const u8) ?Info {
         const flags = b[20];
         const w = (@as(u32, b[24]) | @as(u32, b[25]) << 8 | @as(u32, b[26]) << 16) + 1;
         const h = (@as(u32, b[27]) | @as(u32, b[28]) << 8 | @as(u32, b[29]) << 16) + 1;
-        return .{ .format = .webp, .width = w, .height = h, .alpha = flags & 0x10 != 0, .animated = flags & 0x02 != 0 };
+        var info: Info = .{ .format = .webp, .width = w, .height = h, .alpha = flags & 0x10 != 0, .animated = flags & 0x02 != 0 };
+        if (info.animated == true) {
+            var frames: u32 = 0;
+            var at: usize = 12;
+            const riff_end = @as(usize, le32(b, 4)) + 8;
+            while (at + 8 <= b.len) {
+                const size: usize = le32(b, at + 4);
+                if (std.mem.eql(u8, b[at..][0..4], "ANMF")) frames += 1;
+                at += 8 + size + (size & 1);
+            }
+            if (riff_end <= b.len and at >= riff_end) info.frames = frames;
+        }
+        return info;
     }
     if (std.mem.eql(u8, chunk, "VP8L")) {
         if (b.len < 25 or b[20] != 0x2f) return null;
@@ -416,6 +566,72 @@ test "JPEG JFIF density and BMP pixels per metre" {
     std.mem.writeInt(i32, b[38..42], 2835, .little);
     std.mem.writeInt(i32, b[42..46], 2835, .little);
     try t.expectEqual(@as(?u32, 72), read(&b).?.dpi_x);
+}
+
+test "GIF: frame count, transparency and truncation" {
+    const t = std.testing;
+    // header, 1x1 screen with no global table, GCE with transparency, two 1x1 frames, trailer
+    const frame = "\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x01\x44\x00";
+    const gce = "\x21\xf9\x04\x01\x00\x00\x00\x00";
+    const g = "GIF89a\x01\x00\x01\x00\x00\x00\x00" ++ gce ++ frame ++ frame ++ "\x3b";
+    const i = read(g).?;
+    try t.expectEqual(@as(?u32, 2), i.frames);
+    try t.expectEqual(@as(?bool, true), i.animated);
+    try t.expectEqual(@as(?bool, true), i.alpha);
+    const one = read("GIF89a\x01\x00\x01\x00\x00\x00\x00" ++ frame ++ "\x3b").?;
+    try t.expectEqual(@as(?u32, 1), one.frames);
+    try t.expectEqual(@as(?bool, false), one.animated);
+    try t.expectEqual(@as(?bool, false), one.alpha);
+    // Cut off before the trailer: frames unknown, but two seen means animated.
+    const cut = read(g[0 .. g.len - 1]).?;
+    try t.expectEqual(@as(?u32, null), cut.frames);
+    try t.expectEqual(@as(?bool, true), cut.animated);
+    var n: usize = 0;
+    while (n < g.len) : (n += 1) _ = read(g[0..n]);
+}
+
+test "ICC profile names: PNG iCCP and sRGB, JPEG desc and mluc" {
+    const t = std.testing;
+    const head = format_mod.sample_png[0..33];
+    var b: [33 + 8 + 12 + 4 + 12]u8 = undefined;
+    @memcpy(b[0..33], head);
+    std.mem.writeInt(u32, b[33..37], 12, .big);
+    @memcpy(b[37..41], "iCCP");
+    @memcpy(b[41..52], "Display P3\x00");
+    b[52] = 0;
+    @memset(b[53..57], 0);
+    std.mem.writeInt(u32, b[57..61], 0, .big);
+    @memcpy(b[61..65], "IDAT");
+    @memset(b[65..69], 0);
+    const i = read(b[0..69]).?;
+    try t.expectEqualStrings("Display P3", i.icc().?);
+
+    // A profile with one 'desc' tag.
+    var p: [200]u8 = @splat(0);
+    std.mem.writeInt(u32, p[128..132], 1, .big);
+    @memcpy(p[132..136], "desc");
+    std.mem.writeInt(u32, p[136..140], 144, .big);
+    std.mem.writeInt(u32, p[140..144], 32, .big);
+    @memcpy(p[144..148], "desc");
+    std.mem.writeInt(u32, p[152..156], 5, .big);
+    @memcpy(p[156..161], "sRGB\x00");
+    var out: [Info.icc_max]u8 = undefined;
+    const n = iccDescription(&p, &out).?;
+    try t.expectEqualStrings("sRGB", out[0..n]);
+    // 'mluc' with "Hi" in UTF-16BE.
+    @memcpy(p[144..148], "mluc");
+    std.mem.writeInt(u32, p[152..156], 1, .big);
+    std.mem.writeInt(u32, p[156..160], 12, .big);
+    std.mem.writeInt(u32, p[164..168], 4, .big); // string length
+    std.mem.writeInt(u32, p[168..172], 28, .big); // offset in tag
+    @memcpy(p[172..176], "\x00H\x00i");
+    const m = iccDescription(&p, &out).?;
+    try t.expectEqualStrings("Hi", out[0..m]);
+    // Bad offsets and truncations never crash.
+    var cut: usize = 0;
+    while (cut < p.len) : (cut += 1) _ = iccDescription(p[0..cut], &out);
+    std.mem.writeInt(u32, p[136..140], 0xffffffff, .big);
+    try t.expect(iccDescription(&p, &out) == null);
 }
 
 test "PNG: truncated, unknown colour type and zero size give null" {

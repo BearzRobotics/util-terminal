@@ -42,6 +42,8 @@ pub fn writeJson(w: *Io.Writer, f: File) Io.Writer.Error!void {
     try optU32(w, i.dpi_y);
     try w.writeAll(",\"frames\":");
     try optU32(w, i.frames);
+    try w.writeAll(",\"icc\":");
+    try json.writeOptString(w, i.icc());
     try w.writeAll(",\"exif\":");
     try exif_mod.writeJson(w, f.exif);
     try w.print(",\"file_size\":{d}}}", .{f.size});
@@ -82,6 +84,7 @@ const JsonFile = struct {
     dpi_x: ?u32 = null,
     dpi_y: ?u32 = null,
     frames: ?u32 = null,
+    icc: ?[]const u8 = null,
     exif: ?JsonExif = null,
     file_size: u64 = 0,
 };
@@ -103,23 +106,25 @@ pub fn parseJson(arena: Allocator, bytes: []const u8) ParseError![]File {
     for (items, out) |j, *f| {
         const format = filter_mod.parseFormat(j.format) orelse return error.InvalidJson;
         if (j.width == 0 or j.height == 0) return error.InvalidJson;
+        var info: Info = .{
+            .format = format,
+            .width = j.width,
+            .height = j.height,
+            .color = j.color,
+            .bits_per_pixel = j.bits_per_pixel,
+            .alpha = j.alpha,
+            .interlaced = j.interlaced,
+            .progressive = j.progressive,
+            .animated = j.animated,
+            .dpi_x = j.dpi_x,
+            .dpi_y = j.dpi_y,
+            .frames = j.frames,
+        };
+        if (j.icc) |name| info.setIcc(name);
         f.* = .{
             .path = j.file,
             .size = j.file_size,
-            .info = .{
-                .format = format,
-                .width = j.width,
-                .height = j.height,
-                .color = j.color,
-                .bits_per_pixel = j.bits_per_pixel,
-                .alpha = j.alpha,
-                .interlaced = j.interlaced,
-                .progressive = j.progressive,
-                .animated = j.animated,
-                .dpi_x = j.dpi_x,
-                .dpi_y = j.dpi_y,
-                .frames = j.frames,
-            },
+            .info = info,
             .exif = if (j.exif) |x| .{
                 .make = x.make,
                 .model = x.model,
@@ -156,6 +161,11 @@ pub fn writeText(w: *Io.Writer, f: File) Io.Writer.Error!void {
     if (i.interlaced) |v| try w.print("interlaced:  {s}\n", .{yesNo(v)});
     if (i.progressive) |v| try w.print("progressive: {s}\n", .{yesNo(v)});
     if (i.animated) |v| try w.print("animated:    {s}\n", .{yesNo(v)});
+    if (i.icc()) |n| {
+        try w.writeAll("icc profile: ");
+        try info_mod.writeSafe(w, n);
+        try w.writeByte('\n');
+    }
     if (i.frames) |n| try w.print("frames:      {d}\n", .{n});
     if (i.dpi_x) |x| {
         if (i.dpi_y) |y| try w.print("density:     {d} x {d} dpi\n", .{ x, y });
