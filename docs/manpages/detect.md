@@ -54,6 +54,8 @@ XTVERSION (`CSI > q`), Kitty keyboard flags (`CSI ? u`), a Kitty graphics query 
 
 Standard output carries the report. Bytes taken from the terminal's replies are untrusted: in text output control characters are replaced with `?`, and in JSON output strings are escaped.
 
+A final **backends** section (JSON object `backends`, with booleans) says whether the optional programs the media commands use are on `PATH`: `ffmpeg`, `ffprobe` (vinfo, vgrep, vthumb) and `mpv`. Only `PATH` is searched; nothing is run.
+
 Standard error carries diagnostics.
 
 # EXIT STATUS

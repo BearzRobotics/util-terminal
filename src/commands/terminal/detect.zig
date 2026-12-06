@@ -76,12 +76,13 @@ pub fn main(ctx: cli.Context) u8 {
         return 4;
     };
 
+    const be = Backends.find(ctx);
     var buf: [4096]u8 = undefined;
     var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
     const w = &out.interface;
     const written = switch (format) {
-        .text => renderText(w, &result),
-        .json => renderJson(w, &result),
+        .text => renderTextWith(w, &result, be),
+        .json => renderJsonWith(w, &result, be),
     };
     written catch return 1;
     w.flush() catch return 1;
@@ -103,7 +104,39 @@ fn row(w: *Io.Writer, name: []const u8, status: lib_caps.Status) Io.Writer.Error
     try w.print("  {s:<24}{s}\n", .{ name, @tagName(status) });
 }
 
+/// Optional external programs the media commands can use (decision 0007).
+pub const Backends = struct {
+    ffmpeg: bool = false,
+    ffprobe: bool = false,
+    mpv: bool = false,
+
+    fn onPath(ctx: cli.Context, name: []const u8) bool {
+        const path = cli.getenv(ctx, "PATH") orelse return false;
+        var it = std.mem.splitScalar(u8, path, ':');
+        var buf: [std.fs.max_path_bytes]u8 = undefined;
+        while (it.next()) |dir| {
+            if (dir.len == 0 or dir[0] != '/') continue;
+            const full = std.fmt.bufPrint(&buf, "{s}/{s}", .{ dir, name }) catch continue;
+            Io.Dir.cwd().access(ctx.io, full, .{ .execute = true }) catch continue;
+            return true;
+        }
+        return false;
+    }
+
+    pub fn find(ctx: cli.Context) Backends {
+        return .{ .ffmpeg = onPath(ctx, "ffmpeg"), .ffprobe = onPath(ctx, "ffprobe"), .mpv = onPath(ctx, "mpv") };
+    }
+};
+
+fn found(b: bool) []const u8 {
+    return if (b) "found" else "not found";
+}
+
 pub fn renderText(w: *Io.Writer, c: *const lib_caps.Capabilities) Io.Writer.Error!void {
+    return renderTextWith(w, c, .{});
+}
+
+pub fn renderTextWith(w: *Io.Writer, c: *const lib_caps.Capabilities, be: Backends) Io.Writer.Error!void {
     try w.writeAll("terminal:  ");
     if (c.version()) |v| try writeSafe(w, v) else try w.writeAll("(no XTVERSION reply)");
     try w.writeAll("\n\nhints (environment, not evidence):\n");
@@ -129,9 +162,15 @@ pub fn renderText(w: *Io.Writer, c: *const lib_caps.Capabilities) Io.Writer.Erro
     try row(w, "sgr-mouse (1006)", c.modes.sgr_mouse);
     try row(w, "sync-output (2026)", c.modes.synchronized_output);
     try row(w, "grapheme-cluster (2027)", c.modes.grapheme_clustering);
+    try w.writeAll("\nbackends (optional programs on PATH):\n");
+    try w.print("  {s:<24}{s}\n  {s:<24}{s}\n  {s:<24}{s}\n", .{ "ffmpeg", found(be.ffmpeg), "ffprobe", found(be.ffprobe), "mpv", found(be.mpv) });
 }
 
 pub fn renderJson(w: *Io.Writer, c: *const lib_caps.Capabilities) Io.Writer.Error!void {
+    return renderJsonWith(w, c, .{});
+}
+
+pub fn renderJsonWith(w: *Io.Writer, c: *const lib_caps.Capabilities, be: Backends) Io.Writer.Error!void {
     try w.writeAll("{\"answered\":");
     try w.writeAll(if (c.answered) "true" else "false");
     try w.writeAll(",\"version\":");
@@ -145,9 +184,12 @@ pub fn renderJson(w: *Io.Writer, c: *const lib_caps.Capabilities) Io.Writer.Erro
     try w.print(",\"multiplexer\":\"{s}\",\"ssh\":{s}}}", .{ @tagName(c.hints.multiplexer), if (c.hints.ssh) "true" else "false" });
     try w.print(",\"graphics\":{{\"kitty\":\"{s}\",\"sixel\":\"{s}\",\"iterm2\":\"{s}\"}}", .{ @tagName(c.graphics.kitty), @tagName(c.graphics.sixel), @tagName(c.graphics.iterm2) });
     try w.print(",\"keyboard\":{{\"kitty\":\"{s}\",\"kitty_flags\":{d}}}", .{ @tagName(c.keyboard.kitty), c.keyboard.kitty_flags });
-    try w.print(",\"modes\":{{\"bracketed_paste\":\"{s}\",\"focus_events\":\"{s}\",\"sgr_mouse\":\"{s}\",\"synchronized_output\":\"{s}\",\"grapheme_clustering\":\"{s}\"}}}}\n", .{
+    try w.print(",\"modes\":{{\"bracketed_paste\":\"{s}\",\"focus_events\":\"{s}\",\"sgr_mouse\":\"{s}\",\"synchronized_output\":\"{s}\",\"grapheme_clustering\":\"{s}\"}}", .{
         @tagName(c.modes.bracketed_paste),     @tagName(c.modes.focus_events),        @tagName(c.modes.sgr_mouse),
         @tagName(c.modes.synchronized_output), @tagName(c.modes.grapheme_clustering),
+    });
+    try w.print(",\"backends\":{{\"ffmpeg\":{s},\"ffprobe\":{s},\"mpv\":{s}}}}}\n", .{
+        if (be.ffmpeg) "true" else "false", if (be.ffprobe) "true" else "false", if (be.mpv) "true" else "false",
     });
 }
 
