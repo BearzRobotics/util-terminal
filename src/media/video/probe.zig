@@ -241,6 +241,86 @@ pub fn run(arena: std.mem.Allocator, io: Io, path: []const u8) RunError!Probe {
     return parse(arena, res.stdout);
 }
 
+// ---- reading our own JSON (as `writeJson` writes it) ----
+
+const JsonStream = struct {
+    index: u32,
+    type: []const u8,
+    codec: ?[]const u8 = null,
+    profile: ?[]const u8 = null,
+    width: ?u32 = null,
+    height: ?u32 = null,
+    fps: ?f64 = null,
+    pix_fmt: ?[]const u8 = null,
+    sample_rate: ?u32 = null,
+    channels: ?u32 = null,
+    channel_layout: ?[]const u8 = null,
+    bit_rate: ?u64 = null,
+    language: ?[]const u8 = null,
+    title: ?[]const u8 = null,
+};
+
+const JsonFile = struct {
+    file: []const u8,
+    format: []const u8,
+    format_long: ?[]const u8 = null,
+    duration: ?f64 = null,
+    size: ?u64 = null,
+    bit_rate: ?u64 = null,
+    streams: []JsonStream = &.{},
+    chapters: []Chapter = &.{},
+    tags: Tags = .{},
+};
+
+pub const File = struct { path: []const u8, probe: Probe };
+
+/// Parse the array `vinfo --json` (or `vgrep --json`) writes. Unknown fields
+/// are ignored. Everything in the result belongs to `arena`.
+pub fn parseJson(arena: std.mem.Allocator, bytes: []const u8) ParseError![]File {
+    const items = std.json.parseFromSliceLeaky([]JsonFile, arena, bytes, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    }) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.InvalidProbe,
+    };
+    const out = try arena.alloc(File, items.len);
+    for (items, out) |j, *f| {
+        const streams = try arena.alloc(Stream, j.streams.len);
+        for (j.streams, streams) |js, *s| {
+            s.* = .{
+                .index = js.index,
+                .kind = kindOf(js.type),
+                .codec = js.codec,
+                .profile = js.profile,
+                .width = js.width,
+                .height = js.height,
+                .fps = js.fps,
+                .pix_fmt = js.pix_fmt,
+                .sample_rate = js.sample_rate,
+                .channels = js.channels,
+                .channel_layout = js.channel_layout,
+                .bit_rate = js.bit_rate,
+                .language = js.language,
+                .title = js.title,
+            };
+        }
+        var tags: std.ArrayList(Tag) = .empty;
+        for (j.tags.map.keys(), j.tags.map.values()) |k, v| try tags.append(arena, .{ .key = k, .value = v });
+        f.* = .{ .path = j.file, .probe = .{
+            .format = j.format,
+            .format_long = j.format_long,
+            .duration = j.duration,
+            .size = j.size,
+            .bit_rate = j.bit_rate,
+            .streams = streams,
+            .chapters = j.chapters,
+            .tags = tags.items,
+        } };
+    }
+    return out;
+}
+
 // ---- output ----
 
 pub fn writeSafe(w: *Io.Writer, text: []const u8) Io.Writer.Error!void {
@@ -489,4 +569,26 @@ test "argv takes the name only as the argument of -i, as a file: URL" {
     try std.testing.expectEqualStrings("-i", a[a.len - 2]);
     try std.testing.expectEqualStrings("file:-evil", a[a.len - 1]);
     try std.testing.expectEqualStrings("file", a[a.len - 3]);
+}
+
+test "our own JSON reads back as the same probe" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const t = std.testing;
+    const p = try parse(arena.allocator(), sample);
+    var buf: [4096]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    try w.writeByte('[');
+    try writeJson(&w, "a.mkv", p);
+    try w.writeByte(']');
+    const files = try parseJson(arena.allocator(), w.buffered());
+    try t.expectEqual(@as(usize, 1), files.len);
+    try t.expectEqualStrings("a.mkv", files[0].path);
+    const q = files[0].probe;
+    try t.expectEqual(@as(usize, 3), q.streams.len);
+    try t.expectEqual(Kind.audio, q.streams[1].kind);
+    try t.expectApproxEqAbs(p.duration.?, q.duration.?, 0.001);
+    try t.expectEqualStrings("Intro", q.chapters[0].title.?);
+    try t.expectEqual(@as(usize, 1), q.tags.len);
+    try t.expectError(error.InvalidProbe, parseJson(arena.allocator(), "{}"));
 }

@@ -13,8 +13,10 @@ test {
     _ = @import("media/image/decode.zig");
     _ = @import("media/video/probe.zig");
     _ = @import("media/video/frames.zig");
+    _ = @import("media/video/filter.zig");
     _ = @import("commands/video/vinfo.zig");
     _ = @import("commands/video/vthumb.zig");
+    _ = @import("commands/video/vgrep.zig");
     _ = @import("media/image/info.zig");
     _ = @import("media/image/filter.zig");
     _ = @import("media/image/exif.zig");
