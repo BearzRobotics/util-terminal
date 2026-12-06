@@ -11,6 +11,8 @@ test {
     _ = @import("terminal/detection/probe.zig");
     _ = @import("media/image/format.zig");
     _ = @import("media/image/decode.zig");
+    _ = @import("media/video/probe.zig");
+    _ = @import("commands/video/vinfo.zig");
     _ = @import("media/image/info.zig");
     _ = @import("media/image/filter.zig");
     _ = @import("media/image/exif.zig");

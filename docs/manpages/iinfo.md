@@ -12,7 +12,7 @@ As part of the multicall binary: `util-terminal iinfo [OPTIONS] FILE...`. The st
 
 # DESCRIPTION
 
-**iinfo** prints what an image file's header states: format, width and height, colour model, bits per pixel, and whether it has an alpha channel, is interlaced, progressive or animated. **No pixels are decoded**, so damaged files and files too large to decode can be inspected. A field the header does not state is left out of the text output and is `null` in JSON.
+**iinfo** prints what an image file's header states: format, width and height, colour model, bits per pixel, and whether it has an alpha channel, is interlaced, progressive or animated, plus the pixel density in dpi, the animation frame count and the name of the embedded colour profile where the file states them. **No pixels are decoded**, so damaged files and files too large to decode can be inspected. A field the header does not state is left out of the text output and is `null` in JSON.
 
 Formats: PNG, JPEG, GIF, BMP, QOI, WebP, and netpbm (PBM, PGM, PPM, PAM).
 
@@ -61,8 +61,9 @@ Linux (tested). Header layouts are implemented from the format specifications; o
 
 # LIMITATIONS
 
-- ICC profiles, JFIF and PNG pixel density, and animation frame counts are not read yet. Only the EXIF fields listed above are read; maker notes, thumbnails, XMP and IPTC are not. EXIF in TIFF or HEIC files is not supported.
-- GIF transparency, BMP alpha and plain WebP alpha are not stated in the header fields read, so they show as unknown.
+- Only the EXIF fields listed above are read; maker notes, thumbnails, XMP and IPTC are not. EXIF in TIFF or HEIC files is not supported.
+- The ICC profile is named only from a PNG `iCCP` or `sRGB` chunk and a JPEG's first profile segment; BMP and WebP profiles are not read.
+- GIF frame counts and transparency are read from the first 256 KiB; a longer animation shows `animated` without a count. BMP alpha and plain (non-extended) WebP alpha are not stated in the header fields read, so they show as unknown.
 - A header or EXIF block lying beyond the first 256 KiB (for example a PNG `eXIf` chunk after the image data) is not found. Standard input larger than 64 MiB is refused.
 
 # SEE ALSO
