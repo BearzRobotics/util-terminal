@@ -58,6 +58,95 @@ pub fn read(arena: Allocator, head: []const u8, tail: []const u8, size: u64) All
     return try readMp3(arena, head, size);
 }
 
+pub const head_bytes = 256 * 1024;
+pub const tail_bytes = 64 * 1024;
+
+/// Read the start (and end) of an open file and interpret it. Null when the
+/// format is not recognised.
+pub fn readFile(arena: Allocator, io: Io, file: Io.File) error{ OutOfMemory, ReadFailed }!?Info {
+    const size = (file.stat(io) catch return error.ReadFailed).size;
+    const head = try arena.alloc(u8, @intCast(@min(size, head_bytes)));
+    const hn = file.readPositionalAll(io, head, 0) catch return error.ReadFailed;
+    var tail: []const u8 = &.{};
+    if (size <= head_bytes) {
+        tail = head[hn -| tail_bytes..hn];
+    } else {
+        const tn: usize = @intCast(@min(size - head_bytes, tail_bytes));
+        const t = try arena.alloc(u8, tn);
+        const n = file.readPositionalAll(io, t, size - tn) catch 0;
+        tail = t[0..n];
+    }
+    return read(arena, head[0..hn], tail, size);
+}
+
+pub const File = struct { path: []const u8, size: u64, info: Info };
+
+const JsonTags = struct {
+    title: ?[]const u8 = null,
+    artist: ?[]const u8 = null,
+    album: ?[]const u8 = null,
+    album_artist: ?[]const u8 = null,
+    date: ?[]const u8 = null,
+    track: ?[]const u8 = null,
+    genre: ?[]const u8 = null,
+    comment: ?[]const u8 = null,
+};
+const JsonFile = struct {
+    file: []const u8,
+    format: []const u8,
+    codec: []const u8 = "unknown",
+    lossless: bool = false,
+    sample_rate: ?u32 = null,
+    channels: ?u32 = null,
+    bits: ?u32 = null,
+    duration: ?f64 = null,
+    duration_estimated: bool = false,
+    bit_rate: ?u32 = null,
+    cover: bool = false,
+    tags: JsonTags = .{},
+    file_size: u64 = 0,
+};
+
+pub const ParseError = error{ InvalidJson, OutOfMemory };
+
+/// Parse the array `writeJson` produces. Strings belong to `arena`.
+pub fn parseJson(arena: Allocator, bytes: []const u8) ParseError![]File {
+    const items = std.json.parseFromSliceLeaky([]JsonFile, arena, bytes, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    }) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.InvalidJson,
+    };
+    const out = try arena.alloc(File, items.len);
+    for (items, out) |j, *f| {
+        const fmt = std.meta.stringToEnum(Format, j.format) orelse return error.InvalidJson;
+        f.* = .{ .path = j.file, .size = j.file_size, .info = .{
+            .format = fmt,
+            .codec = j.codec,
+            .sample_rate = j.sample_rate,
+            .channels = j.channels,
+            .bits = j.bits,
+            .duration = j.duration,
+            .duration_estimated = j.duration_estimated,
+            .bit_rate = j.bit_rate,
+            .lossless = j.lossless,
+            .cover = j.cover,
+            .tags = .{
+                .title = j.tags.title,
+                .artist = j.tags.artist,
+                .album = j.tags.album,
+                .album_artist = j.tags.album_artist,
+                .date = j.tags.date,
+                .track = j.tags.track,
+                .genre = j.tags.genre,
+                .comment = j.tags.comment,
+            },
+        } };
+    }
+    return out;
+}
+
 fn le16(b: []const u8, o: usize) u16 {
     return std.mem.readInt(u16, b[o..][0..2], .little);
 }
@@ -691,6 +780,25 @@ test "unrecognised and truncated input gives null, never a crash" {
     // Every prefix of a valid WAV header is handled.
     const wav = "RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x44\xac\x00\x00\x88\x58\x01\x00\x02\x00\x10\x00data\x00\x00\x00\x00";
     for (0..wav.len) |n| _ = try read(a, wav[0..n], &.{}, n);
+}
+
+test "parseJson reads what writeJson wrote" {
+    const t = std.testing;
+    var arena_state = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var buf: [2048]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    try w.writeByte('[');
+    try writeJson(&w, "a \"b\".mp3", 99, .{ .format = .mp3, .codec = "mp3", .sample_rate = 44100, .duration = 12.5, .tags = .{ .artist = "X" } });
+    try w.writeByte(']');
+    const files = try parseJson(a, w.buffered());
+    try t.expectEqual(@as(usize, 1), files.len);
+    try t.expectEqualStrings("a \"b\".mp3", files[0].path);
+    try t.expectEqual(@as(u64, 99), files[0].size);
+    try t.expectEqualStrings("X", files[0].info.tags.artist.?);
+    try t.expectError(error.InvalidJson, parseJson(a, "[{\"file\":\"x\",\"format\":\"aiff\"}]"));
+    try t.expectError(error.InvalidJson, parseJson(a, "nope"));
 }
 
 test "text output hides control bytes" {

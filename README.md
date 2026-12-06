@@ -8,6 +8,7 @@ Status: early. Working:
 - Images: `icat` (Kitty graphics, tmux passthrough, `--grid` contact sheets), `iinfo` (headers, EXIF, density, ICC, frames), `igrep` (filters, `--sort`, `--format-string`, `--duplicates`, JSON in and out).
 - Video and audio files: `vinfo`, `vgrep`, `vthumb` (need `ffprobe` and `ffmpeg` from FFmpeg).
 - Audio files: `ainfo` reads WAV, FLAC, MP3 and Ogg tags and stream data in pure Zig, with no other program.
+- `agrep` filters audio by tags, duration, sample rate, codec and more; `--json` and `--from-json` pair it with `ainfo`.
 
 Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
 

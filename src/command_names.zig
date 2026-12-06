@@ -14,6 +14,7 @@ pub const entries = [_]Entry{
     .{ .name = "iinfo", .exe = "iinfo" },
     .{ .name = "igrep", .exe = "igrep" },
     .{ .name = "ainfo", .exe = "ainfo" },
+    .{ .name = "agrep", .exe = "agrep" },
     .{ .name = "vinfo", .exe = "vinfo" },
     .{ .name = "vthumb", .exe = "vthumb" },
     .{ .name = "vgrep", .exe = "vgrep" },

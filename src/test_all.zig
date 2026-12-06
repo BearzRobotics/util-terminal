@@ -12,10 +12,12 @@ test {
     _ = @import("media/image/format.zig");
     _ = @import("media/image/decode.zig");
     _ = @import("media/audio/info.zig");
+    _ = @import("media/audio/filter.zig");
     _ = @import("media/video/probe.zig");
     _ = @import("media/video/frames.zig");
     _ = @import("media/video/filter.zig");
     _ = @import("commands/audio/ainfo.zig");
+    _ = @import("commands/audio/agrep.zig");
     _ = @import("commands/video/vinfo.zig");
     _ = @import("commands/video/vthumb.zig");
     _ = @import("commands/video/vgrep.zig");
