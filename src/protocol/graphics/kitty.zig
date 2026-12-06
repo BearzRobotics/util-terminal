@@ -48,6 +48,11 @@ pub fn parseReply(apc_body: []const u8) ?Reply {
 /// Interpret an APC body such as `Gi=31;OK`. Returns null when the body is
 /// not a graphics reply to our query.
 pub fn parseQueryReply(apc_body: []const u8) ?QueryResult {
+    return parseQueryReplyFor(apc_body, query_id);
+}
+
+/// As `parseQueryReply`, for a query sent with image id `want`.
+pub fn parseQueryReplyFor(apc_body: []const u8, want: u32) ?QueryResult {
     if (apc_body.len == 0 or apc_body[0] != 'G') return null;
     const semi = std.mem.indexOfScalar(u8, apc_body, ';') orelse return null;
     const control = apc_body[1..semi];
@@ -58,7 +63,7 @@ pub fn parseQueryReply(apc_body: []const u8) ?QueryResult {
     while (it.next()) |kv| {
         if (std.mem.startsWith(u8, kv, "i=")) {
             const id = std.fmt.parseInt(u32, kv[2..], 10) catch return null;
-            id_ok = id == query_id;
+            id_ok = id == want;
         }
     }
     if (!id_ok) return null;

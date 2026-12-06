@@ -152,6 +152,7 @@ pub fn renderTextWith(w: *Io.Writer, c: *const lib_caps.Capabilities, be: Backen
 
     try w.writeAll("\ngraphics:\n");
     try row(w, "kitty", c.graphics.kitty);
+    try row(w, "kitty png (f=100)", c.graphics.kitty_png);
     try row(w, "sixel", c.graphics.sixel);
     try row(w, "iterm2", c.graphics.iterm2);
     try w.writeAll("\nkeyboard:\n");
@@ -182,7 +183,7 @@ pub fn renderJsonWith(w: *Io.Writer, c: *const lib_caps.Capabilities, be: Backen
     try w.writeAll(",\"colorterm\":");
     try json.writeOptString(w, c.hints.colorterm);
     try w.print(",\"multiplexer\":\"{s}\",\"ssh\":{s}}}", .{ @tagName(c.hints.multiplexer), if (c.hints.ssh) "true" else "false" });
-    try w.print(",\"graphics\":{{\"kitty\":\"{s}\",\"sixel\":\"{s}\",\"iterm2\":\"{s}\"}}", .{ @tagName(c.graphics.kitty), @tagName(c.graphics.sixel), @tagName(c.graphics.iterm2) });
+    try w.print(",\"graphics\":{{\"kitty\":\"{s}\",\"kitty_png\":\"{s}\",\"sixel\":\"{s}\",\"iterm2\":\"{s}\"}}", .{ @tagName(c.graphics.kitty), @tagName(c.graphics.kitty_png), @tagName(c.graphics.sixel), @tagName(c.graphics.iterm2) });
     try w.print(",\"keyboard\":{{\"kitty\":\"{s}\",\"kitty_flags\":{d}}}", .{ @tagName(c.keyboard.kitty), c.keyboard.kitty_flags });
     try w.print(",\"modes\":{{\"bracketed_paste\":\"{s}\",\"focus_events\":\"{s}\",\"sgr_mouse\":\"{s}\",\"synchronized_output\":\"{s}\",\"grapheme_clustering\":\"{s}\"}}", .{
         @tagName(c.modes.bracketed_paste),     @tagName(c.modes.focus_events),        @tagName(c.modes.sgr_mouse),

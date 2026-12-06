@@ -8,6 +8,7 @@ Implemented in `src/protocol/csi/queries.zig`, `src/protocol/graphics/kitty.zig`
 | XTVERSION | `CSI > q` | `DCS > \| text ST` | xterm ctlseqs | Kitty 0.45.0 |
 | DECRQM | `CSI ? Ps $ p` | `CSI ? Ps ; Pm $ y` | xterm ctlseqs; DEC STD 070 | Kitty 0.45.0 |
 | Kitty keyboard flags | `CSI ? u` | `CSI ? flags u` | kitty keyboard protocol | Kitty 0.45.0 |
+| Kitty graphics PNG query | `APC G i=32,a=q,t=d,f=100;<base64 PNG> ST` | `APC G i=32;OK ST` or an error | kitty graphics protocol (`f=100` is PNG data); added after a terminal accepted raw pixels but refused PNG | |
 | Kitty graphics query | `APC G i=31,s=1,v=1,a=q,t=d,f=24;AAAA ST` | `APC G i=31;OK ST` | kitty graphics protocol (request, reply and the DA1-sentinel method match the upstream page, read 2026-12-05) | Kitty 0.45.0 |
 
 Real-terminal results (2026-12-05, X11; `tdetect` run inside each terminal; Kitty and Ghostty also via `util-terminal detect --json`, identical):

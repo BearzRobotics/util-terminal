@@ -48,7 +48,7 @@ Environment variables such as `TERM` and `COLORTERM` are printed as hints. They 
 
 # QUERIES SENT
 
-XTVERSION (`CSI > q`), Kitty keyboard flags (`CSI ? u`), a Kitty graphics query with a 1x1 pixel (`APC G ... a=q ... ST`), DECRQM for modes 2004, 1004, 1006, 2026 and 2027, and finally Primary Device Attributes (`CSI c`), whose reply marks the end of the batch.
+XTVERSION (`CSI > q`), Kitty keyboard flags (`CSI ? u`), a Kitty graphics query with a 1x1 pixel (`APC G ... a=q ... ST`), a second query that carries a tiny PNG (`f=100`, id 32) to learn whether the terminal decodes PNG data itself (reported as `kitty png`; nothing is shown or stored), DECRQM for modes 2004, 1004, 1006, 2026 and 2027, and finally Primary Device Attributes (`CSI c`), whose reply marks the end of the batch.
 
 # OUTPUT
 

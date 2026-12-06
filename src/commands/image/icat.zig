@@ -264,7 +264,8 @@ pub fn main(ctx: cli.Context) u8 {
         // not have to scale it down and it is not huge: some terminals refuse
         // big PNGs (dkconsole: over 40 megapixels), and decoding a large one
         // is the terminal's work. Raw pixels are not decoded by the terminal.
-        const as_file = !force_raw and if (png_size) |sz| pngFitsAsFile(fitter, sz) else true;
+        // A terminal that said it cannot take PNG data gets raw pixels.
+        const as_file = !force_raw and detected.graphics.kitty_png != .unsupported and if (png_size) |sz| pngFitsAsFile(fitter, sz) else true;
         const sent: renderer.RenderError!void = if (!as_file)
             error.UnsupportedFormat
         else

@@ -57,6 +57,9 @@ pub const Hints = struct {
 
 pub const Graphics = struct {
     kitty: Status = .unknown,
+    /// Kitty graphics with PNG data (`f=100`): the terminal decodes the PNG
+    /// itself. Some terminals take raw pixels only.
+    kitty_png: Status = .unknown,
     sixel: Status = .unknown,
     /// iTerm2 inline images have no query; always `unknown` until a probe exists.
     iterm2: Status = .unknown,

@@ -32,7 +32,7 @@ pub fn detect(io: Io, hints: caps.Hints, options: Options) SessionError!caps.Cap
     defer session.close();
 
     const mode = passthroughFor(hints);
-    var request_buf: [512]u8 = undefined;
+    var request_buf: [1024]u8 = undefined;
     var buf: [4096]u8 = undefined;
     var len: usize = 0;
     try session.write(probe.requestFor(&request_buf, mode));
@@ -45,7 +45,7 @@ pub fn detect(io: Io, hints: caps.Hints, options: Options) SessionError!caps.Cap
     // the wrapped graphics query, so wait for that reply too (one more idle
     // timeout when passthrough is off and none ever comes).
     if (mode == .tmux) {
-        while (len < buf.len and !probe.hasGraphicsReply(buf[0..len])) {
+        while (len < buf.len and !(probe.hasGraphicsReply(buf[0..len]) and probe.hasPngReply(buf[0..len]))) {
             const n = try session.read(buf[len..], options.idle_timeout_ms);
             if (n == 0) break;
             len += n;
