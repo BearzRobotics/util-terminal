@@ -69,6 +69,21 @@ With no group, graphics, keyboard, screen and charset run; visual and bench only
 
 Standard output carries one line per check, written after the terminal has been restored. Text from the terminal's replies is untrusted; control characters are replaced with `?`.
 
+Each line starts with a result: `PASS`, `FAIL` (the terminal answered, but not as required; the reason follows), `NONE` (it did not answer within the timeout) or `SKIP` (a check it depends on did not pass, or a person skipped it).
+
+## Reading the results
+
+- **`NONE` on every line.** The terminal does not answer queries at all, or the timeout is too short for a slow link (try `-t 2000`), or something between you and the terminal (tmux without `allow-passthrough`, a serial line, a pipe) swallows the queries.
+- **`graphics`: `kitty transmit` fails, others `SKIP`.** The terminal does not take Kitty graphics, or refuses PNG data. Check `detect`: if `kitty png` is `unsupported` but `kitty` is `verified`, the terminal takes raw pixels only; `icat` then sends raw pixels by itself.
+- **`graphics`: `rejects an unknown image id` fails.** The terminal answers `OK` to everything, so its other graphics results mean little.
+- **`keyboard`: Kitty flags fail.** The terminal has no Kitty keyboard protocol. Programs fall back to the legacy keys; this is normal for xterm, GNU screen and most older terminals.
+- **`screen`: the alternate screen does not give the cursor back.** Full-screen programs leave the cursor in the wrong place on exit. GNU screen does this.
+- **`screen`: tab stops or repeat character fail.** The terminal does not implement those sequences as xterm does (GNU screen). Programs that use them show wrong columns or missing text.
+- **`screen`: autowrap fails.** Long lines wrap early or late, or the last column cannot be used. Scroll regions that fail make editors and pagers redraw badly.
+- **`charset`: width failures.** The terminal and the application disagree about how many cells a character takes, so columns drift out of line. A failing emoji family means grapheme clustering (mode 2027) is off or unsupported: `detect` shows it. Wide characters failing is the serious case; accents, combining marks and zero-width characters failing show an older width table.
+- **Inside tmux or GNU screen.** The multiplexer answers the cursor and mode queries, so `screen`, `charset` and `keyboard` describe the multiplexer, not the terminal outside it. Run `test` outside it to test the terminal. Graphics checks go through to the terminal only with passthrough on (`set -g allow-passthrough on` in tmux).
+- **`bench`.** Compare the sizes with the rate you need: a player that wants 30 frames a second must have a frame time under 33 ms. The paced lines count the frames dropped for being late.
+
 # EXIT STATUS
 
 | Status | Meaning |
