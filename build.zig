@@ -125,6 +125,12 @@ pub fn build(b: *std.Build) void {
     });
     lib_tests.root_module.linkLibrary(ua_lib);
     test_step.dependOn(&b.addRunArtifact(lib_tests).step);
+
+    // The sample files in testdata/ read as expected by the installed tools.
+    const data_step = b.step("check-testdata", "Run the info tools over testdata/ (needs the commands installed)");
+    const check = b.addSystemCommand(&.{ "sh", "testdata/check.sh" });
+    check.step.dependOn(b.getInstallStep());
+    data_step.dependOn(&check.step);
 }
 
 fn selectCommands(b: *std.Build) []const []const u8 {

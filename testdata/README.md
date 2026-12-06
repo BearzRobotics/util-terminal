@@ -2,7 +2,7 @@
 
 Small files for trying the tools and for scripted checks. Everything here is made by `generate.sh` from test patterns and generated tones. Nothing is downloaded or copied from anywhere, so there is no one else's picture, music or film in it, and the files carry the project's licence (GPL-2.0-or-later). Keep it that way: add files by extending `generate.sh`, not by dropping in found ones.
 
-Rebuild with `testdata/generate.sh` (needs `ffmpeg` and ImageMagick's `magick`). Check the tools against the files with `testdata/check.sh` after `zig build`.
+Rebuild with `testdata/generate.sh` (needs `ffmpeg` and ImageMagick's `magick`). Check the tools against the files with `zig build check-testdata` (or `testdata/check.sh` after `zig build`).
 
 | Path | What it is |
 |---|---|
