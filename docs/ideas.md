@@ -55,3 +55,16 @@ How we send pixels to Kitty today: PNG files go through unchanged (`f=100`); eve
 - `test`: protocol checks for Sixel and iTerm2 once those backends exist; OSC 52 and OSC 8; mouse reporting; synchronized output.
 - `detect --watch`: re-probe after a terminal resize or attach, useful inside tmux.
 - `hints`, `clipboard`, `unicode`, `themes`, `fonts` as listed in the spec.
+
+### Terminal tests drawn from the ncurses test suite (ncurses-examples, `/usr/libexec/ncurses-examples`; ideas only, we write our own)
+
+Many checks can be automatic by asking for the cursor position (`CSI 6n`) after an action and comparing it with what we expect; a person is only needed for how things look.
+
+- `test colors`: 8, 16, 256 and truecolour grids and a colour cube (`tput-colorcube`, the ncurses colour test pattern); check that a colour set can be read back where the terminal allows it (DECRQSS).
+- `test text`: bold, dim, italic, underline (and its styles and colour), strike-through, reverse, blink, invisible, in combination (`test_sgr`, the character attribute test).
+- `test charset`: box drawing, braille, block elements, and wide, combining and emoji characters. Automatic width check: write a character, read the cursor position, compare with our own width table (`ins_wide`, `inch_wide`, the wide-overlap tests).
+- `test screen`: scroll regions, insert and delete line and character (`insdelln`, `inserts`), autowrap and the lower-right corner (`lrtest`), background colour erase (`background`), alternate screen save and restore (`savescreen`), clipping at the edge (`clip_printw`).
+- `test input`: key, modifier and mouse reports shown as they arrive: Kitty keyboard events, mouse 1006 (`test_mouse`, `demo_altkeys`, `keynames`).
+- `test resize`: whether the terminal reports a size change (`redraw`, `padview`).
+- `test bench` extras: heavy redraw patterns (`firework`, `worm`, `rain`) as load tests.
+- `detect --terminfo`: compare what the terminfo entry for `$TERM` promises (`infocmp`) with what `test` finds, and list the mismatches (`test_termattrs`, `demo_terminfo`).
