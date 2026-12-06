@@ -23,7 +23,14 @@ pub const Result = kg.Result;
 pub const Error = SessionError || error{OutOfMemory};
 
 /// Image id of the benchmark picture.
-pub const bench_id: u32 = 7100;
+/// The picture id of this run; see `useRunId`.
+pub var bench_id: u32 = 7100;
+
+/// Take an id that differs from run to run, so a second bench (or any other
+/// program) never replaces this one's picture. Call once before the first frame.
+pub fn useRunId(io: Io) void {
+    bench_id = @import("../picture_id.zig").forThisRun(io);
+}
 
 pub const Case = struct { width: u32, height: u32 };
 

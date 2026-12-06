@@ -214,6 +214,7 @@ fn runBench(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeou
 
     var mean: f64 = 0;
     var worst: f64 = 0;
+    bench.useRunId(session.io);
     bench.roundTrip(session, o, &buf, &mean, &worst) catch |e| return keyError(e);
     const rt_name = std.fmt.bufPrint(&name_buf, "bench round trip of the question alone: mean {d:.2} ms, worst {d:.2} ms (the least any frame can cost)", .{ mean, worst }) catch "bench round trip";
     out.add(rt_name, .{ .outcome = .pass }) catch return error.WriteFailed;

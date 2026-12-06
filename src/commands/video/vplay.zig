@@ -174,8 +174,6 @@ fn badValue(ctx: cli.Context, arg: []const u8) u8 {
 pub const Stats = struct { shown: u64 = 0, dropped: u64 = 0 };
 pub const Outcome = enum { ok, failed, no_ffmpeg, io, refused, interrupted };
 
-/// Id of the picture shown.
-const picture_id: u32 = 7200;
 
 fn nowMs(io: Io, since: Io.Timestamp) f64 {
     return @as(f64, @floatFromInt(since.durationTo(Io.Timestamp.now(io, .awake)).toNanoseconds())) / 1e6;
@@ -186,6 +184,9 @@ fn nowMs(io: Io, since: Io.Timestamp) f64 {
 /// first and left cleared (only the picture is removed).
 pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play.Layout, fps: u32, start: f64, loop: bool, timeout_ms: i32, stats: *Stats, alt_screen: bool) Outcome {
     const o: kg.Options = .{ .mode = .none, .idle_timeout_ms = timeout_ms };
+    // Differs from run to run, so two players (or a player and icat) never
+    // replace each other's picture.
+    const picture_id = root.terminal.picture_id.forThisRun(ctx.io);
     var arena_state = std.heap.ArenaAllocator.init(ctx.gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
