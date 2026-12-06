@@ -156,10 +156,12 @@ util-terminal/
 │   ├── media/
 │   │   ├── image/
 │   │   ├── video/
+│   │   ├── audio/
 │   │   └── document/
 │   ├── commands/
 │   │   ├── image/
 │   │   ├── video/
+│   │   ├── audio/
 │   │   ├── document/
 │   │   └── terminal/
 │   └── cli/
@@ -184,6 +186,7 @@ Commands should use consistent prefixes to identify their content category.
 |---|---|
 | `i` | Images |
 | `v` | Video |
+| `a` | Audio |
 | `p` | Documents and PDFs |
 | `t` | Terminal utilities |
 
@@ -239,7 +242,9 @@ Video rendering should use the best available terminal capabilities.
 
 Where native video rendering is unavailable, investigate frame-based rendering through supported graphics protocols.
 
-Audio playback is optional and should not be a prerequisite for initial video support.
+Audio playback is optional and should not be a prerequisite for initial video support. When `vplay` plays sound it uses the audio layer in §5.6 and keeps picture and sound in step.
+
+Video decoding and probing use an optional external backend (§5.6.1, decision 0007), not a library linked into the project.
 
 ### 5.3 Document utilities
 
@@ -278,6 +283,50 @@ Text is the default; JSON is optional.
 - All commands that describe the same kind of thing share one JSON writer in the library, so their field names agree (for example `media/image/info.zig` `writeJson` for `iinfo` and `igrep`).
 - JSON field names are experimental until the first release and are documented in each command's manual page.
 - Text output must not let untrusted bytes (file names, terminal replies) inject control sequences; JSON output escapes strings. A `--null` (`-0`) option gives exact names to scripts where file names are listed.
+
+### 5.6 Audio utilities
+
+| Command | Function |
+|---|---|
+| `aplay` | Play audio files |
+| `ainfo` | Display audio metadata (container, codec, duration, bitrate, sample rate, channels, tags) |
+| `agrep` | Search and filter audio collections by metadata and tags |
+| `aview` | Interactive audio browser with queue and playback |
+| `athumb` | Extract embedded cover art and render it |
+| `aconvert` | Convert audio formats |
+| `awave` | Draw a waveform or spectrogram in the terminal |
+
+Audio follows the same conventions as the other categories: text output by default, `--json` optional, JSON input through an explicit option, and a clear error with a non-zero exit when a needed backend is missing (§5.5).
+
+Audio is the only category whose output does not go to the terminal. Playback therefore:
+
+- needs no terminal capability, so it works over SSH-less local sessions, in tmux and on a bare console, but it is only audible on the machine where the command runs;
+- uses a system audio sink (PipeWire, PulseAudio or ALSA, tried in that order, selectable by option) and reports clearly when none is available;
+- must restore the terminal and stop the sink on Ctrl-C and on exit;
+- uses the terminal only for the optional display (progress, cover art, waveform), which degrades to plain text without graphics support.
+
+Metadata for common formats (MP3 ID3, FLAC, Ogg Vorbis comments, MP4/M4A atoms, WAV) should be read in pure Zig with the same bounds-checked, no-pointer-chasing rules as image metadata, so `ainfo` and `agrep` work without any backend. Decoding, resampling, conversion and playback use the optional backend.
+
+#### 5.6.1 External media backends
+
+Video and audio decoding, conversion, probing and playback use external programs run as child processes, never linked. This keeps the build free of native dependencies, isolates decoders that parse untrusted input, and keeps their licences separate from this project's.
+
+Backends are chosen per task, in the same spirit as graphics backends (decision 0004), with an explicit `--backend` override:
+
+| Task | Preferred | Alternatives |
+|---|---|---|
+| Probe and metadata | pure Zig readers for common formats, then `ffprobe` (JSON) | `mediainfo --Output=JSON` |
+| Frames and thumbnails | `ffmpeg` | GStreamer |
+| Conversion | `ffmpeg` | GStreamer |
+| Video playback | built-in frame pipeline (ffmpeg decode, Kitty graphics) | `mpv` with `--vo=kitty`, `sixel` or `tct` |
+| Audio playback | ffmpeg decode to PCM, played through vendored `miniaudio` | system sinks (`pw-play`, `paplay`, `aplay`), `mpv --no-video`, `ffplay -nodisp` |
+
+- Audio output uses `miniaudio` (public domain or MIT-0), vendored under `third_party/miniaudio` and built into the project. It only plays PCM: `ffmpeg` runs as a child process, decodes the file to raw PCM on a pipe, and the player feeds it to the device. No decoder runs in our process and `miniaudio` never parses a user's file. It selects PipeWire, PulseAudio or ALSA itself; the system-sink programs above are the fallback when it cannot open a device.
+- Every backend is optional. A command that needs one that is missing says what to install and exits non-zero; metadata commands fall back to the pure Zig readers where they exist.
+- `mpv` draws on the terminal itself, so it bypasses this project's protocol layer and tmux handling. It is an alternative for playback only, never required, and `vplay` must work without it.
+- `detect` reports which backends are available.
+- Tools are located through `PATH`, or an explicit option or environment variable.
+- Child output is parsed defensively and bounded in size, like any other untrusted input.
 
 ## 6. Terminal Protocol Implementations
 
@@ -581,6 +630,12 @@ Public library APIs should be documented independently of their command-line int
 - Thumbnail generation.
 - Video playback.
 - Video browsing and searching.
+
+### Phase 5b: Audio
+
+- Audio metadata (pure Zig for common formats).
+- Playback through a system audio sink.
+- Search, cover art, waveform display.
 
 ### Phase 6: Documents and additional utilities
 

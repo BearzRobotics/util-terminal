@@ -31,6 +31,23 @@ Candidates raised during development (2026-12-05). They are not commitments; eac
 - Extras: `pimages` (list/extract embedded images), `pattach` (list/extract attachments), `poutline` (print the bookmark tree), `pdiff` (text diff of two documents), form fields listing (`pforms`).
 - Other formats later: EPUB, Markdown, plain-text paging with the same viewer.
 
+## Image transmission (accepted 2026-12-05, to build)
+
+How we send pixels to Kitty today: PNG files go through unchanged (`f=100`); every other format is decoded in the child process and sent as inline base64 RGBA (`f=32`) at full size, with no scaling, compression, or shared memory. kitten icat instead sends raw pixels through shared memory (`t=s`) because it has already decoded and resized them and shares a machine with the terminal. In order:
+
+1. Scale before sending: shrink to the target cells times the terminal's cell pixel size before transmission. Biggest win; also needed for the tmux large-image misplacement. Do together with `icat --grid`, which needs thumbnails anyway.
+2. Local shared-memory or file transmission (`t=s`, `t=t`) when `detect` shows the terminal is on this machine (no SSH, no tmux); inline otherwise. Needed before `vplay`.
+3. Optional zlib compression (`o=z`) for remote links; the standard library has a compressor.
+4. Raw RGB (`f=24`) when the image has no alpha, a quarter less data.
+5. Keep PNG passthrough for PNG files that already fit the target size: the cheapest case.
+
+## Audio (see ai/SPEC.md §5.6)
+
+- `aplay`, `ainfo`, `agrep`, `aview`, `athumb`, `aconvert`, `awave` as in the spec; `miniaudio` is vendored for output, `ffmpeg` decodes to PCM as a child process.
+- `ainfo`: pure Zig tag readers for MP3 ID3, FLAC, Ogg, MP4 atoms and WAV; ReplayGain, cover art presence, chapters.
+- `agrep`: filter by tags, duration, sample rate, channels, bit depth, lossless or lossy; same `--json`/`--from-json` pairing as `igrep`.
+- `awave`: waveform and spectrogram drawn through the image path.
+
 ## Terminal
 
 - `test`: protocol checks for Sixel and iTerm2 once those backends exist; OSC 52 and OSC 8; mouse reporting; synchronized output.
