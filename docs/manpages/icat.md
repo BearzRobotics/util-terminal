@@ -4,7 +4,7 @@ icat - display images in the terminal
 
 # SYNOPSIS
 
-    icat [-p NAME] [-n] [-w COLS] [-H ROWS] [-t MS] [--] FILE...
+    icat [-p NAME] [-n] [--transmit=HOW] [-w COLS] [-H ROWS] [-t MS] [--] FILE...
 
     icat --clear
 
@@ -28,6 +28,9 @@ Current state: only the **Kitty graphics protocol** is implemented. PNG files ar
 
 -w COLS, --width=COLS, -H ROWS, --height=ROWS
 : Display size in terminal cells (1-10000). With only one given the aspect ratio is kept; with both the image is letterboxed. Default: natural size.
+
+--transmit=HOW
+: How pixels reach the terminal. `auto` (default): PNG files are sent unchanged, other formats are decoded first. `raw`: always decode and send raw RGBA pixels, even for PNG. Useful to tell whether a problem is in a terminal's PNG path or its pixel path. Only affects the Kitty protocol.
 
 --clear
 : Delete every image the terminal is showing. Takes no files.

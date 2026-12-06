@@ -30,6 +30,10 @@ const help_text =
     \\  -H, --height=ROWS     display height in terminal rows
     \\                          (one of the two keeps the aspect ratio)
     \\  -n, --natural         do not shrink large images to fit the terminal
+    \\      --transmit=HOW    how pixels reach the terminal: auto (default; PNG files
+    \\                          are sent as they are, others decoded first) or raw
+    \\                          (always decode and send raw RGBA pixels, which helps
+    \\                          to tell a terminal's PNG path from its pixel path)
     \\
     \\Without -w, -H or -n, an image larger than the terminal is shrunk to fit,
     \\keeping its aspect ratio; smaller images are shown at their own size.
@@ -49,6 +53,7 @@ pub fn main(ctx: cli.Context) u8 {
     var options: renderer.Options = .{};
     var clear_only = false;
     var natural = false;
+    var force_raw = false;
     var timeout_ms: i32 = 500;
 
     var p = getopt.Parser.init(ctx, "p:w:H:nt:", &.{
@@ -58,6 +63,7 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "timeout", .arg = .required, .id = 't' },
         .{ .name = "natural", .id = 'n' },
         .{ .name = "clear", .id = 1100 },
+        .{ .name = "transmit", .arg = .required, .id = 1101 },
     });
     defer p.deinit();
     while (true) switch (p.next()) {
@@ -92,6 +98,16 @@ pub fn main(ctx: cli.Context) u8 {
             },
             'n' => natural = true,
             1100 => clear_only = true,
+            1101 => {
+                if (std.mem.eql(u8, o.arg.?, "auto")) {
+                    force_raw = false;
+                } else if (std.mem.eql(u8, o.arg.?, "raw")) {
+                    force_raw = true;
+                } else {
+                    getopt.usageError(ctx, "invalid transmit mode: '{s}' (use auto or raw)", .{o.arg.?});
+                    return 2;
+                }
+            },
             else => unreachable,
         },
     };
@@ -184,7 +200,11 @@ pub fn main(ctx: cli.Context) u8 {
         };
         const png_size = if (fmt == .png) image.format.pngSize(data) catch null else null;
         var plan: Plan = if (png_size) |sz| fitter.plan(sz.width, sz.height) else .{ .options = options, .newlines = 1 };
-        renderer.render(w, backend, .{ .file = .{ .data = data, .format = fmt } }, plan.options) catch |e| switch (e) {
+        const sent: renderer.RenderError!void = if (force_raw)
+            error.UnsupportedFormat
+        else
+            renderer.render(w, backend, .{ .file = .{ .data = data, .format = fmt } }, plan.options);
+        sent catch |e| switch (e) {
             // The backend cannot use this container as it is: decode it.
             error.UnsupportedFormat => {
                 plan = showDecoded(ctx, w, backend, fitter, path, fmt, data) orelse {
