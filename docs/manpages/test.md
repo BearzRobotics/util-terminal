@@ -33,7 +33,7 @@ Whatever a check created is deleted again. Placement checks show a one-cell imag
 ## Test groups
 
 graphics
-: Kitty graphics protocol features. This is the default and, so far, the only group. Checks: transmission of a PNG (`a=t`), placement of the stored image (`a=p`), placement with a crop (`x,y,w,h`), rejection of an unknown image id (a control), two images stored at once with one deleted, deletion by id (`a=d,d=I`).
+: Kitty graphics protocol features. Part of the default run. Checks: transmission of a PNG (`a=t`), placement of the stored image (`a=p`), placement with a crop (`x,y,w,h`), rejection of an unknown image id (a control), two images stored at once with one deleted, deletion by id (`a=d,d=I`).
 
 The terminal sends no reply to a delete, so the deletion check deletes the image and then tries to place it: the terminal must now answer with an error. The control check shows that the terminal does reject placements of images it does not have; a terminal that answers `OK` to everything fails the control.
 
@@ -98,7 +98,7 @@ Linux (tested). Tested terminals are listed in `docs/protocols/graphics.md`. Com
 # LIMITATIONS
 
 - The keyboard checks use a DA1 query to end each wait. Inside tmux or screen they talk to the multiplexer, not the terminal outside.
-- Placement, crop and transmission are checked by the terminal's `OK` reply only; whether the picture appears correctly is not verified (visual checks are planned).
+- Placement, crop and transmission are checked by the terminal's `OK` reply only; whether the picture appears correctly is not verified by the `graphics` group; the `visual` group asks a person.
 - Outside a multiplexer a final DA1 query ends the wait as soon as the terminal has answered. Inside tmux the wrapped command may be answered later or never (needs `allow-passthrough on`), so the whole idle timeout is waited. Inside GNU screen the checks report NONE.
 
 # SEE ALSO
