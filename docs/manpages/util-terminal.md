@@ -19,6 +19,9 @@ util-terminal - terminal-aware utilities in one multicall executable
 iinfo
 : Display image metadata. See iinfo(1).
 
+igrep
+: List the images that match criteria. See igrep(1).
+
 detect
 : Report terminal capabilities (standalone: `tdetect`). See detect(1).
 

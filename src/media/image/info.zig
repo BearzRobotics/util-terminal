@@ -9,6 +9,8 @@
 //! container spec (VP8, VP8L, VP8X).
 
 const std = @import("std");
+const Io = std.Io;
+const json = @import("util_core").json;
 const format_mod = @import("format.zig");
 const Format = format_mod.Format;
 
@@ -31,6 +33,30 @@ pub const Info = struct {
         return @as(u64, i.width) * i.height;
     }
 };
+
+fn optBool(w: *Io.Writer, v: ?bool) Io.Writer.Error!void {
+    try w.writeAll(if (v) |b| (if (b) "true" else "false") else "null");
+}
+
+/// Write one JSON object describing the file `path` of `size` bytes. Shared by
+/// every command that reports image metadata, so they all agree on the fields.
+pub fn writeJson(w: *Io.Writer, path: []const u8, size: u64, i: Info) Io.Writer.Error!void {
+    try w.writeAll("{\"file\":");
+    try json.writeString(w, path);
+    try w.print(",\"format\":\"{s}\",\"width\":{d},\"height\":{d},\"pixels\":{d},\"color\":", .{ i.format.name(), i.width, i.height, i.pixels() });
+    try json.writeOptString(w, i.color);
+    try w.writeAll(",\"bits_per_pixel\":");
+    if (i.bits_per_pixel) |b| try w.print("{d}", .{b}) else try w.writeAll("null");
+    try w.writeAll(",\"alpha\":");
+    try optBool(w, i.alpha);
+    try w.writeAll(",\"interlaced\":");
+    try optBool(w, i.interlaced);
+    try w.writeAll(",\"progressive\":");
+    try optBool(w, i.progressive);
+    try w.writeAll(",\"animated\":");
+    try optBool(w, i.animated);
+    try w.print(",\"file_size\":{d}}}", .{size});
+}
 
 /// Read the header of `data`; null if the format is unknown or the header is
 /// truncated or invalid.

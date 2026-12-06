@@ -1,0 +1,110 @@
+# NAME
+
+igrep - list the images that match given criteria
+
+# SYNOPSIS
+
+    igrep [OPTION]... [FILE | DIRECTORY]...
+
+    igrep --help | --version
+
+As part of the multicall binary: `util-terminal igrep [OPTIONS] ...`. The standalone executable is also named `igrep`.
+
+# DESCRIPTION
+
+**igrep** looks at the header of each file and lists those that are images matching **all** the given criteria, like grep(1) does for text. It uses the same header reader as iinfo(1) and never decodes pixels, so large collections are searched quickly and safely. With no operand the current directory is searched. A directory operand lists its direct entries; with **-r** it is searched recursively. Files that are not images are never listed, not even with **-v**. Symbolic links met while searching a directory are not followed (a link given as an operand is).
+
+Text is the default output: one name per line. **-j** writes JSON for programs and for shells that pipe JSON.
+
+# OPTIONS
+
+-f LIST, --format=LIST
+: Formats, comma separated: png, jpeg (jpg), gif, bmp, webp, qoi, netpbm (pnm, pbm, pgm, ppm, pam).
+
+--min-width=N, --max-width=N, --min-height=N, --max-height=N
+: Pixel limits, inclusive.
+
+--min-pixels=N, --max-pixels=N
+: Limits on width times height, inclusive.
+
+--alpha, --no-alpha
+: Has or lacks an alpha channel. An image whose header does not say matches neither.
+
+--orientation=NAME
+: landscape, portrait or square.
+
+--animated, --no-animated
+: Animation flag (only WebP states it so far).
+
+-r, --recursive
+: Descend into directories.
+
+-v, --invert
+: List images that do not match.
+
+-c, --count
+: Print only the number of matching images.
+
+-0, --null
+: End each name with NUL instead of newline. Without it, control characters in names are shown as `?`.
+
+-j, --json
+: Write one JSON array of objects, each as `iinfo --json` writes it. With **-c**: `{"count":N}`. Field names are experimental.
+
+--help, --version
+: Print help or version to standard output and exit 0.
+
+# OUTPUT
+
+Matches appear in directory order, which is not sorted. Diagnostics go to standard error.
+
+# EXIT STATUS
+
+| Status | Meaning |
+|---|---|
+| 0 | At least one image matched. |
+| 1 | No image matched. |
+| 2 | Invalid usage, or a file or directory could not be read (the rest is still searched). |
+| 4 | Writing the output failed. |
+
+# EXAMPLES
+
+Large landscape PNGs and JPEGs below a directory:
+
+    igrep -r -f png,jpg --orientation=landscape --min-width=3000 ~/Pictures
+
+Images with transparency, as JSON:
+
+    igrep -r --alpha --json .
+
+Delete the tiny images (NUL-safe):
+
+    igrep -r -0 --max-pixels=256 . | xargs -0 rm --
+
+# SECURITY CONSIDERATIONS
+
+Only header bytes (the first 4 KiB of each file, up to 256 KiB for a JPEG) are interpreted; no decoder runs. Names are sanitised in text output and escaped in JSON. Directory links are not followed, so a link cannot lead the search out of the tree.
+
+# RESOURCE USAGE
+
+One 256 KiB buffer, of which usually only the first 4 KiB is filled; memory for the directory walk; one file open at a time.
+
+# COMPATIBILITY
+
+Linux (tested). Command syntax and output are experimental.
+
+# LIMITATIONS
+
+- On a spinning disk with a cold cache the search is limited by seek time (about one read per file); a warm cache searched 10,000 files in 0.2 s.
+- A JPEG whose frame header lies beyond the first 256 KiB is not recognised.
+- Output is not sorted.
+- Criteria combine with AND only.
+- Reading a list of images or metadata as JSON input is not implemented yet.
+
+# SEE ALSO
+
+iinfo(1), icat(1), grep(1), find(1), util-terminal(1)
+
+# AVAILABILITY
+
+Source code: https://github.com/BearzRobotics/util-terminal

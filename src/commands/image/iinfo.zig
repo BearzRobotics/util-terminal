@@ -6,7 +6,6 @@ const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
 const getopt = core.getopt;
-const json = core.json;
 const root = @import("../../root.zig");
 const info_mod = root.media.image.info;
 
@@ -71,7 +70,7 @@ pub fn main(ctx: cli.Context) u8 {
         };
         if (as_json) {
             if (!first) w.writeByte(',') catch return 4;
-            renderJson(w, path, data.len, info) catch return 4;
+            info_mod.writeJson(w, path, data.len, info) catch return 4;
         } else {
             if (!first) w.writeByte('\n') catch return 4;
             renderText(w, path, data.len, info) catch return 4;
@@ -104,28 +103,6 @@ pub fn renderText(w: *Io.Writer, path: []const u8, size: usize, i: info_mod.Info
     if (i.progressive) |v| try w.print("progressive: {s}\n", .{yesNo(v)});
     if (i.animated) |v| try w.print("animated:    {s}\n", .{yesNo(v)});
     try w.print("file size:   {d} bytes\n", .{size});
-}
-
-fn optBool(w: *Io.Writer, v: ?bool) Io.Writer.Error!void {
-    try w.writeAll(if (v) |b| (if (b) "true" else "false") else "null");
-}
-
-pub fn renderJson(w: *Io.Writer, path: []const u8, size: usize, i: info_mod.Info) Io.Writer.Error!void {
-    try w.writeAll("{\"file\":");
-    try json.writeString(w, path);
-    try w.print(",\"format\":\"{s}\",\"width\":{d},\"height\":{d},\"pixels\":{d},\"color\":", .{ i.format.name(), i.width, i.height, i.pixels() });
-    try json.writeOptString(w, i.color);
-    try w.writeAll(",\"bits_per_pixel\":");
-    if (i.bits_per_pixel) |b| try w.print("{d}", .{b}) else try w.writeAll("null");
-    try w.writeAll(",\"alpha\":");
-    try optBool(w, i.alpha);
-    try w.writeAll(",\"interlaced\":");
-    try optBool(w, i.interlaced);
-    try w.writeAll(",\"progressive\":");
-    try optBool(w, i.progressive);
-    try w.writeAll(",\"animated\":");
-    try optBool(w, i.animated);
-    try w.print(",\"file_size\":{d}}}", .{size});
 }
 
 /// Read a whole input; null (after printing a diagnostic) on failure.
@@ -165,7 +142,7 @@ test "json output has nulls for unknown fields and escapes the name" {
     const t = std.testing;
     var buf: [512]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
-    try renderJson(&w, "q\"x", 10, .{ .format = .png, .width = 1, .height = 1, .alpha = true });
+    try info_mod.writeJson(&w, "q\"x", 10, .{ .format = .png, .width = 1, .height = 1, .alpha = true });
     const out = w.buffered();
     try t.expect(std.mem.indexOf(u8, out, "\"alpha\":true") != null);
     try t.expect(std.mem.indexOf(u8, out, "\"interlaced\":null") != null);

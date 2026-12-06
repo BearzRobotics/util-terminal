@@ -36,6 +36,7 @@ pub const media = struct {
         pub const format = @import("media/image/format.zig");
         pub const decode = @import("media/image/decode.zig");
         pub const info = @import("media/image/info.zig");
+        pub const filter = @import("media/image/filter.zig");
     };
 };
 

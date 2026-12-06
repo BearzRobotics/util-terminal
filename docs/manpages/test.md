@@ -4,7 +4,7 @@ test - exercise terminal features and report whether each one works
 
 # SYNOPSIS
 
-    test [-t MS | --timeout=MS] [graphics | keyboard]
+    test [-j | --json] [-t MS | --timeout=MS] [graphics | keyboard]
 
     test --help | --version
 
@@ -43,6 +43,9 @@ keyboard
 With no group, all groups run.
 
 # OPTIONS
+
+-j, --json
+: Write one JSON array instead of text lines: one object per check with `name`, `result` (`pass`, `fail`, `no_reply` or `skipped`) and `message`. Field names are experimental.
 
 -t MS, --timeout=MS
 : Longest silence to wait for a reply, in milliseconds (1-60000, default 500).

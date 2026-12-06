@@ -12,6 +12,7 @@ pub const Entry = struct { name: []const u8, exe: []const u8 };
 pub const entries = [_]Entry{
     .{ .name = "icat", .exe = "icat" },
     .{ .name = "iinfo", .exe = "iinfo" },
+    .{ .name = "igrep", .exe = "igrep" },
     .{ .name = "detect", .exe = "tdetect" },
     .{ .name = "test", .exe = "ttest" },
 };

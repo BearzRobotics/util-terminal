@@ -28,6 +28,7 @@ const help_text =
     \\
     \\With no group, every group runs.
     \\
+    \\  -j, --json          write a JSON array of {"name","result","message"}
     \\  -t, --timeout=MS    wait at most MS milliseconds of silence for a reply
     \\                        (1-60000, default 500)
     \\      --help          display this help and exit
@@ -40,8 +41,10 @@ const help_text =
 
 pub fn main(ctx: cli.Context) u8 {
     var timeout_ms: i32 = 500;
+    var as_json = false;
 
-    var p = getopt.Parser.init(ctx, "t:", &.{
+    var p = getopt.Parser.init(ctx, "jt:", &.{
+        .{ .name = "json", .id = 'j' },
         .{ .name = "timeout", .arg = .required, .id = 't' },
     });
     defer p.deinit();
@@ -51,6 +54,7 @@ pub fn main(ctx: cli.Context) u8 {
         .opt => |o| switch (o.id) {
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "test (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
+            'j' => as_json = true,
             't' => {
                 const ms = std.fmt.parseInt(i32, o.arg.?, 10) catch 0;
                 if (ms < 1 or ms > 60000) {
@@ -90,20 +94,23 @@ pub fn main(ctx: cli.Context) u8 {
     // after it is restored, so output never mixes with the terminal's replies.
     var report: [4096]u8 = undefined;
     var rw = Io.Writer.fixed(&report);
-    const status = runGroups(&session, hints, timeout_ms, &rw, want_graphics, want_keyboard);
+    var rep: Report = .{ .w = &rw, .json = as_json };
+    if (as_json) rw.writeByte('[') catch return 1;
+    const status = runGroups(&session, hints, timeout_ms, &rep, want_graphics, want_keyboard);
     session.close();
     const result = status catch {
         cli.warn(ctx, "terminal I/O failed", .{});
         return 4;
     };
     if (result == .interrupted) return 130;
+    if (as_json) rw.writeAll("]\n") catch return 1;
     if (!cli.writeStdout(ctx.io, rw.buffered())) return 1;
     return if (result == .all_passed) 0 else 1;
 }
 
 const Status = enum { all_passed, some_failed, interrupted };
 
-fn runGroups(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.Writer, graphics: bool, keyboard: bool) SessionError!Status {
+fn runGroups(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report, graphics: bool, keyboard: bool) SessionError!Status {
     var all = true;
     if (graphics) switch (try runGraphics(session, hints, timeout_ms, out)) {
         .all_passed => {},
@@ -119,7 +126,7 @@ fn runGroups(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.Wri
 }
 
 /// Run the keyboard and input-mode checks, appending one line per check.
-fn runKeyboard(session: *Session, timeout_ms: i32, out: *Io.Writer) SessionError!Status {
+fn runKeyboard(session: *Session, timeout_ms: i32, out: *Report) SessionError!Status {
     var buf: [1024]u8 = undefined;
     var all = true;
     const Check = struct { name: []const u8, result: kitty_checks.Result };
@@ -129,7 +136,7 @@ fn runKeyboard(session: *Session, timeout_ms: i32, out: *Io.Writer) SessionError
         .{ .name = "focus events (1004) set/reset", .result = keyboard_checks.modeSetReset(session, timeout_ms, &buf, 1004) catch |e| return keyError(e) },
     };
     for (checks) |c| {
-        line(out, c.name, c.result) catch return error.WriteFailed;
+        out.add(c.name, c.result) catch return error.WriteFailed;
         if (c.result.outcome != .pass) all = false;
     }
     return if (all) .all_passed else .some_failed;
@@ -140,7 +147,7 @@ fn keyError(e: SessionError) SessionError!Status {
 }
 
 /// Run the Kitty graphics checks, appending one line per check to `out`.
-fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.Writer) SessionError!Status {
+fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report) SessionError!Status {
     const o: kitty_checks.Options = .{ .mode = detect.passthroughFor(hints), .idle_timeout_ms = timeout_ms };
     var reply_buf: [1024]u8 = undefined;
     var all = true;
@@ -149,7 +156,7 @@ fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.W
         error.Interrupted => return .interrupted,
         else => |other| return other,
     };
-    line(out, "kitty transmit (a=t, PNG)", r) catch return error.WriteFailed;
+    out.add("kitty transmit (a=t, PNG)", r) catch return error.WriteFailed;
     const stored = r.outcome == .pass;
     if (!stored) all = false;
 
@@ -159,7 +166,7 @@ fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.W
         error.Interrupted => return .interrupted,
         else => |other| return other,
     };
-    line(out, "kitty rejects an unknown image id (control)", control) catch return error.WriteFailed;
+    out.add("kitty rejects an unknown image id (control)", control) catch return error.WriteFailed;
     if (control.outcome != .pass) all = false;
 
     // Checks that need the stored image. Deletion goes last: it removes it.
@@ -175,7 +182,7 @@ fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.W
             error.Interrupted => return .interrupted,
             else => |other| return other,
         } else .{ .outcome = .skipped };
-        line(out, d.name, dr) catch return error.WriteFailed;
+        out.add(d.name, dr) catch return error.WriteFailed;
         if (dr.outcome != .pass) all = false;
     }
 
@@ -185,6 +192,24 @@ fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Io.W
     };
     return if (all) .all_passed else .some_failed;
 }
+
+/// Collects check results as text lines or as JSON objects.
+const Report = struct {
+    w: *Io.Writer,
+    json: bool,
+    count: usize = 0,
+
+    fn add(r: *Report, name: []const u8, res: kitty_checks.Result) error{WriteFailed}!void {
+        defer r.count += 1;
+        if (!r.json) return line(r.w, name, res);
+        r.w.writeAll(if (r.count == 0) "" else ",") catch return error.WriteFailed;
+        r.w.writeAll("{\"name\":") catch return error.WriteFailed;
+        core.json.writeString(r.w, name) catch return error.WriteFailed;
+        r.w.print(",\"result\":\"{s}\",\"message\":", .{@tagName(res.outcome)}) catch return error.WriteFailed;
+        core.json.writeString(r.w, res.message) catch return error.WriteFailed;
+        r.w.writeByte('}') catch return error.WriteFailed;
+    }
+};
 
 fn line(w: *Io.Writer, name: []const u8, r: kitty_checks.Result) error{WriteFailed}!void {
     const label = switch (r.outcome) {
@@ -214,4 +239,14 @@ test "line formats each outcome and sanitises the terminal's message" {
     try line(&w, "z", .{ .outcome = .no_reply });
     try line(&w, "s", .{ .outcome = .skipped });
     try t.expectEqualStrings("PASS  x\nFAIL  y: E?[2JBAD\nNONE  z: the terminal did not reply\nSKIP  s: needs the transmission check to pass\n", w.buffered());
+}
+
+test "json report: one object per check, escaped, comma separated" {
+    const t = std.testing;
+    var buf: [512]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    var rep: Report = .{ .w = &w, .json = true };
+    try rep.add("a", .{ .outcome = .pass, .message = "OK" });
+    try rep.add("b\"", .{ .outcome = .no_reply });
+    try t.expectEqualStrings("{\"name\":\"a\",\"result\":\"pass\",\"message\":\"OK\"},{\"name\":\"b\\\"\",\"result\":\"no_reply\",\"message\":\"\"}", w.buffered());
 }

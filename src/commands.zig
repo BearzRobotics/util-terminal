@@ -16,6 +16,7 @@ pub const entries = names.entries;
 pub const modules = .{
     .icat = @import("commands/image/icat.zig"),
     .iinfo = @import("commands/image/iinfo.zig"),
+    .igrep = @import("commands/image/igrep.zig"),
     .detect = @import("commands/terminal/detect.zig"),
     .@"test" = @import("commands/terminal/test.zig"),
 };

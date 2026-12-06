@@ -267,6 +267,18 @@ PDF rendering should support graphical terminal protocols when available, with t
 
 Command names and individual command scopes may be refined during implementation.
 
+### 5.5 Output and input formats
+
+Text is the default; JSON is optional.
+
+- Every command that reports data (metadata, capabilities, test results, search results) prints traditional Unix text by default, one record per line or block where practical, so it works with ordinary pipes (`|`).
+- Each such command also offers `--json` (`-j`) to write the same information as JSON, for programs and for shells that pipe structured data (for example the maintainer's `dksh`, whose `|>` passes JSON and whose `|` passes text).
+- Commands that read data from other commands should accept JSON input through an explicit option where that is useful, for example a filter that reads the objects another command wrote. JSON input is never guessed from the data: the option must be given.
+- Commands with nothing to report (for example `icat`, which only draws) need no JSON mode.
+- All commands that describe the same kind of thing share one JSON writer in the library, so their field names agree (for example `media/image/info.zig` `writeJson` for `iinfo` and `igrep`).
+- JSON field names are experimental until the first release and are documented in each command's manual page.
+- Text output must not let untrusted bytes (file names, terminal replies) inject control sequences; JSON output escapes strings. A `--null` (`-0`) option gives exact names to scripts where file names are listed.
+
 ## 6. Terminal Protocol Implementations
 
 All protocol implementations must reside under `src/protocol/` initially.
