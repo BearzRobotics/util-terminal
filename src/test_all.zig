@@ -35,6 +35,7 @@ test {
     _ = @import("media/image/contact_sheet.zig");
     _ = @import("media/image/orient.zig");
     _ = @import("media/image/phash.zig");
+    _ = @import("media/image/png_write.zig");
     _ = @import("commands/image/igrep.zig");
     _ = @import("commands/image/iinfo.zig");
     _ = @import("protocol/graphics/renderer.zig");
