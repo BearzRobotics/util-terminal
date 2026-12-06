@@ -27,6 +27,11 @@ pub const Info = struct {
     /// JPEG: progressive scan. WebP: animation.
     progressive: ?bool = null,
     animated: ?bool = null,
+    /// Pixel density in dots per inch, when the file states a physical one.
+    dpi_x: ?u32 = null,
+    dpi_y: ?u32 = null,
+    /// Animation frame count when the header states it (PNG acTL).
+    frames: ?u32 = null,
 
     pub fn pixels(i: Info) u64 {
         return @as(u64, i.width) * i.height;
@@ -72,6 +77,11 @@ fn be16(b: []const u8, at: usize) u16 {
     return std.mem.readInt(u16, b[at..][0..2], .big);
 }
 
+/// Dots per inch from a density in dots per metre, rounded.
+fn dpiFromMeter(ppm: u32) u32 {
+    return @intCast((@as(u64, ppm) * 254 + 5000) / 10000);
+}
+
 fn png(b: []const u8) ?Info {
     if (b.len < 29 or !std.mem.eql(u8, b[12..16], "IHDR")) return null;
     const depth = b[24];
@@ -94,7 +104,7 @@ fn png(b: []const u8) ?Info {
     const w = be32(b, 16);
     const h = be32(b, 20);
     if (w == 0 or h == 0) return null;
-    return .{
+    var info: Info = .{
         .format = .png,
         .width = w,
         .height = h,
@@ -103,16 +113,43 @@ fn png(b: []const u8) ?Info {
         .alpha = ctype == 4 or ctype == 6,
         .interlaced = b[28] == 1,
     };
+    // Ancillary chunks before the first IDAT (PNG spec §11.3.2.3, APNG acTL).
+    var at: usize = 33; // after IHDR's CRC
+    while (at + 8 <= b.len) {
+        const len: usize = be32(b, at);
+        const kind = b[at + 4 ..][0..4];
+        if (std.mem.eql(u8, kind, "IDAT") or std.mem.eql(u8, kind, "IEND")) break;
+        const data = at + 8;
+        if (std.mem.eql(u8, kind, "pHYs") and len == 9 and data + 9 <= b.len and b[data + 8] == 1) {
+            info.dpi_x = dpiFromMeter(be32(b, data));
+            info.dpi_y = dpiFromMeter(be32(b, data + 4));
+        } else if (std.mem.eql(u8, kind, "acTL") and len == 8 and data + 8 <= b.len) {
+            const n = be32(b, data);
+            info.frames = n;
+            info.animated = n > 1;
+        }
+        at = data + len + 4; // data + CRC
+    }
+    return info;
 }
 
 fn jpeg(b: []const u8) ?Info {
     var i: usize = 2;
+    var dpi: ?[2]u32 = null;
     while (i + 4 <= b.len) {
         if (b[i] != 0xFF) return null;
         const marker = b[i + 1];
         if (marker == 0xFF) {
             i += 1;
             continue;
+        }
+        // JFIF APP0: units (1 = dpi, 2 = dots per cm), then X and Y density.
+        if (marker == 0xE0 and i + 16 <= b.len and std.mem.eql(u8, b[i + 4 ..][0..5], "JFIF\x00")) {
+            const units = b[i + 11];
+            const dx: u32 = be16(b, i + 12);
+            const dy: u32 = be16(b, i + 14);
+            if (units == 1) dpi = .{ dx, dy };
+            if (units == 2) dpi = .{ (dx * 254 + 50) / 100, (dy * 254 + 50) / 100 };
         }
         if (marker >= 0xC0 and marker <= 0xCF and marker != 0xC4 and marker != 0xC8 and marker != 0xCC) {
             if (i + 10 > b.len) return null;
@@ -134,6 +171,8 @@ fn jpeg(b: []const u8) ?Info {
                 .bits_per_pixel = @as(u16, precision) * comps,
                 .alpha = false,
                 .progressive = marker == 0xC2 or marker == 0xC6 or marker == 0xCA or marker == 0xCE,
+                .dpi_x = if (dpi) |d| (if (d[0] > 0) d[0] else null) else null,
+                .dpi_y = if (dpi) |d| (if (d[1] > 0) d[1] else null) else null,
             };
         }
         if (marker == 0xD8 or marker == 0x01 or (marker >= 0xD0 and marker <= 0xD7)) {
@@ -170,13 +209,21 @@ fn bmp(b: []const u8) ?Info {
         bpp = le16(b, 28);
     }
     if (w == 0 or h == 0) return null;
-    return .{
+    var info: Info = .{
         .format = .bmp,
         .width = w,
         .height = h,
         .color = if (bpp <= 8) "palette" else "rgb",
         .bits_per_pixel = bpp,
     };
+    // BITMAPINFOHEADER pixels per metre.
+    if (header >= 40 and b.len >= 46) {
+        const xp = std.mem.readInt(i32, b[38..42], .little);
+        const yp = std.mem.readInt(i32, b[42..46], .little);
+        if (xp > 0) info.dpi_x = dpiFromMeter(@intCast(xp));
+        if (yp > 0) info.dpi_y = dpiFromMeter(@intCast(yp));
+    }
+    return info;
 }
 
 fn qoi(b: []const u8) ?Info {
@@ -322,6 +369,53 @@ test "PNG: sample image" {
     try std.testing.expectEqual(@as(?bool, true), i.alpha);
     try std.testing.expectEqual(@as(?bool, false), i.interlaced);
     try std.testing.expectEqual(@as(u64, 4), i.pixels());
+}
+
+test "PNG: pHYs density and acTL frame count" {
+    const t = std.testing;
+    const head = format_mod.sample_png[0..33];
+    var b: [33 + 21 + 20 + 12]u8 = undefined;
+    @memcpy(b[0..33], head);
+    std.mem.writeInt(u32, b[33..37], 9, .big);
+    @memcpy(b[37..41], "pHYs");
+    std.mem.writeInt(u32, b[41..45], 11811, .big); // 300 dpi
+    std.mem.writeInt(u32, b[45..49], 5906, .big); // 150 dpi
+    b[49] = 1;
+    @memset(b[50..54], 0);
+    std.mem.writeInt(u32, b[54..58], 8, .big);
+    @memcpy(b[58..62], "acTL");
+    std.mem.writeInt(u32, b[62..66], 3, .big);
+    std.mem.writeInt(u32, b[66..70], 0, .big);
+    @memset(b[70..74], 0);
+    std.mem.writeInt(u32, b[74..78], 0, .big);
+    @memcpy(b[78..82], "IDAT");
+    @memset(b[82..86], 0);
+    const i = read(&b).?;
+    try t.expectEqual(@as(?u32, 300), i.dpi_x);
+    try t.expectEqual(@as(?u32, 150), i.dpi_y);
+    try t.expectEqual(@as(?u32, 3), i.frames);
+    try t.expectEqual(@as(?bool, true), i.animated);
+    // Truncation inside the chunk list never crashes.
+    var cut: usize = 33;
+    while (cut < b.len) : (cut += 1) _ = read(b[0..cut]);
+}
+
+test "JPEG JFIF density and BMP pixels per metre" {
+    const t = std.testing;
+    const jf = "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00\x48\x00\x48\x00\x00" ++ "\xff\xc0\x00\x11\x08\x00\x03\x00\x05\x03";
+    const i = read(jf).?;
+    try t.expectEqual(@as(?u32, 72), i.dpi_x);
+    try t.expectEqual(@as(?u32, 72), i.dpi_y);
+    var b: [46]u8 = @splat(0);
+    b[0] = 'B';
+    b[1] = 'M';
+    b[14] = 40;
+    b[18] = 2;
+    b[22] = 2;
+    b[28] = 24;
+    std.mem.writeInt(i32, b[38..42], 2835, .little);
+    std.mem.writeInt(i32, b[42..46], 2835, .little);
+    try t.expectEqual(@as(?u32, 72), read(&b).?.dpi_x);
 }
 
 test "PNG: truncated, unknown colour type and zero size give null" {

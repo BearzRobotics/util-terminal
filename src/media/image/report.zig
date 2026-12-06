@@ -36,9 +36,19 @@ pub fn writeJson(w: *Io.Writer, f: File) Io.Writer.Error!void {
     try info_mod.optBool(w, i.progressive);
     try w.writeAll(",\"animated\":");
     try info_mod.optBool(w, i.animated);
+    try w.writeAll(",\"dpi_x\":");
+    try optU32(w, i.dpi_x);
+    try w.writeAll(",\"dpi_y\":");
+    try optU32(w, i.dpi_y);
+    try w.writeAll(",\"frames\":");
+    try optU32(w, i.frames);
     try w.writeAll(",\"exif\":");
     try exif_mod.writeJson(w, f.exif);
     try w.print(",\"file_size\":{d}}}", .{f.size});
+}
+
+fn optU32(w: *Io.Writer, v: ?u32) Io.Writer.Error!void {
+    if (v) |n| try w.print("{d}", .{n}) else try w.writeAll("null");
 }
 
 const JsonGps = struct { latitude: f64, longitude: f64, altitude: ?f64 = null };
@@ -69,6 +79,9 @@ const JsonFile = struct {
     interlaced: ?bool = null,
     progressive: ?bool = null,
     animated: ?bool = null,
+    dpi_x: ?u32 = null,
+    dpi_y: ?u32 = null,
+    frames: ?u32 = null,
     exif: ?JsonExif = null,
     file_size: u64 = 0,
 };
@@ -103,6 +116,9 @@ pub fn parseJson(arena: Allocator, bytes: []const u8) ParseError![]File {
                 .interlaced = j.interlaced,
                 .progressive = j.progressive,
                 .animated = j.animated,
+                .dpi_x = j.dpi_x,
+                .dpi_y = j.dpi_y,
+                .frames = j.frames,
             },
             .exif = if (j.exif) |x| .{
                 .make = x.make,
@@ -140,6 +156,10 @@ pub fn writeText(w: *Io.Writer, f: File) Io.Writer.Error!void {
     if (i.interlaced) |v| try w.print("interlaced:  {s}\n", .{yesNo(v)});
     if (i.progressive) |v| try w.print("progressive: {s}\n", .{yesNo(v)});
     if (i.animated) |v| try w.print("animated:    {s}\n", .{yesNo(v)});
+    if (i.frames) |n| try w.print("frames:      {d}\n", .{n});
+    if (i.dpi_x) |x| {
+        if (i.dpi_y) |y| try w.print("density:     {d} x {d} dpi\n", .{ x, y });
+    }
     if (f.exif) |x| try exif_mod.writeText(w, x);
     try w.print("file size:   {d} bytes\n", .{f.size});
 }
