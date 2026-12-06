@@ -18,6 +18,7 @@ pub const modules = .{
     .iinfo = @import("commands/image/iinfo.zig"),
     .igrep = @import("commands/image/igrep.zig"),
     .vinfo = @import("commands/video/vinfo.zig"),
+    .vthumb = @import("commands/video/vthumb.zig"),
     .detect = @import("commands/terminal/detect.zig"),
     .@"test" = @import("commands/terminal/test.zig"),
 };

@@ -35,6 +35,7 @@ pub const terminal = struct {
 pub const media = struct {
     pub const video = struct {
         pub const probe = @import("media/video/probe.zig");
+        pub const frames = @import("media/video/frames.zig");
     };
     pub const image = struct {
         pub const format = @import("media/image/format.zig");
