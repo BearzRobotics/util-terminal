@@ -31,7 +31,7 @@ const help_text =
     \\not images are never listed (not even with -v).
     \\
     \\Criteria:
-    \\  -f, --format=LIST       png, jpeg (jpg), gif, bmp, webp, qoi, netpbm
+    \\  -f, --format=LIST       png, jpeg (jpg), gif, bmp, webp, qoi, tiff, tga, pcx, netpbm
     \\                            (pnm, pbm, pgm, ppm, pam), comma separated
     \\      --min-width=N  --max-width=N     pixels, inclusive
     \\      --min-height=N --max-height=N

@@ -253,7 +253,7 @@ test "parseJson rejects malformed input and bad values, tolerates extra fields" 
     try t.expectError(error.InvalidJson, parseJson(arena, "not json"));
     try t.expectError(error.InvalidJson, parseJson(arena, "{}"));
     try t.expectError(error.InvalidJson, parseJson(arena, "[{\"file\":\"x\"}]"));
-    try t.expectError(error.InvalidJson, parseJson(arena, "[{\"file\":\"x\",\"format\":\"tiff\",\"width\":1,\"height\":1}]"));
+    try t.expectError(error.InvalidJson, parseJson(arena, "[{\"file\":\"x\",\"format\":\"aiff\",\"width\":1,\"height\":1}]"));
     try t.expectError(error.InvalidJson, parseJson(arena, "[{\"file\":\"x\",\"format\":\"png\",\"width\":0,\"height\":1}]"));
     const ok = try parseJson(arena, "[{\"file\":\"x\",\"format\":\"PNG\",\"width\":3,\"height\":1,\"new_field\":[1,2]}]");
     try t.expectEqual(@as(u32, 3), ok[0].info.width);

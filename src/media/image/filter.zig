@@ -188,6 +188,10 @@ pub fn parseFormat(name: []const u8) ?Format {
         .{ "bmp", .bmp },
         .{ "webp", .webp },
         .{ "qoi", .qoi },
+        .{ "tiff", .tiff },
+        .{ "tif", .tiff },
+        .{ "tga", .tga },
+        .{ "pcx", .pcx },
         .{ "netpbm", .netpbm },
         .{ "pnm", .netpbm },
         .{ "pbm", .netpbm },
@@ -235,7 +239,7 @@ test "format list" {
     try t.expect(f.matches(sample(.png, 1, 1)));
     try t.expect(f.matches(sample(.jpeg, 1, 1)));
     try t.expect(!f.matches(sample(.gif, 1, 1)));
-    try t.expect(parseFormats("png,tiff") == null);
+    try t.expect(parseFormats("png,aiff") == null);
     try t.expect(parseFormats("") == null);
     try t.expect(parseFormats("png,") == null);
     try t.expect(parseFormat("ppm").? == .netpbm);

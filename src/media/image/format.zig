@@ -17,6 +17,9 @@ pub const Format = enum {
     qoi,
     /// PBM, PGM, PPM and PAM.
     netpbm,
+    tiff,
+    tga,
+    pcx,
 
     pub fn name(f: Format) []const u8 {
         return switch (f) {
@@ -27,6 +30,9 @@ pub const Format = enum {
             .webp => "WebP",
             .qoi => "QOI",
             .netpbm => "netpbm",
+            .tiff => "TIFF",
+            .tga => "TGA",
+            .pcx => "PCX",
         };
     }
 };
@@ -41,6 +47,9 @@ pub fn sniff(data: []const u8) ?Format {
     if (std.mem.startsWith(u8, data, "qoif")) return .qoi;
     // "P1" to "P7" followed by white space.
     if (data.len > 2 and data[0] == 'P' and data[1] >= '1' and data[1] <= '7' and std.ascii.isWhitespace(data[2])) return .netpbm;
+    if (std.mem.startsWith(u8, data, "II*\x00") or std.mem.startsWith(u8, data, "MM\x00*")) return .tiff;
+    if (pcxSize(data) != null) return .pcx;
+    if (tgaHeader(data) != null) return .tga;
     return null;
 }
 
@@ -109,4 +118,117 @@ test "pngSize" {
     var bad = h;
     bad[12] = 'X';
     try t.expectError(error.InvalidPng, pngSize(&bad));
+}
+
+fn le16(b: []const u8, at: usize) u16 {
+    return std.mem.readInt(u16, b[at..][0..2], .little);
+}
+
+/// Width and height of the first image in a TIFF, from the first directory.
+/// Null when the directory is not within `b` or states no size.
+pub fn tiffSize(b: []const u8) ?Size {
+    if (b.len < 8) return null;
+    const order: std.builtin.Endian = if (std.mem.startsWith(u8, b, "II*\x00")) .little else if (std.mem.startsWith(u8, b, "MM\x00*")) .big else return null;
+    const ifd: usize = std.mem.readInt(u32, b[4..8], order);
+    if (ifd > b.len or b.len - ifd < 2) return null;
+    const count: usize = std.mem.readInt(u16, b[ifd..][0..2], order);
+    var width: ?u32 = null;
+    var height: ?u32 = null;
+    var o = ifd + 2;
+    var n: usize = 0;
+    while (n < count and o + 12 <= b.len) : ({
+        n += 1;
+        o += 12;
+    }) {
+        const tag = std.mem.readInt(u16, b[o..][0..2], order);
+        if (tag != 256 and tag != 257) continue;
+        const kind = std.mem.readInt(u16, b[o + 2 ..][0..2], order);
+        const v: u32 = switch (kind) {
+            3 => std.mem.readInt(u16, b[o + 8 ..][0..2], order),
+            4 => std.mem.readInt(u32, b[o + 8 ..][0..4], order),
+            else => continue,
+        };
+        if (tag == 256) width = v else height = v;
+    }
+    const w = width orelse return null;
+    const h = height orelse return null;
+    if (w == 0 or h == 0) return null;
+    return .{ .width = w, .height = h };
+}
+
+pub const Pcx = struct { size: Size, bits_per_pixel: u16 };
+
+/// The header of a PCX file (version 0 or 2 to 5, run-length coded).
+pub fn pcxHeader(b: []const u8) ?Pcx {
+    if (b.len < 128 or b[0] != 0x0A or b[2] != 1) return null;
+    if (!(b[1] == 0 or (b[1] >= 2 and b[1] <= 5))) return null;
+    const bpp = b[3];
+    if (bpp != 1 and bpp != 2 and bpp != 4 and bpp != 8) return null;
+    const x0 = le16(b, 4);
+    const y0 = le16(b, 6);
+    const x1 = le16(b, 8);
+    const y1 = le16(b, 10);
+    if (x1 < x0 or y1 < y0) return null;
+    return .{ .size = .{ .width = @as(u32, x1 - x0) + 1, .height = @as(u32, y1 - y0) + 1 }, .bits_per_pixel = @as(u16, bpp) * b[65] };
+}
+
+fn pcxSize(b: []const u8) ?Size {
+    return (pcxHeader(b) orelse return null).size;
+}
+
+pub const Tga = struct { size: Size, bits_per_pixel: u16 };
+
+/// The 18-byte header of a TGA file, which has no signature; only plausible
+/// headers are accepted (known image type, colour map flag, depth).
+pub fn tgaHeader(b: []const u8) ?Tga {
+    if (b.len < 18) return null;
+    if (b[1] > 1) return null;
+    switch (b[2]) {
+        1, 2, 3, 9, 10, 11 => {},
+        else => return null,
+    }
+    const depth = b[16];
+    if (depth != 8 and depth != 15 and depth != 16 and depth != 24 and depth != 32) return null;
+    // A colour-mapped image has a map; the others do not (or ignore it).
+    if ((b[2] == 1 or b[2] == 9) != (b[1] == 1)) return null;
+    if (b[17] & 0xC0 != 0) return null;
+    const w = le16(b, 12);
+    const h = le16(b, 14);
+    if (w == 0 or h == 0) return null;
+    return .{ .size = .{ .width = w, .height = h }, .bits_per_pixel = depth };
+}
+
+test "TIFF, PCX and TGA headers give their sizes; look-alikes are refused" {
+    const t = std.testing;
+    // Little-endian TIFF, one entry each for width (SHORT 7) and height (LONG 5).
+    const tiff = "II*\x00\x08\x00\x00\x00\x02\x00" ++ "\x00\x01\x03\x00\x01\x00\x00\x00\x07\x00\x00\x00" ++ "\x01\x01\x04\x00\x01\x00\x00\x00\x05\x00\x00\x00";
+    try t.expectEqual(Size{ .width = 7, .height = 5 }, tiffSize(tiff).?);
+    try t.expect(sniff(tiff) == .tiff);
+    try t.expect(tiffSize(tiff[0..12]) == null);
+    try t.expect(tiffSize("II*\x00\xff\xff\xff\xff") == null);
+
+    var pcx: [128]u8 = @splat(0);
+    pcx[0] = 0x0A;
+    pcx[1] = 5;
+    pcx[2] = 1;
+    pcx[3] = 8;
+    pcx[8] = 9; // xmax = 9
+    pcx[10] = 3; // ymax = 3
+    pcx[65] = 3;
+    try t.expectEqual(Size{ .width = 10, .height = 4 }, pcxHeader(&pcx).?.size);
+    try t.expectEqual(@as(u16, 24), pcxHeader(&pcx).?.bits_per_pixel);
+    try t.expect(sniff(&pcx) == .pcx);
+    pcx[2] = 0;
+    try t.expect(pcxHeader(&pcx) == null);
+
+    var tga: [18]u8 = @splat(0);
+    tga[2] = 2;
+    tga[12] = 6;
+    tga[14] = 2;
+    tga[16] = 24;
+    try t.expectEqual(Size{ .width = 6, .height = 2 }, tgaHeader(&tga).?.size);
+    try t.expect(sniff(&tga) == .tga);
+    tga[16] = 7;
+    try t.expect(tgaHeader(&tga) == null);
+    try t.expect(tgaHeader("plain text, not a picture") == null);
 }

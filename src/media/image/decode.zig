@@ -14,6 +14,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const zigimg = @import("zigimg");
+const format_mod = @import("format.zig");
 
 pub const Error = error{ Unsupported, TooBig, OutOfMemory };
 
@@ -177,6 +178,21 @@ fn big16(b: []const u8, at: usize) u64 {
 /// How many pixels a file of a trusted format will take to decode, by its own
 /// account; null when that cannot be read. For a GIF, every frame's.
 pub fn headerPixels(b: []const u8) ?u64 {
+    if (format_mod.sniff(b)) |f| switch (f) {
+        .tiff => {
+            const sz = format_mod.tiffSize(b) orelse return null;
+            return @as(u64, sz.width) * sz.height;
+        },
+        .pcx => {
+            const h = format_mod.pcxHeader(b) orelse return null;
+            return @as(u64, h.size.width) * h.size.height;
+        },
+        .tga => {
+            const h = format_mod.tgaHeader(b) orelse return null;
+            return @as(u64, h.size.width) * h.size.height;
+        },
+        else => {},
+    };
     if (std.mem.startsWith(u8, b, "\x89PNG")) {
         if (b.len < 24 or !std.mem.eql(u8, b[12..16], "IHDR")) return null;
         return @as(u64, std.mem.readInt(u32, b[16..20], .big)) *| std.mem.readInt(u32, b[20..24], .big);
@@ -280,6 +296,11 @@ fn netpbmPixels(b: []const u8) ?u64 {
 fn trusted(bytes: []const u8) bool {
     const starts = [_][]const u8{ "\x89PNG\r\n\x1a\n", "\xff\xd8\xff", "GIF87a", "GIF89a", "BM", "qoif" };
     for (starts) |s| if (std.mem.startsWith(u8, bytes, s)) return true;
+    // TIFF, PCX and TGA are identified by their headers.
+    if (format_mod.sniff(bytes)) |f| switch (f) {
+        .tiff, .pcx, .tga => return true,
+        else => {},
+    };
     // PBM, PGM, PPM and PAM: "P1" to "P7" and white space.
     return bytes.len > 2 and bytes[0] == 'P' and bytes[1] >= '1' and bytes[1] <= '7' and std.ascii.isWhitespace(bytes[2]);
 }
@@ -318,7 +339,7 @@ test "decodes a small PNG to RGBA" {
 
 test "unlisted and damaged input is refused, not decoded" {
     const t = std.testing;
-    try t.expectError(error.Unsupported, decode(t.allocator, "II*\x00junk")); // TIFF: not on the allowlist
+    try t.expectError(error.Unsupported, decode(t.allocator, "II*\x00junk")); // TIFF with no readable size
     try t.expectError(error.Unsupported, decode(t.allocator, ""));
     try t.expectError(error.Unsupported, decode(t.allocator, test_png[0..20])); // header cut short
     // Cut inside the pixel data: an error, never pixels.

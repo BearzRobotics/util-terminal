@@ -16,7 +16,7 @@ As part of the multicall binary: `util-terminal icat FILE...`.
 
 **icat** shows image files inside a terminal that supports a graphics protocol. It probes the terminal first (see detect(1)), chooses a protocol from what the terminal reports, and fails with a clear message if none can be used.
 
-Current state: only the **Kitty graphics protocol** is implemented. PNG files are sent to the terminal undecoded (the protocol accepts them). JPEG, GIF (first frame only), BMP, QOI and netpbm files are decoded first and sent as raw pixels. WebP is recognised but not supported. Sixel, iTerm2 inline images and the ANSI/Unicode fallback can be named but are not implemented.
+Current state: only the **Kitty graphics protocol** is implemented. PNG files are sent to the terminal undecoded (the protocol accepts them). JPEG, GIF (first frame only), BMP, QOI, TIFF, TGA, PCX and netpbm files are decoded first and sent as raw pixels. WebP is recognised but not supported. Sixel, iTerm2 inline images and the ANSI/Unicode fallback can be named but are not implemented.
 
 # OPTIONS
 

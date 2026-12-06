@@ -19,7 +19,7 @@ Text is the default output: one name per line. **-j** writes JSON for programs a
 # OPTIONS
 
 -f LIST, --format=LIST
-: Formats, comma separated: png, jpeg (jpg), gif, bmp, webp, qoi, netpbm (pnm, pbm, pgm, ppm, pam).
+: Formats, comma separated: png, jpeg (jpg), gif, bmp, webp, qoi, tiff (tif), tga, pcx, netpbm (pnm, pbm, pgm, ppm, pam).
 
 --min-width=N, --max-width=N, --min-height=N, --max-height=N
 : Pixel limits, inclusive.

@@ -80,6 +80,18 @@ pub fn read(data: []const u8) ?Info {
         .qoi => qoi(data),
         .netpbm => netpbm(data),
         .webp => webp(data),
+        .tiff => blk: {
+            const sz = format_mod.tiffSize(data) orelse break :blk null;
+            break :blk .{ .format = .tiff, .width = sz.width, .height = sz.height };
+        },
+        .tga => blk: {
+            const h = format_mod.tgaHeader(data) orelse break :blk null;
+            break :blk .{ .format = .tga, .width = h.size.width, .height = h.size.height, .bits_per_pixel = h.bits_per_pixel };
+        },
+        .pcx => blk: {
+            const h = format_mod.pcxHeader(data) orelse break :blk null;
+            break :blk .{ .format = .pcx, .width = h.size.width, .height = h.size.height, .bits_per_pixel = h.bits_per_pixel };
+        },
     };
 }
 

@@ -14,7 +14,7 @@ As part of the multicall binary: `util-terminal iinfo [OPTIONS] FILE...`. The st
 
 **iinfo** prints what an image file's header states: format, width and height, colour model, bits per pixel, and whether it has an alpha channel, is interlaced, progressive or animated, plus the pixel density in dpi, the animation frame count and the name of the embedded colour profile where the file states them. **No pixels are decoded**, so damaged files and files too large to decode can be inspected. A field the header does not state is left out of the text output and is `null` in JSON.
 
-Formats: PNG, JPEG, GIF, BMP, QOI, WebP, and netpbm (PBM, PGM, PPM, PAM).
+Formats: PNG, JPEG, GIF, BMP, QOI, WebP, TIFF, TGA, PCX and netpbm (PBM, PGM, PPM, PAM). For TIFF only the size of the first image is reported, and a TGA file is recognised by a plausible header because the format has no signature.
 
 For JPEG, PNG and WebP files that carry EXIF data, **iinfo** also prints the camera (make and model), lens, time the picture was taken, exposure time, aperture, ISO, focal length, orientation, GPS position, the software that wrote the file, and the stored resolution. Fields the file does not have are left out. `FILE` of `-` reads standard input.
 
