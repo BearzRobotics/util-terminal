@@ -30,6 +30,14 @@ const help_text =
     \\  -H, --height=ROWS     display height in terminal rows
     \\                          (one of the two keeps the aspect ratio)
     \\  -n, --natural         do not shrink large images to fit the terminal
+    \\  -g, --grid           show the images as a contact sheet of thumbnails
+    \\                          instead of one by one, with a numbered list of the
+    \\                          names under each sheet
+    \\      --cols=N          thumbnails per row (default: as many as fit)
+    \\      --thumb=PX        thumbnail size in pixels (16-1024, default 160)
+    \\      --files-from=F    also read file names from F ('-' is standard input),
+    \\                          one per line, or NUL separated with -0
+    \\  -0, --null            file names read with --files-from end with NUL
     \\      --transmit=HOW    how pixels reach the terminal: auto (default; PNG files
     \\                          are sent as they are, others decoded first) or raw
     \\                          (always decode and send raw RGBA pixels, which helps
@@ -54,9 +62,14 @@ pub fn main(ctx: cli.Context) u8 {
     var clear_only = false;
     var natural = false;
     var force_raw = false;
+    var grid = false;
+    var nul_list = false;
+    var grid_cols: ?u32 = null;
+    var thumb_px: u32 = 160;
+    var files_from: ?[]const u8 = null;
     var timeout_ms: i32 = 500;
 
-    var p = getopt.Parser.init(ctx, "p:w:H:nt:", &.{
+    var p = getopt.Parser.init(ctx, "p:w:H:nt:g0", &.{
         .{ .name = "protocol", .arg = .required, .id = 'p' },
         .{ .name = "width", .arg = .required, .id = 'w' },
         .{ .name = "height", .arg = .required, .id = 'H' },
@@ -64,6 +77,11 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "natural", .id = 'n' },
         .{ .name = "clear", .id = 1100 },
         .{ .name = "transmit", .arg = .required, .id = 1101 },
+        .{ .name = "grid", .id = 'g' },
+        .{ .name = "null", .id = '0' },
+        .{ .name = "cols", .arg = .required, .id = 1102 },
+        .{ .name = "thumb", .arg = .required, .id = 1103 },
+        .{ .name = "files-from", .arg = .required, .id = 1104 },
     });
     defer p.deinit();
     while (true) switch (p.next()) {
@@ -97,6 +115,19 @@ pub fn main(ctx: cli.Context) u8 {
                 timeout_ms = ms;
             },
             'n' => natural = true,
+            'g' => grid = true,
+            '0' => nul_list = true,
+            1102, 1103 => {
+                const n = std.fmt.parseInt(u32, o.arg.?, 10) catch 0;
+                const lo: u32 = if (o.id == 1102) 1 else 16;
+                const hi: u32 = if (o.id == 1102) 1000 else 1024;
+                if (n < lo or n > hi) {
+                    getopt.usageError(ctx, "invalid value: '{s}'", .{o.arg.?});
+                    return 2;
+                }
+                if (o.id == 1102) grid_cols = n else thumb_px = n;
+            },
+            1104 => files_from = o.arg.?,
             1100 => clear_only = true,
             1101 => {
                 if (std.mem.eql(u8, o.arg.?, "auto")) {
@@ -111,7 +142,25 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    const files = p.operands.items;
+    var name_list: std.ArrayList([]const u8) = .empty;
+    defer name_list.deinit(ctx.gpa);
+    name_list.appendSlice(ctx.gpa, p.operands.items) catch return 4;
+    var list_data: ?[]u8 = null;
+    defer if (list_data) |d| ctx.gpa.free(d);
+    if (files_from) |from| {
+        list_data = readInput(ctx, from);
+        const data = list_data orelse return 1;
+        var parts = std.mem.splitScalar(u8, data, if (nul_list) 0 else '\n');
+        while (parts.next()) |name| {
+            if (name.len == 0) continue;
+            name_list.append(ctx.gpa, name) catch return 4;
+        }
+    }
+    const files = name_list.items;
+    if (grid and (options.columns != null or options.rows != null)) {
+        getopt.usageError(ctx, "--grid cannot be combined with --width or --height (use --thumb)", .{});
+        return 2;
+    }
     if (clear_only and files.len != 0) {
         getopt.usageError(ctx, "--clear takes no files", .{});
         return 2;
@@ -185,6 +234,8 @@ pub fn main(ctx: cli.Context) u8 {
         .cells = term_size orelse .{ .cols = 80, .rows = 24, .cell_width = root.terminal.size.default_cell_width, .cell_height = root.terminal.size.default_cell_height, .cell_known = false },
     };
 
+    if (grid) return showGrid(ctx, w, backend, fitter, term_size, files, thumb_px, grid_cols);
+
     var status: u8 = 0;
     for (files) |path| {
         const data = readInput(ctx, path) orelse {
@@ -230,6 +281,93 @@ pub fn main(ctx: cli.Context) u8 {
         w.flush() catch return 4;
     }
     return status;
+}
+
+/// `--grid`: decode every file, shrink it to a thumbnail and draw them on
+/// contact sheets that fit the terminal, with a numbered list of names under
+/// each sheet. Returns the exit status.
+fn showGrid(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitter: Fitter, term: ?root.terminal.size.Size, files: []const []const u8, thumb_px: u32, cols: ?u32) u8 {
+    const sheet = image.contact_sheet;
+    const gap: u32 = 12;
+    const cells = fitter.cells;
+    // Pixels available: the terminal width, and all rows but two for the list.
+    const avail_w = cells.cols * cells.cell_width;
+    const avail_h = @max(1, cells.rows -| 2) * cells.cell_height;
+    _ = term;
+    const layout = sheet.plan(avail_w, avail_h, thumb_px, gap, cols, @intCast(@min(files.len, 1 << 20)));
+    var status: u8 = 0;
+    var start: usize = 0;
+    while (start < files.len) {
+        const batch = files[start..@min(files.len, start + layout.capacity())];
+        const px = sheet.canvas(ctx.gpa, layout) catch {
+            cli.warn(ctx, "out of memory", .{});
+            return 4;
+        };
+        defer ctx.gpa.free(px);
+        var used: u32 = 0;
+        var names: std.ArrayList(usize) = .empty;
+        defer names.deinit(ctx.gpa);
+        for (batch, 0..) |path, k| {
+            const thumb = makeThumb(ctx, path, thumb_px) orelse {
+                status = 1;
+                continue;
+            };
+            defer ctx.gpa.free(thumb.rgba);
+            sheet.blit(layout, px, used, thumb.rgba, thumb.width, thumb.height);
+            names.append(ctx.gpa, start + k) catch return 4;
+            used += 1;
+        }
+        if (used > 0) {
+            const rows_used = (used + layout.cols - 1) / layout.cols;
+            // Only the rows in use are sent.
+            const full: sheet.Layout = .{ .thumb = layout.thumb, .gap = layout.gap, .cols = layout.cols, .rows = rows_used };
+            const bytes = px[0 .. @as(usize, full.width()) * full.height() * 4];
+            const plan = fitter.plan(full.width(), full.height());
+            renderer.render(w, backend, .{ .rgba = .{ .width = full.width(), .height = full.height(), .data = bytes } }, plan.options) catch return 4;
+            var n: u32 = 0;
+            while (n < plan.newlines) : (n += 1) w.writeAll("\n") catch return 4;
+            for (names.items, 1..) |idx, num| {
+                w.print("{d:>3}  ", .{num}) catch return 4;
+                image.info.writeSafe(w, files[idx]) catch return 4;
+                w.writeByte('\n') catch return 4;
+            }
+        }
+        w.flush() catch return 4;
+        start += batch.len;
+    }
+    return status;
+}
+
+const Thumb = struct { rgba: []u8, width: u32, height: u32 };
+
+/// Decode `path` and shrink it to fit `edge` x `edge`; null (after a
+/// diagnostic) when that is not possible.
+fn makeThumb(ctx: cli.Context, path: []const u8, edge: u32) ?Thumb {
+    const data = readInput(ctx, path) orelse return null;
+    defer ctx.gpa.free(data);
+    const fmt = image.format.sniff(data) orelse {
+        cli.warn(ctx, "{s}: not a recognised image format", .{path});
+        return null;
+    };
+    const decoded = image.decode.decode(ctx.gpa, data) catch {
+        cli.warn(ctx, "{s}: cannot decode this {s} file", .{ path, fmt.name() });
+        return null;
+    };
+    const turn = if (image.exif.read(data, fmt)) |x| x.orientation else null;
+    const upright = image.orient.apply(ctx.gpa, decoded, turn) catch {
+        decoded.deinit(ctx.gpa);
+        cli.warn(ctx, "{s}: out of memory", .{path});
+        return null;
+    };
+    defer upright.deinit(ctx.gpa);
+    const sw: u32 = @intCast(upright.width);
+    const sh: u32 = @intCast(upright.height);
+    const size = image.scale.fit(sw, sh, edge, edge);
+    const px = image.scale.shrink(ctx.gpa, upright.rgba, sw, sh, size.width, size.height) catch {
+        cli.warn(ctx, "{s}: out of memory", .{path});
+        return null;
+    };
+    return .{ .rgba = px, .width = size.width, .height = size.height };
 }
 
 /// How to show one image: the renderer options and how many newlines to

@@ -4,7 +4,7 @@ icat - display images in the terminal
 
 # SYNOPSIS
 
-    icat [-p NAME] [-n] [--transmit=HOW] [-w COLS] [-H ROWS] [-t MS] [--] FILE...
+    icat [-p NAME] [-n] [--transmit=HOW] [-g [--cols=N] [--thumb=PX]] [--files-from=FILE [-0]] [-w COLS] [-H ROWS] [-t MS] [--] FILE...
 
     icat --clear
 
@@ -31,6 +31,15 @@ Current state: only the **Kitty graphics protocol** is implemented. PNG files ar
 
 --transmit=HOW
 : How pixels reach the terminal. `auto` (default): PNG files are sent unchanged, other formats are decoded first. `raw`: always decode and send raw RGBA pixels, even for PNG. Useful to tell whether a problem is in a terminal's PNG path or its pixel path. Only affects the Kitty protocol.
+
+-g, --grid
+: Show the files as a contact sheet: each is decoded, turned upright by its EXIF orientation, shrunk to fit a square of `--thumb` pixels and drawn on a canvas that is sent as one image. A numbered list of the names is printed under each sheet (there is no text in the picture). The sheet is as wide as the terminal; if there are more pictures than fit on one screen they are split over several sheets. Every file is decoded, so large collections take a while. Cannot be combined with `--width` or `--height`.
+
+--cols=N, --thumb=PX
+: With `--grid`: thumbnails per row (default: as many as fit, 1-1000) and the thumbnail size in pixels (16-1024, default 160).
+
+--files-from=FILE, -0, --null
+: Also read file names from FILE (`-` for standard input): one per line, or NUL separated with `-0`, as `igrep -0` writes them. Empty lines are ignored. For example: `igrep -r -0 --min-iso=800 ~/Pictures | icat -g -0 --files-from=-`.
 
 --clear
 : Delete every image the terminal is showing. Takes no files.

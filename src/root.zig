@@ -40,6 +40,7 @@ pub const media = struct {
         pub const exif = @import("media/image/exif.zig");
         pub const report = @import("media/image/report.zig");
         pub const orient = @import("media/image/orient.zig");
+        pub const contact_sheet = @import("media/image/contact_sheet.zig");
         pub const scale = @import("media/image/scale.zig");
         pub const phash = @import("media/image/phash.zig");
     };

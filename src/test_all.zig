@@ -16,6 +16,7 @@ test {
     _ = @import("media/image/exif.zig");
     _ = @import("media/image/report.zig");
     _ = @import("media/image/scale.zig");
+    _ = @import("media/image/contact_sheet.zig");
     _ = @import("media/image/orient.zig");
     _ = @import("media/image/phash.zig");
     _ = @import("commands/image/igrep.zig");
