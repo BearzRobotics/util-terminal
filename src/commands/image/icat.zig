@@ -56,6 +56,22 @@ const help_text =
     \\
 ;
 
+/// Ids a run may use: 2^20 pictures from its base.
+const id_span_per_run: u32 = 1 << 20;
+/// Ids below this are used by other parts of the program (checks, players).
+const id_floor: u32 = 100_000;
+
+/// The first picture id of a run, from its process id and the time, in
+/// `[id_floor, 2^31 - id_span_per_run)`. Two runs get different ids unless
+/// their pid and nanosecond clock both agree.
+pub fn runIdBase(pid: u32, nanos: i96) u32 {
+    var h = std.hash.Wyhash.init(0);
+    h.update(std.mem.asBytes(&pid));
+    h.update(std.mem.asBytes(&nanos));
+    const room: u64 = (1 << 31) - id_span_per_run - id_floor;
+    return id_floor + @as(u32, @intCast(h.final() % room));
+}
+
 pub fn main(ctx: cli.Context) u8 {
     var requested: ?renderer.Backend = null;
     var options: renderer.Options = .{};
@@ -239,7 +255,11 @@ pub fn main(ctx: cli.Context) u8 {
     // Whether a refusal by the terminal can be noticed: it needs the terminal
     // to answer in order (not through a multiplexer) and to be our own output.
     const watch = stdout_tty and detected.answered and options.passthrough == .none and backend == .kitty;
-    var picture_id: u32 = 9000;
+    // An id that differs from run to run: the terminal replaces a picture that
+    // has the same id as a new one, so a fixed id would make a second run wipe
+    // the pictures an earlier run left on the screen.
+    const id_base = runIdBase(@intCast(std.os.linux.getpid()), Io.Timestamp.now(ctx.io, .real).toNanoseconds());
+    var picture_n: u32 = 0;
 
     var status: u8 = 0;
     for (files) |path| {
@@ -254,8 +274,8 @@ pub fn main(ctx: cli.Context) u8 {
             status = 1;
             continue;
         };
-        const reply_id: ?u32 = if (watch) picture_id else null;
-        picture_id +%= 1;
+        const reply_id: ?u32 = if (watch) id_base + (picture_n % id_span_per_run) else null;
+        picture_n +%= 1;
         options.reply_id = reply_id;
         fitter.base.reply_id = reply_id;
         const png_size = if (fmt == .png) image.format.pngSize(data) catch null else null;
@@ -293,6 +313,9 @@ pub fn main(ctx: cli.Context) u8 {
         if (reply_id) |id| if (refused(ctx, id, timeout_ms)) |why| {
             cli.warn(ctx, "{s}: the terminal refused the picture{s}{s}", .{ path, if (why.len > 0) ": " else "", why });
             status = 1;
+            // Remove what this run stored under its own id, and nothing else.
+            root.protocol.kitty_graphics.writeDeleteImage(w, id, true, .none) catch return 4;
+            w.flush() catch return 4;
             continue;
         };
         // Normally one newline after the image. Inside tmux the cursor was
@@ -543,4 +566,16 @@ fn readInput(ctx: cli.Context, path: []const u8) ?[]u8 {
         }
         return null;
     };
+}
+
+test "runIdBase: stays in range and differs between runs" {
+    const t = std.testing;
+    const a = runIdBase(1234, 1_700_000_000_000_000_000);
+    const b = runIdBase(1235, 1_700_000_000_000_000_000);
+    const c = runIdBase(1234, 1_700_000_000_000_000_001);
+    try t.expect(a != b and a != c and b != c);
+    for ([_]u32{ 0, 1, 4_000_000, std.math.maxInt(u32) }) |pid| {
+        const id = runIdBase(pid, 123456789);
+        try t.expect(id >= id_floor and id + id_span_per_run < (1 << 31));
+    }
 }
