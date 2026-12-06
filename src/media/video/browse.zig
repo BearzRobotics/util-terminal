@@ -7,6 +7,8 @@ const std = @import("std");
 pub const Key = union(enum) {
     up,
     down,
+    left,
+    right,
     page_up,
     page_down,
     home,
@@ -43,6 +45,8 @@ pub fn nextKey(bytes: []const u8) ?Parsed {
     const key: Key = switch (final) {
         'A' => .up,
         'B' => .down,
+        'C' => .right,
+        'D' => .left,
         'H' => .home,
         'F' => .end,
         '~' => if (std.mem.eql(u8, params, "5")) .page_up else if (std.mem.eql(u8, params, "6")) .page_down else if (std.mem.eql(u8, params, "1") or std.mem.eql(u8, params, "7")) .home else if (std.mem.eql(u8, params, "4") or std.mem.eql(u8, params, "8")) .end else .{ .byte = 0 },
@@ -134,6 +138,8 @@ test "nextKey: letters, enter, arrows, paging, lone escape" {
     try t.expectEqual(Key.up, nextKey("\x1b[A").?.key);
     try t.expectEqual(@as(usize, 3), nextKey("\x1b[Aj").?.len);
     try t.expectEqual(Key.down, nextKey("\x1bOB").?.key);
+    try t.expectEqual(Key.right, nextKey("\x1b[C").?.key);
+    try t.expectEqual(Key.left, nextKey("\x1b[D").?.key);
     try t.expectEqual(Key.page_down, nextKey("\x1b[6~").?.key);
     try t.expectEqual(Key.page_up, nextKey("\x1b[5~").?.key);
     try t.expectEqual(Key.home, nextKey("\x1b[1~").?.key);
@@ -142,7 +148,7 @@ test "nextKey: letters, enter, arrows, paging, lone escape" {
     try t.expectEqual(Key.escape, nextKey("\x1bx").?.key);
     try t.expect(nextKey("") == null);
     // An unknown sequence is consumed whole and does nothing.
-    const p = nextKey("\x1b[1;5Cq").?;
+    const p = nextKey("\x1b[1;5Zq").?;
     try t.expectEqual(Key{ .byte = 0 }, p.key);
     try t.expectEqual(@as(usize, 6), p.len);
     // An unfinished sequence is dropped, not read as keys.

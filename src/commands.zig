@@ -17,6 +17,7 @@ pub const modules = .{
     .icat = @import("commands/image/icat.zig"),
     .iinfo = @import("commands/image/iinfo.zig"),
     .igrep = @import("commands/image/igrep.zig"),
+    .iview = @import("commands/image/iview.zig"),
     .ithumb = @import("commands/image/ithumb.zig"),
     .iresize = @import("commands/image/iresize.zig"),
     .aplay = @import("commands/audio/aplay.zig"),

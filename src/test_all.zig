@@ -39,6 +39,7 @@ test {
     _ = @import("media/image/thumb.zig");
     _ = @import("media/image/load.zig");
     _ = @import("commands/image/igrep.zig");
+    _ = @import("commands/image/iview.zig");
     _ = @import("commands/image/ithumb.zig");
     _ = @import("commands/image/iresize.zig");
     _ = @import("commands/image/iinfo.zig");
