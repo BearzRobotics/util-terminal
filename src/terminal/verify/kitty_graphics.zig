@@ -54,6 +54,15 @@ fn exchange(session: *Session, request: []const u8, o: Options, id: u32, placeme
     return findReply(buf[0..len], id, placement);
 }
 
+/// After a picture was sent with `report_errors`: ask the terminal something
+/// it answers in order (DA1) and read until that answer, so any refusal of
+/// image `id` has arrived by then. Returns the terminal's reply about the
+/// image, or null if it said nothing (which is what success looks like).
+/// Not for use inside a multiplexer, where replies are not in order.
+pub fn pictureReply(session: *Session, id: u32, idle_timeout_ms: i32, buf: []u8) SessionError!?kitty.Reply {
+    return exchange(session, "", .{ .mode = .none, .idle_timeout_ms = idle_timeout_ms }, id, null, buf);
+}
+
 fn findReply(bytes: []const u8, id: u32, placement: ?u32) ?kitty.Reply {
     var s = reply.Scanner.init(bytes);
     while (s.next()) |item| switch (item) {

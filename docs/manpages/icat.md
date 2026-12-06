@@ -16,7 +16,7 @@ As part of the multicall binary: `util-terminal icat FILE...`.
 
 **icat** shows image files inside a terminal that supports a graphics protocol. It probes the terminal first (see detect(1)), chooses a protocol from what the terminal reports, and fails with a clear message if none can be used.
 
-Current state: only the **Kitty graphics protocol** is implemented. PNG files are sent to the terminal undecoded (the protocol accepts them). JPEG, GIF (first frame only), BMP, QOI, TIFF, TGA, PCX and netpbm files are decoded first and sent as raw pixels. WebP is recognised but not supported. Sixel, iTerm2 inline images and the ANSI/Unicode fallback can be named but are not implemented.
+Current state: only the **Kitty graphics protocol** is implemented. PNG files are sent to the terminal undecoded (the protocol accepts them) when they are at most 8 megapixels and no larger than the terminal would show them; larger ones are decoded, shrunk and sent as raw pixels, because some terminals refuse big PNGs and a smaller picture is faster to send. JPEG, GIF (first frame only), BMP, QOI, TIFF, TGA, PCX and netpbm files are decoded first and sent as raw pixels. WebP is recognised but not supported. Sixel, iTerm2 inline images and the ANSI/Unicode fallback can be named but are not implemented.
 
 # OPTIONS
 
@@ -98,6 +98,8 @@ The whole input is held in memory (at most 64 MiB), plus a 4 KiB base64 chunk bu
 
 # LIMITATIONS
 
+- A refusal by the terminal (for example a picture it cannot decode) is reported ("the terminal refused the picture", exit status 1) only when the terminal answers queries, is not behind tmux, and standard output is the terminal; elsewhere the picture may silently not appear. Each picture then costs one short round trip to the terminal.
+- No more than 8 megapixels are sent for one picture, even with `--natural`.
 - Through tmux, a 5 MB, 10000x5333 PNG was drawn one text row too high (small images were exact). Cause unknown; shrinking large images before sending is not implemented.
 - Sixel, iTerm2, the ANSI fallback, animation and WebP are not implemented.
 - BMP: the decoder reads only 24-bit files with a V4 or V5 header and 32-bit bitfield files; the common 40-byte-header BMP is refused with "unsupported variant".

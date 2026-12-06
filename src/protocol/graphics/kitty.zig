@@ -129,6 +129,10 @@ pub const Transmit = struct {
     /// A command-line tool that does not read replies must set this, or the
     /// replies land in the shell's input.
     quiet: bool = true,
+    /// Have the terminal report failures (`q=1`) instead of staying silent.
+    /// Needs `id`: a terminal only replies about an image that has one. The
+    /// caller must read (or discard) the reply.
+    report_errors: bool = false,
     /// Wrap every command for a multiplexer.
     passthrough: passthrough.Mode = .none,
 };
@@ -139,6 +143,8 @@ pub const WriteError = Io.Writer.Error || error{InvalidTransmit};
 pub fn writeImage(w: *Io.Writer, data: []const u8, t: Transmit) WriteError!void {
     if (data.len == 0) return error.InvalidTransmit;
     if (t.format != .png and (t.width == 0 or t.height == 0)) return error.InvalidTransmit;
+    if (t.report_errors and t.id == null) return error.InvalidTransmit;
+    const q: []const u8 = if (t.report_errors) ",q=1" else if (t.quiet) ",q=2" else "";
     if ((t.columns orelse 1) == 0 or (t.rows orelse 1) == 0) return error.InvalidTransmit;
 
     var rest = data;
@@ -160,11 +166,11 @@ pub fn writeImage(w: *Io.Writer, data: []const u8, t: Transmit) WriteError!void 
             if (t.rows) |r| sw.print(",r={d}", .{r}) catch unreachable;
             if (t.id) |id| sw.print(",i={d}", .{id}) catch unreachable;
             if (t.keep_cursor) sw.writeAll(",C=1") catch unreachable;
-            if (t.quiet) sw.writeAll(",q=2") catch unreachable;
+            sw.writeAll(q) catch unreachable;
             sw.print(",m={d}", .{@as(u8, if (last) 0 else 1)}) catch unreachable;
         } else {
             sw.print("m={d}", .{@as(u8, if (last) 0 else 1)}) catch unreachable;
-            if (t.quiet) sw.writeAll(",q=2") catch unreachable;
+            sw.writeAll(q) catch unreachable;
         }
         sw.writeAll(";") catch unreachable;
         sw.writeAll(encoded) catch unreachable;

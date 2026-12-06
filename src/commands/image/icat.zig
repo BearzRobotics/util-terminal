@@ -227,7 +227,7 @@ pub fn main(ctx: cli.Context) u8 {
 
     // Fit large images to the terminal unless the user chose a size or opted out.
     const term_size = root.terminal.size.query(Io.File.stdout());
-    const fitter: Fitter = .{
+    var fitter: Fitter = .{
         .base = options,
         .term = if (natural or options.columns != null or options.rows != null) null else term_size,
         .tmux = options.passthrough == .tmux,
@@ -235,6 +235,11 @@ pub fn main(ctx: cli.Context) u8 {
     };
 
     if (grid) return showGrid(ctx, w, backend, fitter, term_size, files, thumb_px, grid_cols);
+
+    // Whether a refusal by the terminal can be noticed: it needs the terminal
+    // to answer in order (not through a multiplexer) and to be our own output.
+    const watch = stdout_tty and detected.answered and options.passthrough == .none and backend == .kitty;
+    var picture_id: u32 = 9000;
 
     var status: u8 = 0;
     for (files) |path| {
@@ -249,9 +254,18 @@ pub fn main(ctx: cli.Context) u8 {
             status = 1;
             continue;
         };
+        const reply_id: ?u32 = if (watch) picture_id else null;
+        picture_id +%= 1;
+        options.reply_id = reply_id;
+        fitter.base.reply_id = reply_id;
         const png_size = if (fmt == .png) image.format.pngSize(data) catch null else null;
         var plan: Plan = if (png_size) |sz| fitter.plan(sz.width, sz.height) else .{ .options = options, .newlines = 1 };
-        const sent: renderer.RenderError!void = if (force_raw)
+        // A PNG goes to the terminal as the file only when the terminal will
+        // not have to scale it down and it is not huge: some terminals refuse
+        // big PNGs (dkconsole: over 40 megapixels), and decoding a large one
+        // is the terminal's work. Raw pixels are not decoded by the terminal.
+        const as_file = !force_raw and if (png_size) |sz| pngFitsAsFile(fitter, sz) else true;
+        const sent: renderer.RenderError!void = if (!as_file)
             error.UnsupportedFormat
         else
             renderer.render(w, backend, .{ .file = .{ .data = data, .format = fmt } }, plan.options);
@@ -274,6 +288,12 @@ pub fn main(ctx: cli.Context) u8 {
             },
             error.WriteFailed => return 4,
         };
+        w.flush() catch return 4;
+        if (reply_id) |id| if (refused(ctx, id, timeout_ms)) |why| {
+            cli.warn(ctx, "{s}: the terminal refused the picture{s}{s}", .{ path, if (why.len > 0) ": " else "", why });
+            status = 1;
+            continue;
+        };
         // Normally one newline after the image. Inside tmux the cursor was
         // not moved by the terminal, so move it past the image's rows.
         var i: u32 = 0;
@@ -282,6 +302,38 @@ pub fn main(ctx: cli.Context) u8 {
     }
     return status;
 }
+
+/// Most pixels sent as raw RGBA for one picture.
+const max_raw_pixels: u64 = 8_000_000;
+
+/// Largest PNG sent as the file itself, in pixels.
+const max_png_file_pixels: u64 = 8_000_000;
+
+/// Whether a PNG of size `sz` can be handed to the terminal as it is: small
+/// enough, and not larger than the terminal would show it (the terminal would
+/// have to scale it; shrinking here sends far less).
+fn pngFitsAsFile(fitter: Fitter, sz: image.format.Size) bool {
+    if (@as(u64, sz.width) * sz.height > max_png_file_pixels) return false;
+    if (fitter.term) |t| if (root.terminal.size.fit(t, sz.width, sz.height) != null) return false;
+    return true;
+}
+
+/// Ask the terminal whether it refused picture `id`. Null if it accepted it
+/// (or cannot be asked); otherwise its reason, which may be empty. The reason
+/// is untrusted terminal output: control bytes are replaced.
+fn refused(ctx: cli.Context, id: u32, timeout_ms: i32) ?[]const u8 {
+    var session = root.terminal.session.Session.open(ctx.io) catch return null;
+    defer session.close();
+    var buf: [1024]u8 = undefined;
+    const r = (root.terminal.verify.kitty_graphics.pictureReply(&session, id, timeout_ms, &buf) catch return null) orelse return null;
+    if (r.ok) return null;
+    reason_buf = undefined;
+    const n = @min(r.message.len, reason_buf.len);
+    for (r.message[0..n], reason_buf[0..n]) |b, *o| o.* = if (b < 0x20 or b == 0x7f) '?' else b;
+    return reason_buf[0..n];
+}
+
+var reason_buf: [256]u8 = undefined;
 
 /// `--grid`: decode every file, shrink it to a thumbnail and draw them on
 /// contact sheets that fit the terminal, with a numbered list of names under
@@ -445,6 +497,19 @@ fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitte
             }
         }
     };
+    // Never send more than a screen could use, however the size was chosen.
+    if (@as(u64, px_w) * px_h > max_raw_pixels) {
+        const scale: f64 = @sqrt(@as(f64, @floatFromInt(max_raw_pixels)) / (@as(f64, @floatFromInt(px_w)) * @as(f64, @floatFromInt(px_h))));
+        const nw: u32 = @max(1, @as(u32, @intFromFloat(@as(f64, @floatFromInt(px_w)) * scale)));
+        const nh: u32 = @max(1, @as(u32, @intFromFloat(@as(f64, @floatFromInt(px_h)) * scale)));
+        if (image.scale.shrink(ctx.gpa, px_data, px_w, px_h, nw, nh)) |b| {
+            if (small) |old| ctx.gpa.free(old);
+            small = b;
+            px_data = b;
+            px_w = nw;
+            px_h = nh;
+        } else |_| {}
+    }
     renderer.render(w, backend, .{ .rgba = .{
         .width = px_w,
         .height = px_h,

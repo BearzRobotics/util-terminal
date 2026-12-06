@@ -95,6 +95,9 @@ pub const Options = struct {
     /// caller then moves the cursor itself (needed inside tmux, which does
     /// not know how tall the image is).
     keep_cursor: bool = false,
+    /// Give the picture this id and have the terminal report a refusal; the
+    /// caller reads the reply (see `terminal/verify/kitty_graphics.zig`).
+    reply_id: ?u32 = null,
     /// Wrap output for a multiplexer (see protocol/common/passthrough.zig).
     passthrough: passthrough.Mode = .none,
 };
@@ -115,12 +118,12 @@ pub fn render(w: *Io.Writer, backend: Backend, img: Image, options: Options) Ren
                     // Kitty reads PNG itself; every other container needs decoding first.
                     if (f.format != .png) return error.UnsupportedFormat;
                     _ = image.pngSize(f.data) catch return error.InvalidImage;
-                    break :blk .{ .{ .format = .png, .columns = options.columns, .rows = options.rows, .keep_cursor = options.keep_cursor, .passthrough = options.passthrough }, f.data };
+                    break :blk .{ .{ .format = .png, .columns = options.columns, .rows = options.rows, .keep_cursor = options.keep_cursor, .id = options.reply_id, .report_errors = options.reply_id != null, .passthrough = options.passthrough }, f.data };
                 },
                 .rgba => |p| blk: {
                     const expected = std.math.mul(usize, std.math.mul(usize, p.width, p.height) catch return error.InvalidImage, 4) catch return error.InvalidImage;
                     if (p.width == 0 or p.height == 0 or p.data.len != expected) return error.InvalidImage;
-                    break :blk .{ .{ .format = .rgba, .width = p.width, .height = p.height, .columns = options.columns, .rows = options.rows, .keep_cursor = options.keep_cursor, .passthrough = options.passthrough }, p.data };
+                    break :blk .{ .{ .format = .rgba, .width = p.width, .height = p.height, .columns = options.columns, .rows = options.rows, .keep_cursor = options.keep_cursor, .id = options.reply_id, .report_errors = options.reply_id != null, .passthrough = options.passthrough }, p.data };
                 },
             };
             kitty.writeImage(w, bytes, t) catch |e| switch (e) {
