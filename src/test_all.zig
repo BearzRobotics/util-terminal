@@ -36,7 +36,11 @@ test {
     _ = @import("media/image/orient.zig");
     _ = @import("media/image/phash.zig");
     _ = @import("media/image/png_write.zig");
+    _ = @import("media/image/thumb.zig");
+    _ = @import("media/image/load.zig");
     _ = @import("commands/image/igrep.zig");
+    _ = @import("commands/image/ithumb.zig");
+    _ = @import("commands/image/iresize.zig");
     _ = @import("commands/image/iinfo.zig");
     _ = @import("protocol/graphics/renderer.zig");
     _ = @import("terminal/require.zig");

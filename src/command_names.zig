@@ -13,6 +13,8 @@ pub const entries = [_]Entry{
     .{ .name = "icat", .exe = "ticat" },
     .{ .name = "iinfo", .exe = "tiinfo" },
     .{ .name = "igrep", .exe = "tigrep" },
+    .{ .name = "ithumb", .exe = "tithumb" },
+    .{ .name = "iresize", .exe = "tiresize" },
     .{ .name = "aplay", .exe = "taplay" },
     .{ .name = "ainfo", .exe = "tainfo" },
     .{ .name = "agrep", .exe = "tagrep" },

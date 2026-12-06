@@ -19,5 +19,14 @@ done
 $bin/tiinfo testdata/broken/empty.png >/dev/null 2>&1 && { echo "FAIL empty.png accepted"; fail=1; }
 $bin/tiinfo testdata/broken/text-named.png >/dev/null 2>&1 && { echo "FAIL text-named.png accepted"; fail=1; }
 want "content decides format" "$($bin/tiinfo testdata/broken/png-named-jpg.jpg 2>&1)" "format: +PNG"
+work=$(mktemp -d) || exit 1
+trap 'rm -rf "$work"' EXIT
+cp testdata/image/pattern.png "$work/p.png"
+$bin/tiresize -W 32 "$work/p.png" >/dev/null 2>&1
+want "iresize width" "$($bin/tiinfo "$work/p-resized.png" 2>&1)" "size: +32 x 24"
+$bin/tiresize -W 32 "$work/p.png" >/dev/null 2>&1 && { echo "FAIL iresize replaced a file without --force"; fail=1; }
+thumb=$(XDG_CACHE_HOME="$work/cache" $bin/tithumb -s normal testdata/image/big.png 2>&1)
+want "ithumb size" "$($bin/tiinfo "$thumb" 2>&1)" "size: +128 x 96"
+want "ithumb in cache" "$thumb" "$work/cache/thumbnails/normal/[0-9a-f]{32}\\.png"
 [ $fail = 0 ] && echo "all test files read as expected"
 exit $fail
