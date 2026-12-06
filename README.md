@@ -6,7 +6,7 @@ Status: early. Working:
 
 - Terminal: `detect`, `test` (Kitty graphics and keyboard checks, and `test visual` for checks you confirm by eye).
 - Images: `icat` (Kitty graphics, tmux passthrough, `--grid` contact sheets), `iinfo` (headers, EXIF, density, ICC, frames), `igrep` (filters, `--sort`, `--format-string`, `--duplicates`, JSON in and out).
-- Video and audio files: `vinfo` (needs `ffprobe` from FFmpeg).
+- Video and audio files: `vinfo`, `vgrep`, `vthumb` (need `ffprobe` and `ffmpeg` from FFmpeg).
 
 Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
 
