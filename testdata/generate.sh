@@ -1,0 +1,56 @@
+#!/bin/sh
+# Rebuilds every file in this directory from code. Needs ffmpeg and
+# ImageMagick (`magick`). Nothing here is downloaded or taken from anywhere:
+# the pictures are ffmpeg test patterns and drawn shapes, the sounds are
+# generated tones, so the files carry the project's own licence.
+set -eu
+cd "$(dirname "$0")"
+rm -rf image audio video broken
+mkdir image audio video broken
+
+# ---- images: a 64x48 test pattern in each format ----
+ffmpeg -v error -f lavfi -i testsrc=size=64x48:rate=1 -frames:v 1 -y image/pattern.png
+for f in jpg gif bmp tiff tga webp; do
+  magick image/pattern.png image/pattern.$f
+done
+magick image/pattern.png -depth 8 image/pattern.pcx
+magick -size 32x32 xc:none -fill '#e03030' -draw 'circle 16,16 16,2' image/alpha.png
+magick image/pattern.png -resize 400% -filter point image/big.png   # 256x192
+ffmpeg -v error -f lavfi -i testsrc=size=48x32:rate=4 -t 1 -y image/anim.gif
+
+# ---- audio: 1 second tones with tags ----
+ffmpeg -v error -f lavfi -i sine=frequency=440:duration=1 -ar 22050 -ac 1 -y audio/tone.wav
+ffmpeg -v error -f lavfi -i sine=frequency=440:duration=1 -ar 22050 -ac 1 \
+  -metadata title="Test Tone" -metadata artist="util-terminal" -metadata album="Test Files" \
+  -metadata track=1 -metadata date=2026 -y audio/tone.flac
+ffmpeg -v error -f lavfi -i sine=frequency=440:duration=1 -ar 22050 -ac 1 \
+  -metadata title="Test Tone" -metadata artist="util-terminal" -metadata album="Test Files" \
+  -y audio/tone.mp3
+ffmpeg -v error -f lavfi -i sine=frequency=440:duration=1 -ar 48000 -ac 1 \
+  -metadata title="Test Tone" -metadata artist="util-terminal" -y audio/tone.ogg
+ffmpeg -v error -f lavfi -i sine=frequency=440:duration=1 -ar 48000 -ac 1 \
+  -metadata title="Test Tone" -metadata artist="util-terminal" -y audio/tone.opus
+
+# ---- video: 2 seconds, 160x90, with a tone ----
+ffmpeg -v error -f lavfi -i testsrc=size=160x90:rate=15 -f lavfi -i sine=frequency=330 \
+  -t 2 -c:v libx264 -pix_fmt yuv420p -preset veryslow -crf 30 -c:a aac -b:a 32k \
+  -metadata title="Test Pattern" -y video/pattern.mp4
+ffmpeg -v error -f lavfi -i testsrc=size=160x90:rate=15 -t 2 -c:v libvpx-vp9 -b:v 100k -y video/pattern.webm
+
+# ---- broken or odd files, for the error paths ----
+: > broken/empty.png
+head -c 40 image/pattern.png > broken/truncated.png
+head -c 1200 audio/tone.flac > broken/truncated.flac
+head -c 700 audio/tone.wav > broken/truncated.wav
+cp image/pattern.png broken/png-named-jpg.jpg
+printf 'this is not a picture\n' > broken/text-named.png
+# a PNG whose header claims 60000x60000 pixels (the data is not there)
+python3 - <<'PY'
+import struct, zlib
+def chunk(t, d):
+    return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+open("broken/huge-claim.png", "wb").write(
+    b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 60000, 60000, 8, 6, 0, 0, 0))
+    + chunk(b"IDAT", zlib.compress(b"\0" * 16)) + chunk(b"IEND", b""))
+PY
+echo done
