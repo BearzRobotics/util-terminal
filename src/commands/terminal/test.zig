@@ -102,7 +102,7 @@ pub fn main(ctx: cli.Context) u8 {
     };
     // Results are collected while the terminal is in raw mode and printed
     // after it is restored, so output never mixes with the terminal's replies.
-    var report: [4096]u8 = undefined;
+    var report: [8192]u8 = undefined;
     var rw = Io.Writer.fixed(&report);
     var rep: Report = .{ .w = &rw, .json = as_json };
     if (as_json) rw.writeByte('[') catch return 1;
@@ -145,7 +145,8 @@ fn runGroups(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeo
     return if (all) .all_passed else .some_failed;
 }
 
-/// Frame throughput at several sizes; one line per size.
+/// Frame throughput: the round trip alone, raw frames at several sizes, PNG
+/// frames, and a paced run. One line each.
 fn runBench(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report) SessionError!Status {
     const o: kitty_checks.Options = .{ .mode = detect.passthroughFor(hints), .idle_timeout_ms = timeout_ms };
     if (o.mode != .none) {
@@ -153,26 +154,55 @@ fn runBench(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeou
         return .all_passed;
     }
     var buf: [1024]u8 = undefined;
+    var name_buf: [220]u8 = undefined;
     var all = true;
-    for (bench.cases) |c| {
+    if (bench.slow_build)
+        out.add("bench: this is a Debug build, so the encoding times below are inflated (the terminal times are not); build with -Doptimize=ReleaseFast for fair encoding numbers", .{ .outcome = .skipped, .message = "note" }) catch return error.WriteFailed;
+
+    var mean: f64 = 0;
+    var worst: f64 = 0;
+    bench.roundTrip(session, o, &buf, &mean, &worst) catch |e| return keyError(e);
+    const rt_name = std.fmt.bufPrint(&name_buf, "bench round trip of the question alone: mean {d:.2} ms, worst {d:.2} ms (the least any frame can cost)", .{ mean, worst }) catch "bench round trip";
+    out.add(rt_name, .{ .outcome = .pass }) catch return error.WriteFailed;
+
+    const Step = struct { case: bench.Case, format: bench.Format };
+    var steps: [bench.cases.len + 1]Step = undefined;
+    for (bench.cases, 0..) |c, i| steps[i] = .{ .case = c, .format = .raw };
+    steps[bench.cases.len] = .{ .case = bench.mid_case, .format = .png };
+    for (steps) |st| {
         var stats: bench.Stats = .{};
-        const r = bench.run(session, gpa, o, c, &buf, &stats) catch |e| switch (e) {
+        const r = bench.run(session, gpa, o, st.case, st.format, &buf, &stats) catch |e| switch (e) {
             error.OutOfMemory => kitty_checks.Result{ .outcome = .fail, .message = "out of memory" },
             else => |se| {
                 bench.cleanup(session, o) catch {};
                 return keyError(se);
             },
         };
-        var name_buf: [160]u8 = undefined;
+        const kind: []const u8 = if (st.format == .png) "PNG (stored)" else "raw RGBA";
         const name = if (r.outcome == .pass)
-            std.fmt.bufPrint(&name_buf, "bench {d}x{d} raw RGBA ({d} KiB/frame): {d:.1} frames/s, mean {d:.1} ms, worst {d:.1} ms ({d} frames)", .{ c.width, c.height, stats.frame_bytes / 1024, stats.fps(), stats.mean_ms, stats.worst_ms, stats.frames }) catch "bench"
+            std.fmt.bufPrint(&name_buf, "bench {d}x{d} {s} ({d} KiB/frame): {d:.1} frames/s; terminal {d:.1} ms/frame = {d:.1} MiB/s (worst {d:.1} ms); encoding {d:.1} ms; {d} frames", .{ st.case.width, st.case.height, kind, stats.frame_bytes / 1024, stats.fps(), stats.ack_ms, stats.mibPerSecond(), stats.worst_ack_ms, stats.encode_ms, stats.frames }) catch "bench"
         else
-            std.fmt.bufPrint(&name_buf, "bench {d}x{d} raw RGBA", .{ c.width, c.height }) catch "bench";
+            std.fmt.bufPrint(&name_buf, "bench {d}x{d} {s}", .{ st.case.width, st.case.height, kind }) catch "bench";
         out.add(name, r) catch return error.WriteFailed;
-        if (r.outcome != .pass) {
-            all = false;
-            break;
-        }
+        if (r.outcome != .pass) all = false;
+    }
+
+    const rates = [_]u32{ 15, 30 };
+    for (rates) |rate| {
+        var stats: bench.Stats = .{};
+        const r = bench.paced(session, gpa, o, bench.mid_case, rate, 3, &buf, &stats) catch |e| switch (e) {
+            error.OutOfMemory => kitty_checks.Result{ .outcome = .fail, .message = "out of memory" },
+            else => |se| {
+                bench.cleanup(session, o) catch {};
+                return keyError(se);
+            },
+        };
+        const name = if (r.outcome == .pass)
+            std.fmt.bufPrint(&name_buf, "bench paced {d}x{d} raw at {d} frames/s for 3 s: {d} shown, {d} dropped, worst frame {d:.1} ms (a frame must take under {d:.1} ms to keep up)", .{ bench.mid_case.width, bench.mid_case.height, rate, stats.frames, stats.dropped, stats.worst_ack_ms, 1000.0 / @as(f64, @floatFromInt(rate)) }) catch "bench paced"
+        else
+            std.fmt.bufPrint(&name_buf, "bench paced at {d} frames/s", .{rate}) catch "bench paced";
+        out.add(name, r) catch return error.WriteFailed;
+        if (r.outcome != .pass) all = false;
     }
     bench.cleanup(session, o) catch |e| return keyError(e);
     return if (all) .all_passed else .some_failed;
