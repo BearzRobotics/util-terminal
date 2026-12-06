@@ -31,6 +31,25 @@ ffmpeg -v error -f lavfi -i sine=frequency=440:duration=1 -ar 48000 -ac 1 \
 ffmpeg -v error -f lavfi -i sine=frequency=440:duration=1 -ar 48000 -ac 1 \
   -metadata title="Test Tone" -metadata artist="util-terminal" -y audio/tone.opus
 
+# ---- audio with a cover picture (the test pattern) ----
+ffmpeg -v error -i audio/tone.wav -i image/pattern.png -map 0 -map 1 -c:a flac -c:v copy -disposition:v attached_pic \
+  -metadata title="With Cover" -y audio/cover.flac
+ffmpeg -v error -i audio/tone.wav -i image/pattern.png -map 0 -map 1 -c:a libmp3lame -c:v copy -id3v2_version 3 \
+  -metadata:s:v title="Cover" -metadata:s:v comment="Cover (front)" -metadata title="With Cover" -y audio/cover.mp3
+
+# Ogg and Opus keep the picture as a base64 METADATA_BLOCK_PICTURE comment.
+pic=$(python3 - <<'PY'
+import base64, struct
+png = open("image/pattern.png", "rb").read()
+mime = b"image/png"
+block = struct.pack(">II", 3, len(mime)) + mime + struct.pack(">I", 0) + struct.pack(">IIII", 64, 48, 24, 0) + struct.pack(">I", len(png)) + png
+print(base64.b64encode(block).decode())
+PY
+)
+for e in ogg opus; do
+  ffmpeg -v error -i audio/tone.$e -c copy -metadata "METADATA_BLOCK_PICTURE=$pic" -y audio/cover.$e
+done
+
 # ---- video: 2 seconds, 160x90, with a tone ----
 ffmpeg -v error -f lavfi -i testsrc=size=160x90:rate=15 -f lavfi -i sine=frequency=330 \
   -t 2 -c:v libx264 -pix_fmt yuv420p -preset veryslow -crf 30 -c:a aac -b:a 32k \

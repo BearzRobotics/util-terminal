@@ -11,6 +11,7 @@ Rebuild with `testdata/generate.sh` (needs `ffmpeg` and ImageMagick's `magick`).
 | `image/big.png` | The pattern at 256x192 |
 | `image/anim.gif` | Four-frame animated GIF, 48x32 |
 | `audio/tone.{wav,flac,mp3,ogg,opus}` | One second of a 440 Hz tone; all but WAV carry title, artist and album tags |
+| `audio/cover.{flac,mp3,ogg,opus}` | The tone with the 64x48 pattern stored as its cover picture |
 | `video/pattern.{mp4,webm}` | Two seconds of 160x90 test pattern at 15 frames/s (the MP4 has a tone and a title) |
 | `broken/empty.png` | Zero bytes |
 | `broken/truncated.{png,flac,wav}` | Real files cut short |

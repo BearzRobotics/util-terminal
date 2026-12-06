@@ -13,9 +13,10 @@ Status: early. Working:
 - Video playback: `vplay` (Kitty graphics, raw frames from ffmpeg, no sound yet; not through tmux).
 - Audio playback: `aplay` (WAV, FLAC and MP3 through vendored decoders in a child process, other formats through ffmpeg if installed; sound through miniaudio).
 - Audio files: `ainfo` reads WAV, FLAC, MP3 and Ogg tags and stream data in pure Zig, with no other program.
+- `athumb` shows or extracts the cover picture of FLAC, MP3, Ogg and Opus files.
 - `agrep` filters audio by tags, duration, sample rate, codec and more; `--json` and `--from-json` pair it with `ainfo`.
 
-Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `tainfo`, `tagrep`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tdetect`, `ttest` (decision 0001).
+Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `tainfo`, `tagrep`, `tathumb`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tdetect`, `ttest` (decision 0001).
 
 Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
 
