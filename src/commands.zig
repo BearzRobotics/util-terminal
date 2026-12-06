@@ -21,6 +21,7 @@ pub const modules = .{
     .ainfo = @import("commands/audio/ainfo.zig"),
     .agrep = @import("commands/audio/agrep.zig"),
     .vinfo = @import("commands/video/vinfo.zig"),
+    .vplay = @import("commands/video/vplay.zig"),
     .vthumb = @import("commands/video/vthumb.zig"),
     .vgrep = @import("commands/video/vgrep.zig"),
     .detect = @import("commands/terminal/detect.zig"),

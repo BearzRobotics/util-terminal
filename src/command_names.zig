@@ -17,6 +17,7 @@ pub const entries = [_]Entry{
     .{ .name = "ainfo", .exe = "tainfo" },
     .{ .name = "agrep", .exe = "tagrep" },
     .{ .name = "vinfo", .exe = "tvinfo" },
+    .{ .name = "vplay", .exe = "tvplay" },
     .{ .name = "vthumb", .exe = "tvthumb" },
     .{ .name = "vgrep", .exe = "tvgrep" },
     .{ .name = "detect", .exe = "tdetect" },
