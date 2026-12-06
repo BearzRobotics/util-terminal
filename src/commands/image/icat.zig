@@ -424,10 +424,31 @@ fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitte
     };
     defer upright.deinit(ctx.gpa);
     const plan = fitter.plan(@intCast(upright.width), @intCast(upright.height));
+    // Send no more pixels than the picture will occupy on screen.
+    var px_w: u32 = @intCast(upright.width);
+    var px_h: u32 = @intCast(upright.height);
+    var px_data: []const u8 = upright.rgba;
+    var small: ?[]u8 = null;
+    defer if (small) |b| ctx.gpa.free(b);
+    if (fitter.term) |term| if (term.cell_known) if (plan.options.columns) |c| if (plan.options.rows) |r| {
+        const box_w = c * term.cell_width;
+        const box_h = r * term.cell_height;
+        if (px_w > box_w or px_h > box_h) {
+            const sz = image.scale.fit(px_w, px_h, box_w, box_h);
+            if (sz.width > 0 and sz.height > 0 and sz.width < px_w) {
+                if (image.scale.shrink(ctx.gpa, upright.rgba, px_w, px_h, sz.width, sz.height)) |b| {
+                    small = b;
+                    px_data = b;
+                    px_w = sz.width;
+                    px_h = sz.height;
+                } else |_| {}
+            }
+        }
+    };
     renderer.render(w, backend, .{ .rgba = .{
-        .width = @intCast(upright.width),
-        .height = @intCast(upright.height),
-        .data = upright.rgba,
+        .width = px_w,
+        .height = px_h,
+        .data = px_data,
     } }, plan.options) catch |e| {
         cli.warn(ctx, "{s}: cannot display: {s}", .{ path, @errorName(e) });
         return null;
