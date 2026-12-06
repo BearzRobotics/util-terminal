@@ -42,6 +42,7 @@ pub const media = struct {
         pub const ua = @import("media/audio/ua.zig");
         pub const decode = @import("media/audio/decode.zig");
         pub const cover = @import("media/audio/cover.zig");
+        pub const wave = @import("media/audio/wave.zig");
     };
     pub const video = struct {
         pub const probe = @import("media/video/probe.zig");

@@ -20,6 +20,7 @@ pub const entries = [_]Entry{
     .{ .name = "ainfo", .exe = "tainfo" },
     .{ .name = "agrep", .exe = "tagrep" },
     .{ .name = "athumb", .exe = "tathumb" },
+    .{ .name = "awave", .exe = "tawave" },
     .{ .name = "vinfo", .exe = "tvinfo" },
     .{ .name = "vplay", .exe = "tvplay" },
     .{ .name = "vview", .exe = "tvview" },

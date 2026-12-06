@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! awave: draw an audio file's waveform in the terminal.
+
+const std = @import("std");
+const Io = std.Io;
+const core = @import("util_core");
+const cli = core.cli;
+const getopt = core.getopt;
+const root = @import("../../root.zig");
+const decode = root.media.audio.decode;
+const wave = root.media.audio.wave;
+const renderer = root.protocol.renderer;
+const size_mod = root.terminal.size;
+const require = root.terminal.require;
+
+const help_text =
+    \\Usage: awave [OPTION]... FILE
+    \\Draw the waveform of an audio file: the lowest and highest level in each
+    \\stretch of the sound, with the channels mixed together. On a terminal
+    \\with Kitty graphics it is a picture; otherwise (or with --text) it is
+    \\made of block characters. WAV, FLAC and MP3 are decoded here; other
+    \\formats need ffmpeg.
+    \\
+    \\  -c, --columns=N     width in columns (default: the terminal's, or 80;
+    \\                        100 with --json)
+    \\  -r, --rows=N        height in rows (default 8)
+    \\  -T, --text          block characters even where a picture is possible
+    \\  -n, --normalize     scale so the loudest part reaches the full height
+    \\  -j, --json          write the peaks as JSON, one object for the file
+    \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
+    \\                        (1-60000, default 500)
+    \\      --help          display this help and exit
+    \\      --version       output version information and exit
+    \\
+    \\Exit status: 0 success; 1 the file cannot be read or decoded; 2 usage
+    \\error; 3 ffmpeg is needed and not installed; 4 output error.
+    \\
+;
+
+pub fn main(ctx: cli.Context) u8 {
+    var cols: ?u32 = null;
+    var rows: u32 = 8;
+    var text_only = false;
+    var norm = false;
+    var as_json = false;
+    var timeout_ms: i32 = 500;
+    var p = getopt.Parser.init(ctx, "c:r:Tnjt:", &.{
+        .{ .name = "columns", .arg = .required, .id = 'c' },
+        .{ .name = "rows", .arg = .required, .id = 'r' },
+        .{ .name = "text", .id = 'T' },
+        .{ .name = "normalize", .id = 'n' },
+        .{ .name = "json", .id = 'j' },
+        .{ .name = "timeout", .arg = .required, .id = 't' },
+    });
+    defer p.deinit();
+    while (true) switch (p.next()) {
+        .done => break,
+        .bad => return 2,
+        .opt => |o| switch (o.id) {
+            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.version_id => return if (cli.writeStdout(ctx.io, "awave (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
+            'c' => cols = number(ctx, o.arg.?, 2000) orelse return 2,
+            'r' => rows = number(ctx, o.arg.?, 200) orelse return 2,
+            'T' => text_only = true,
+            'n' => norm = true,
+            'j' => as_json = true,
+            't' => timeout_ms = @intCast(number(ctx, o.arg.?, 60000) orelse return 2),
+            else => unreachable,
+        },
+    };
+    if (p.operands.items.len != 1) {
+        if (p.operands.items.len == 0)
+            getopt.usageError(ctx, "missing file operand", .{})
+        else
+            getopt.usageError(ctx, "extra operand '{s}'", .{p.operands.items[1]});
+        return 2;
+    }
+    const path = p.operands.items[0];
+
+    const stdout_tty = Io.File.stdout().isTty(ctx.io) catch false;
+    const term = size_mod.query(Io.File.stdout());
+    const width: u32 = cols orelse if (as_json) 100 else if (term) |t| t.cols else 80;
+
+    var stream = openStream(ctx, path) orelse return lastStatus;
+    var b = wave.Builder.init(ctx.gpa);
+    defer b.deinit();
+    var buf: [4096 * 8]i16 = undefined;
+    while (true) {
+        const got = stream.read(&buf);
+        if (got == 0) break;
+        b.feed(buf[0 .. got * stream.channels], stream.channels) catch {
+            _ = stream.close(false);
+            cli.warn(ctx, "out of memory", .{});
+            return 1;
+        };
+    }
+    const ended_ok = stream.close(true);
+    b.finish() catch return 1;
+    if (b.frames == 0) {
+        cli.warn(ctx, "{s}: no sound could be decoded{s}", .{ path, if (ended_ok) "" else " (damaged, or an unsupported variant)" });
+        return 1;
+    }
+    const seconds = @as(f64, @floatFromInt(b.frames)) / @as(f64, @floatFromInt(stream.rate));
+    const peaks = wave.columns(ctx.gpa, b.blocks.items, width) catch return 1;
+    defer ctx.gpa.free(peaks);
+    if (norm) wave.normalize(peaks);
+
+    var obuf: [8192]u8 = undefined;
+    var out = Io.File.stdout().writerStreaming(ctx.io, &obuf);
+    const w = &out.interface;
+
+    if (as_json) {
+        w.print("{{\"duration\": {d:.3}, \"sample_rate\": {d}, \"channels\": {d}, \"peaks\": [", .{ seconds, stream.rate, stream.channels }) catch return 4;
+        for (peaks, 0..) |pk, i| {
+            if (i > 0) w.writeAll(", ") catch return 4;
+            w.print("[{d}, {d}]", .{ pk.min, pk.max }) catch return 4;
+        }
+        w.writeAll("]}\n") catch return 4;
+        w.flush() catch return 4;
+        return 0;
+    }
+
+    var clock_buf: [24]u8 = undefined;
+    const end_label = wave.clock(&clock_buf, seconds);
+    if (!text_only and stdout_tty and drawPicture(ctx, w, peaks, rows, term, timeout_ms)) {
+        w.print("\n0:00{s: >[1]}\n", .{ end_label, if (width > 4) width - 4 else 1 }) catch return 4;
+    } else {
+        wave.renderText(w, peaks, rows) catch return 4;
+        w.print("\n0:00{s: >[1]}\n", .{ end_label, if (width > 4) width - 4 else 1 }) catch return 4;
+    }
+    w.flush() catch return 4;
+    return 0;
+}
+
+var lastStatus: u8 = 1;
+
+fn openStream(ctx: cli.Context, path: []const u8) ?decode.Stream {
+    var head: [16]u8 = undefined;
+    const file = Io.Dir.cwd().openFile(ctx.io, path, .{}) catch |e| {
+        cli.warn(ctx, "{s}: {s}", .{ path, if (e == error.FileNotFound) "no such file" else "cannot be read" });
+        lastStatus = 1;
+        return null;
+    };
+    const n = file.readPositionalAll(ctx.io, &head, 0) catch 0;
+    file.close(ctx.io);
+    if (decode.Stream.nativeCandidate(head[0..n])) {
+        if (decode.Stream.openNative(path)) |s| return s else |e| switch (e) {
+            error.Unsupported => {},
+            else => {
+                cli.warn(ctx, "{s}: cannot start the decoder: {s}", .{ path, @errorName(e) });
+                lastStatus = 1;
+                return null;
+            },
+        }
+    }
+    if (decode.Stream.openFfmpeg(ctx.io, path)) |s| return s else |e| switch (e) {
+        error.NotInstalled => {
+            cli.warn(ctx, "{s}: needs ffmpeg to be read; install FFmpeg", .{path});
+            lastStatus = 3;
+        },
+        else => {
+            cli.warn(ctx, "{s}: cannot start ffmpeg: {s}", .{ path, @errorName(e) });
+            lastStatus = 1;
+        },
+    }
+    return null;
+}
+
+/// Draw the picture; false if the terminal cannot show it (the caller then
+/// writes text).
+fn drawPicture(ctx: cli.Context, w: *Io.Writer, peaks: []const wave.Peak, rows: u32, term: ?size_mod.Size, timeout_ms: i32) bool {
+    const t = term orelse return false;
+    if (!t.cell_known) return false;
+    const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
+    if (root.terminal.detect.passthroughFor(hints) != .none or hints.multiplexer != .none) return false;
+    const detected = root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms }) catch return false;
+    if (!require.allowed(&detected, .kitty_graphics, .{})) return false;
+    // One pixel per column would be thin: stretch each column to the cell
+    // width by drawing the picture at cells of its own size.
+    const height_px = rows * t.cell_height;
+    const columns_px = peaks.len * t.cell_width;
+    const picture = wave.renderStretched(ctx.gpa, peaks, t.cell_width, height_px) catch return false;
+    defer ctx.gpa.free(picture);
+    renderer.render(w, .kitty, .{ .rgba = .{ .width = @intCast(columns_px), .height = height_px, .data = picture } }, .{ .columns = @intCast(peaks.len), .rows = rows }) catch return false;
+    return true;
+}
+
+fn number(ctx: cli.Context, text: []const u8, max: u32) ?u32 {
+    const n = std.fmt.parseInt(u32, text, 10) catch 0;
+    if (n < 1 or n > max) {
+        getopt.usageError(ctx, "invalid number: '{s}'", .{text});
+        return null;
+    }
+    return n;
+}
+
+test "help names every option" {
+    inline for (.{ "--columns", "--rows", "--text", "--normalize", "--json", "--timeout" }) |o| {
+        try std.testing.expect(std.mem.indexOf(u8, help_text, o) != null);
+    }
+}

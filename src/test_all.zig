@@ -22,8 +22,10 @@ test {
     _ = @import("commands/audio/aplay.zig");
     _ = @import("media/audio/decode.zig");
     _ = @import("media/audio/cover.zig");
+    _ = @import("media/audio/wave.zig");
     _ = @import("commands/audio/agrep.zig");
     _ = @import("commands/audio/athumb.zig");
+    _ = @import("commands/audio/awave.zig");
     _ = @import("commands/video/vinfo.zig");
     _ = @import("commands/video/vplay.zig");
     _ = @import("commands/video/vview.zig");

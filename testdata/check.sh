@@ -23,6 +23,7 @@ for f in flac mp3 ogg opus; do
   want "cover $f" "$($bin/tathumb -i testdata/audio/cover.$f 2>&1)" "size: +64 x 48"
 done
 $bin/tathumb -i testdata/audio/tone.flac >/dev/null 2>&1 && { echo "FAIL tone.flac has no cover but athumb found one"; fail=1; }
+want "awave json" "$($bin/tawave -j -c 4 testdata/audio/tone.wav 2>&1)" '"duration": 1\.000.*"peaks": \[\[-4095, 4095\]'
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 cp testdata/image/pattern.png "$work/p.png"
