@@ -38,6 +38,11 @@ const help_text =
     \\      --orientation=NAME               landscape, portrait or square
     \\      --animated, --no-animated        WebP only so far
     \\
+    \\      --icc=TEXT                       text in the colour profile name, ignoring case
+    \\      --min-dpi=N, --max-dpi=N         horizontal density (images without one
+    \\                                         do not match)
+    \\      --min-frames=N, --max-frames=N   animation frames (when the header says)
+    \\
     \\EXIF criteria (JPEG, PNG and WebP; an image without the data does not match):
     \\      --camera=TEXT, --lens=TEXT       text in "make model" / the lens,
     \\                                         ignoring case
@@ -58,12 +63,22 @@ const help_text =
     \\                            from standard input instead of searching files;
     \\                            the criteria are applied to those objects
     \\                            (no operands; the files are not opened)
+    \\      --sort=KEY          list sorted by name, size, width, height, pixels,
+    \\                            format or taken (images without a date last)
+    \\      --reverse           reverse the sort order
+    \\      --format-string=FMT print FMT for each match instead of its name. %p path,
+    \\                            %f format, %w width, %h height, %P pixels, %s file
+    \\                            size, %c colour, %a alpha, %d dpi, %F frames, %i
+    \\                            colour profile, %C camera, %L lens, %t date taken,
+    \\                            %I ISO, %% a percent sign; \\n \\t \\\\ escapes. Unknown
+    \\                            values print as -. Ends each record with a newline
+    \\                            (NUL with -0). Not with --json.
     \\  -j, --json              write a JSON array of objects (as iinfo --json);
     \\                            with -c, {"count":N}
     \\      --help              display this help and exit
     \\      --version           output version information and exit
     \\
-    \\Output order follows the directory and is not sorted. Without -0, control
+    \\Without --sort the output order follows the directory. Without -0, control
     \\characters in names are shown as '?'.
     \\
     \\Exit status: 0 an image matched; 1 none matched; 2 usage error or a file
@@ -79,6 +94,19 @@ const Options = struct {
     nul: bool = false,
     json: bool = false,
     from_json: bool = false,
+    sort: ?SortKey = null,
+    reverse: bool = false,
+    format_string: ?[]const u8 = null,
+};
+
+const SortKey = enum {
+    name,
+    size,
+    width,
+    height,
+    pixels,
+    format,
+    taken,
 };
 
 const id_min_width = 1100;
@@ -102,6 +130,14 @@ const id_has_exif = 1117;
 const id_no_exif = 1118;
 const id_min_iso = 1119;
 const id_max_iso = 1120;
+const id_icc = 1121;
+const id_min_dpi = 1122;
+const id_max_dpi = 1123;
+const id_min_frames = 1124;
+const id_max_frames = 1125;
+const id_sort = 1126;
+const id_reverse = 1127;
+const id_format_string = 1128;
 
 pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
@@ -134,6 +170,14 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "no-exif", .id = id_no_exif },
         .{ .name = "min-iso", .arg = .required, .id = id_min_iso },
         .{ .name = "max-iso", .arg = .required, .id = id_max_iso },
+        .{ .name = "icc", .arg = .required, .id = id_icc },
+        .{ .name = "min-dpi", .arg = .required, .id = id_min_dpi },
+        .{ .name = "max-dpi", .arg = .required, .id = id_max_dpi },
+        .{ .name = "min-frames", .arg = .required, .id = id_min_frames },
+        .{ .name = "max-frames", .arg = .required, .id = id_max_frames },
+        .{ .name = "sort", .arg = .required, .id = id_sort },
+        .{ .name = "reverse", .id = id_reverse },
+        .{ .name = "format-string", .arg = .required, .id = id_format_string },
     });
     defer p.deinit();
     while (true) switch (p.next()) {
@@ -152,7 +196,7 @@ pub fn main(ctx: cli.Context) u8 {
             '0' => o.nul = true,
             'j' => o.json = true,
             'J' => o.from_json = true,
-            id_min_width, id_max_width, id_min_height, id_max_height, id_min_pixels, id_max_pixels, id_min_iso, id_max_iso => {
+            id_min_width, id_max_width, id_min_height, id_max_height, id_min_pixels, id_max_pixels, id_min_iso, id_max_iso, id_min_dpi, id_max_dpi, id_min_frames, id_max_frames => {
                 const n = std.fmt.parseInt(u64, opt.arg.?, 10) catch {
                     getopt.usageError(ctx, "invalid number: '{s}'", .{opt.arg.?});
                     return 2;
@@ -166,11 +210,28 @@ pub fn main(ctx: cli.Context) u8 {
                     id_min_pixels => o.filter.min_pixels = n,
                     id_min_iso => o.filter.min_iso = n32,
                     id_max_iso => o.filter.max_iso = n32,
+                    id_min_dpi => o.filter.min_dpi = n32,
+                    id_max_dpi => o.filter.max_dpi = n32,
+                    id_min_frames => o.filter.min_frames = n32,
+                    id_max_frames => o.filter.max_frames = n32,
                     else => o.filter.max_pixels = n,
                 }
             },
             id_alpha => o.filter.alpha = true,
             id_no_alpha => o.filter.alpha = false,
+            id_icc => o.filter.icc = opt.arg.?,
+            id_sort => o.sort = std.meta.stringToEnum(SortKey, opt.arg.?) orelse {
+                getopt.usageError(ctx, "invalid sort key: '{s}' (use name, size, width, height, pixels, format or taken)", .{opt.arg.?});
+                return 2;
+            },
+            id_reverse => o.reverse = true,
+            id_format_string => {
+                if (!validFormat(opt.arg.?)) {
+                    getopt.usageError(ctx, "invalid format string: '{s}'", .{opt.arg.?});
+                    return 2;
+                }
+                o.format_string = opt.arg.?;
+            },
             id_camera => o.filter.camera = opt.arg.?,
             id_lens => o.filter.lens = opt.arg.?,
             id_taken_after, id_taken_before => {
@@ -194,9 +255,18 @@ pub fn main(ctx: cli.Context) u8 {
         },
     };
 
+    if (o.format_string != null and o.json) {
+        getopt.usageError(ctx, "--format-string cannot be used with --json", .{});
+        return 2;
+    }
+    if (o.reverse and o.sort == null) {
+        getopt.usageError(ctx, "--reverse needs --sort", .{});
+        return 2;
+    }
     var buf: [4096]u8 = undefined;
     var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
-    var run: Run = .{ .ctx = ctx, .o = o, .w = &out.interface };
+    var run: Run = .{ .ctx = ctx, .o = o, .w = &out.interface, .arena = std.heap.ArenaAllocator.init(ctx.gpa) };
+    defer run.arena.deinit();
     run.header = ctx.gpa.alloc(u8, header_bytes) catch {
         cli.warn(ctx, "out of memory", .{});
         return 2;
@@ -214,6 +284,7 @@ pub fn main(ctx: cli.Context) u8 {
     } else if (operands.len == 0) {
         run.searchOperand(".");
     } else for (operands) |path| run.searchOperand(path);
+    if (!run.failed_output) run.printSorted();
     if (run.failed_output) return 4;
 
     if (o.count_only) {
@@ -232,6 +303,9 @@ const Run = struct {
     matches: u64 = 0,
     errors: bool = false,
     failed_output: bool = false,
+    /// Matches held back for sorting; strings and paths belong to `arena`.
+    arena: std.heap.ArenaAllocator,
+    held: std.ArrayList(Held) = .empty,
 
     fn searchOperand(r: *Run, path: []const u8) void {
         const cwd = Io.Dir.cwd();
@@ -358,10 +432,161 @@ const Run = struct {
         }
     }
 
+    /// Show a match now, or keep a copy of it when the output is sorted.
     fn print(r: *Run, shown: []const u8, size: u64, info: info_mod.Info, x: ?root.media.image.exif.Exif) Io.Writer.Error!void {
-        try writeMatch(r.w, r.o, r.matches == 1, shown, size, info, x);
+        if (r.o.sort == null) return writeMatch(r.w, r.o, r.matches == 1, shown, size, info, x);
+        const a = r.arena.allocator();
+        r.held.append(a, .{
+            .path = a.dupe(u8, shown) catch return error.WriteFailed,
+            .size = size,
+            .info = info,
+            .exif = if (x) |e| dupExif(a, e) catch return error.WriteFailed else null,
+        }) catch return error.WriteFailed;
+    }
+
+    fn printSorted(r: *Run) void {
+        const key = r.o.sort orelse return;
+        const ctx: SortCtx = .{ .key = key, .reverse = r.o.reverse };
+        std.mem.sort(Held, r.held.items, ctx, SortCtx.less);
+        for (r.held.items, 0..) |h, n| {
+            writeMatch(r.w, r.o, n == 0, h.path, h.size, h.info, h.exif) catch {
+                r.failed_output = true;
+                return;
+            };
+        }
     }
 };
+
+const Held = struct {
+    path: []const u8,
+    size: u64,
+    info: info_mod.Info,
+    exif: ?root.media.image.exif.Exif,
+};
+
+fn dupOpt(a: std.mem.Allocator, s: ?[]const u8) std.mem.Allocator.Error!?[]const u8 {
+    return if (s) |v| try a.dupe(u8, v) else null;
+}
+
+fn dupExif(a: std.mem.Allocator, e: root.media.image.exif.Exif) std.mem.Allocator.Error!root.media.image.exif.Exif {
+    var c = e;
+    c.make = try dupOpt(a, e.make);
+    c.model = try dupOpt(a, e.model);
+    c.lens_model = try dupOpt(a, e.lens_model);
+    c.software = try dupOpt(a, e.software);
+    c.date_taken = try dupOpt(a, e.date_taken);
+    return c;
+}
+
+const SortCtx = struct {
+    key: SortKey,
+    reverse: bool,
+
+    fn order(c: SortCtx, a: Held, b: Held) std.math.Order {
+        return switch (c.key) {
+            .name => std.mem.order(u8, a.path, b.path),
+            .size => std.math.order(a.size, b.size),
+            .width => std.math.order(a.info.width, b.info.width),
+            .height => std.math.order(a.info.height, b.info.height),
+            .pixels => std.math.order(a.info.pixels(), b.info.pixels()),
+            .format => std.mem.order(u8, a.info.format.name(), b.info.format.name()),
+            .taken => std.mem.order(u8, taken(a), taken(b)),
+        };
+    }
+
+    fn taken(h: Held) []const u8 {
+        return if (h.exif) |e| e.date_taken orelse "" else "";
+    }
+
+    fn has(c: SortCtx, h: Held) bool {
+        return c.key != .taken or taken(h).len != 0;
+    }
+
+    fn less(c: SortCtx, a: Held, b: Held) bool {
+        // Images without the value come last whichever way the order runs.
+        if (c.has(a) != c.has(b)) return c.has(a);
+        var o = c.order(a, b);
+        if (c.reverse) o = o.invert();
+        if (o == .eq) return std.mem.order(u8, a.path, b.path) == .lt;
+        return o == .lt;
+    }
+};
+
+/// True if `fmt` uses only known % codes.
+fn validFormat(fmt: []const u8) bool {
+    var i: usize = 0;
+    while (i < fmt.len) : (i += 1) {
+        if (fmt[i] != '%') continue;
+        i += 1;
+        if (i >= fmt.len or std.mem.indexOfScalar(u8, "pfwhPscadFiCLtI%", fmt[i]) == null) return false;
+    }
+    return true;
+}
+
+fn dash(w: *Io.Writer) Io.Writer.Error!void {
+    try w.writeByte('-');
+}
+
+fn optNum(w: *Io.Writer, v: anytype) Io.Writer.Error!void {
+    if (v) |n| try w.print("{d}", .{n}) else try dash(w);
+}
+
+fn optText(w: *Io.Writer, v: ?[]const u8) Io.Writer.Error!void {
+    if (v) |t| try info_mod.writeSafe(w, t) else try dash(w);
+}
+
+fn writeFormatted(w: *Io.Writer, o: Options, fmt: []const u8, shown: []const u8, size: u64, info: info_mod.Info, x: ?root.media.image.exif.Exif) Io.Writer.Error!void {
+    var i: usize = 0;
+    while (i < fmt.len) : (i += 1) {
+        const c = fmt[i];
+        if (c == '\\' and i + 1 < fmt.len) {
+            i += 1;
+            switch (fmt[i]) {
+                'n' => try w.writeByte('\n'),
+                't' => try w.writeByte('\t'),
+                '\\' => try w.writeByte('\\'),
+                else => {
+                    try w.writeByte('\\');
+                    try w.writeByte(fmt[i]);
+                },
+            }
+            continue;
+        }
+        if (c != '%') {
+            try w.writeByte(c);
+            continue;
+        }
+        i += 1;
+        switch (fmt[i]) {
+            'p' => if (o.nul) try w.writeAll(shown) else try info_mod.writeSafe(w, shown),
+            'f' => try w.writeAll(info.format.name()),
+            'w' => try w.print("{d}", .{info.width}),
+            'h' => try w.print("{d}", .{info.height}),
+            'P' => try w.print("{d}", .{info.pixels()}),
+            's' => try w.print("{d}", .{size}),
+            'c' => try optText(w, info.color),
+            'a' => try w.writeAll(if (info.alpha) |v| (if (v) "yes" else "no") else "-"),
+            'd' => try optNum(w, info.dpi_x),
+            'F' => try optNum(w, info.frames),
+            'i' => try optText(w, info.icc()),
+            'C' => {
+                if (x) |e| {
+                    if (e.make != null or e.model != null) {
+                        try info_mod.writeSafe(w, e.make orelse "");
+                        if (e.make != null and e.model != null) try w.writeByte(' ');
+                        try info_mod.writeSafe(w, e.model orelse "");
+                    } else try dash(w);
+                } else try dash(w);
+            },
+            'L' => try optText(w, if (x) |e| e.lens_model else null),
+            't' => try optText(w, if (x) |e| e.date_taken else null),
+            'I' => try optNum(w, if (x) |e| e.iso else null),
+            '%' => try w.writeByte('%'),
+            else => unreachable,
+        }
+    }
+    try w.writeByte(if (o.nul) 0 else '\n');
+}
 
 fn writeMatch(w: *Io.Writer, o: Options, first: bool, shown: []const u8, size: u64, info: info_mod.Info, x: ?root.media.image.exif.Exif) Io.Writer.Error!void {
     if (o.json) {
@@ -369,6 +594,7 @@ fn writeMatch(w: *Io.Writer, o: Options, first: bool, shown: []const u8, size: u
         try report.writeJson(w, .{ .path = shown, .size = size, .info = info, .exif = x });
         return;
     }
+    if (o.format_string) |fmt| return writeFormatted(w, o, fmt, shown, size, info, x);
     if (o.nul) {
         try w.writeAll(shown);
         try w.writeByte(0);
@@ -396,4 +622,36 @@ test "plain output hides control bytes, -0 keeps names exact, json is an object 
     try writeMatch(&w, .{ .json = true }, false, "y.png", 8, i, null);
     try t.expect(std.mem.startsWith(u8, w.buffered(), "{\"file\":\"x.png\""));
     try t.expect(std.mem.indexOf(u8, w.buffered(), "},{\"file\":\"y.png\"") != null);
+}
+
+test "format string codes, escapes and unknown values" {
+    const t = std.testing;
+    var buf: [256]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    var i: info_mod.Info = .{ .format = .png, .width = 3, .height = 2, .alpha = true, .dpi_x = 72 };
+    i.setIcc("sRGB");
+    try writeFormatted(&w, .{}, "%p\t%f %wx%h %P %s %a %d %F %i %C %I 100%%", "a b", 9, i, null);
+    try t.expectEqualStrings("a b\tPNG 3x2 6 9 yes 72 - sRGB - - 100%\n", w.buffered());
+    try t.expect(validFormat("%p %%"));
+    try t.expect(!validFormat("%z"));
+    try t.expect(!validFormat("50%"));
+}
+
+test "sorting: by key, reversed, missing dates last, ties by name" {
+    const t = std.testing;
+    const mk = struct {
+        fn f(path: []const u8, size: u64, date: ?[]const u8) Held {
+            return .{ .path = path, .size = size, .info = .{ .format = .png, .width = 1, .height = 1 }, .exif = if (date) |d| .{ .date_taken = d } else null };
+        }
+    }.f;
+    var items = [_]Held{ mk("b", 5, "2020:01:02 00:00:00"), mk("a", 5, null), mk("c", 1, "2019:01:01 00:00:00") };
+    const c: SortCtx = .{ .key = .size, .reverse = false };
+    std.mem.sort(Held, &items, c, SortCtx.less);
+    try t.expectEqualStrings("c", items[0].path);
+    try t.expectEqualStrings("a", items[1].path);
+    const d: SortCtx = .{ .key = .taken, .reverse = true };
+    std.mem.sort(Held, &items, d, SortCtx.less);
+    try t.expectEqualStrings("b", items[0].path);
+    try t.expectEqualStrings("c", items[1].path);
+    try t.expectEqualStrings("a", items[2].path);
 }

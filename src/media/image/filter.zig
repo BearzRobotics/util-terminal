@@ -32,6 +32,14 @@ pub const Filter = struct {
     alpha: ?bool = null,
     orientation: ?Orientation = null,
     animated: ?bool = null,
+    /// Case-insensitive text in the embedded colour profile name.
+    icc: ?[]const u8 = null,
+    /// Horizontal density in dots per inch; images without one match neither.
+    min_dpi: ?u32 = null,
+    max_dpi: ?u32 = null,
+    /// Animation frame count, when the header gives it.
+    min_frames: ?u32 = null,
+    max_frames: ?u32 = null,
 
     // Criteria on EXIF data. An image without the data an EXIF criterion
     // needs does not match it.
@@ -98,6 +106,20 @@ pub const Filter = struct {
         if (f.alpha) |want| if (i.alpha != want) return false;
         if (f.animated) |want| if (i.animated != want) return false;
         if (f.orientation) |o| if (orientationOf(i) != o) return false;
+        if (f.icc) |text| {
+            const name = i.icc() orelse return false;
+            if (std.ascii.findIgnoreCase(name, text) == null) return false;
+        }
+        if (f.min_dpi != null or f.max_dpi != null) {
+            const d = i.dpi_x orelse return false;
+            if (f.min_dpi) |v| if (d < v) return false;
+            if (f.max_dpi) |v| if (d > v) return false;
+        }
+        if (f.min_frames != null or f.max_frames != null) {
+            const n = i.frames orelse return false;
+            if (f.min_frames) |v| if (n < v) return false;
+            if (f.max_frames) |v| if (n > v) return false;
+        }
         return true;
     }
 };
@@ -277,4 +299,20 @@ test "EXIF criteria" {
     try t.expect(!(Filter{ .taken_after = after }).matchesExif(i, odd));
     try t.expect((Filter{}).needsExif() == false);
     try t.expect((Filter{ .gps = false }).needsExif());
+}
+
+test "icc, density and frame criteria" {
+    const t = std.testing;
+    var i: Info = .{ .format = .png, .width = 4, .height = 4, .dpi_x = 300, .frames = 3 };
+    i.setIcc("Display P3");
+    try t.expect((Filter{ .icc = "p3" }).matches(i));
+    try t.expect(!(Filter{ .icc = "adobe" }).matches(i));
+    try t.expect((Filter{ .min_dpi = 300 }).matches(i));
+    try t.expect(!(Filter{ .max_dpi = 299 }).matches(i));
+    try t.expect((Filter{ .min_frames = 2, .max_frames = 3 }).matches(i));
+    try t.expect(!(Filter{ .min_frames = 4 }).matches(i));
+    const bare: Info = .{ .format = .png, .width = 4, .height = 4 };
+    try t.expect(!(Filter{ .icc = "p3" }).matches(bare));
+    try t.expect(!(Filter{ .min_dpi = 1 }).matches(bare));
+    try t.expect(!(Filter{ .min_frames = 1 }).matches(bare));
 }

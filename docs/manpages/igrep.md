@@ -34,7 +34,16 @@ Text is the default output: one name per line. **-j** writes JSON for programs a
 : landscape, portrait or square.
 
 --animated, --no-animated
-: Animation flag (only WebP states it so far).
+: Animation flag: WebP, GIF and APNG state it.
+
+--icc=TEXT
+: Text found in the embedded colour profile name (PNG iCCP or sRGB, JPEG ICC description), ignoring case. Images without a profile do not match.
+
+--min-dpi=N, --max-dpi=N
+: Horizontal pixel density in dots per inch, from PNG pHYs, JFIF or a BMP header. Images that do not state one do not match.
+
+--min-frames=N, --max-frames=N
+: Animation frame count, when the header states it (APNG, GIF, animated WebP). Counting stops at the first 256 KiB, so a long animation may have no count.
 
 --camera=TEXT, --lens=TEXT
 : EXIF: text found in "make model", or in the lens name, ignoring case.
@@ -49,6 +58,12 @@ Text is the default output: one name per line. **-j** writes JSON for programs a
 : EXIF: ISO speed limits, inclusive.
 
 An image without the EXIF data an EXIF criterion needs does not match it. EXIF criteria make **igrep** read up to 256 KiB of each file instead of 4 KiB, so they are slower on large collections.
+
+--sort=KEY, --reverse
+: List the matches sorted by `name`, `size`, `width`, `height`, `pixels`, `format` or `taken` (EXIF date). Images that lack the value (no date) come last in either direction; ties are ordered by name. Sorting waits for the whole search to finish. `--reverse` needs `--sort`.
+
+--format-string=FMT
+: Print FMT for each match instead of its name: `%p` path, `%f` format, `%w` width, `%h` height, `%P` pixels, `%s` file size in bytes, `%c` colour, `%a` alpha (yes/no), `%d` dpi, `%F` frames, `%i` colour profile, `%C` camera, `%L` lens, `%t` date taken, `%I` ISO, `%%`. The escapes `\n`, `\t` and `\\` are understood. Values that are not known print as `-`. A record ends with a newline, or NUL with `-0`. Unknown `%` codes are a usage error. Not allowed with `--json`.
 
 -r, --recursive
 : Descend into directories.
@@ -73,7 +88,7 @@ An image without the EXIF data an EXIF criterion needs does not match it. EXIF c
 
 # OUTPUT
 
-Matches appear in directory order, which is not sorted. Diagnostics go to standard error.
+Matches appear in directory order unless `--sort` is given. Diagnostics go to standard error.
 
 # EXIT STATUS
 
@@ -85,6 +100,10 @@ Matches appear in directory order, which is not sorted. Diagnostics go to standa
 | 4 | Writing the output failed. |
 
 # EXAMPLES
+
+The ten largest files with their dimensions:
+
+    igrep -r --sort=size --reverse --format-string='%s %wx%h %p' ~/Pictures | head
 
 Large landscape PNGs and JPEGs below a directory:
 
