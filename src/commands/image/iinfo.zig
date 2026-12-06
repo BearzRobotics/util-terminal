@@ -11,8 +11,12 @@ const info_mod = root.media.image.info;
 const exif_mod = root.media.image.exif;
 const report = root.media.image.report;
 
-/// Largest file read (it is held whole while the header is examined).
-const max_input_bytes = 64 * 1024 * 1024;
+/// How much of a file is read: the header and the EXIF block (at most 64 KiB in a JPEG) are at the start,
+/// and reading whole photographs would make a folder of them take minutes on a
+/// spinning disk. The file size still comes from the file system.
+const header_bytes = 256 * 1024;
+/// Largest standard input accepted (it cannot be read in part).
+const max_stdin_bytes = 64 * 1024 * 1024;
 
 const help_text =
     \\Usage: iinfo [OPTION]... FILE...
@@ -61,17 +65,18 @@ pub fn main(ctx: cli.Context) u8 {
     if (as_json) w.writeByte('[') catch return 4;
     var first = true;
     for (files) |path| {
-        const data = readInput(ctx, path) orelse {
+        const input = readInput(ctx, path) orelse {
             status = 1;
             continue;
         };
-        defer ctx.gpa.free(data);
+        defer ctx.gpa.free(input.data);
+        const data = input.data;
         const info = info_mod.read(data) orelse {
             cli.warn(ctx, "{s}: not a recognised or readable image header", .{path});
             status = 1;
             continue;
         };
-        const file: report.File = .{ .path = path, .size = data.len, .info = info, .exif = exif_mod.read(data, info.format) };
+        const file: report.File = .{ .path = path, .size = input.size, .info = info, .exif = exif_mod.read(data, info.format) };
         if (as_json) {
             if (!first) w.writeByte(',') catch return 4;
             report.writeJson(w, file) catch return 4;
@@ -86,25 +91,47 @@ pub fn main(ctx: cli.Context) u8 {
     return status;
 }
 
-/// Read a whole input; null (after printing a diagnostic) on failure.
-fn readInput(ctx: cli.Context, path: []const u8) ?[]u8 {
+/// An input's first bytes and its full size.
+const Input = struct {
+    data: []u8,
+    size: u64,
+};
+
+/// Read the start of `path` (all of standard input for `-`); null, after
+/// printing a diagnostic, on failure.
+fn readInput(ctx: cli.Context, path: []const u8) ?Input {
     if (std.mem.eql(u8, path, "-")) {
         var rbuf: [4096]u8 = undefined;
         var r = Io.File.stdin().readerStreaming(ctx.io, &rbuf);
-        return r.interface.allocRemaining(ctx.gpa, .limited(max_input_bytes)) catch |e| {
+        const data = r.interface.allocRemaining(ctx.gpa, .limited(max_stdin_bytes)) catch |e| {
             switch (e) {
-                error.StreamTooLong => cli.warn(ctx, "standard input: larger than {d} MiB", .{max_input_bytes >> 20}),
+                error.StreamTooLong => cli.warn(ctx, "standard input: larger than {d} MiB", .{max_stdin_bytes >> 20}),
                 else => cli.warn(ctx, "standard input: read failed", .{}),
             }
             return null;
         };
+        return .{ .data = data, .size = data.len };
     }
-    return Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.gpa, .limited(max_input_bytes)) catch |e| {
+    const file = Io.Dir.cwd().openFile(ctx.io, path, .{}) catch |e| {
         switch (e) {
-            error.StreamTooLong => cli.warn(ctx, "{s}: larger than {d} MiB", .{ path, max_input_bytes >> 20 }),
             error.FileNotFound => cli.warn(ctx, "{s}: no such file", .{path}),
             else => cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
         }
         return null;
     };
+    defer file.close(ctx.io);
+    const size = (file.stat(ctx.io) catch |e| {
+        cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) });
+        return null;
+    }).size;
+    const buf = ctx.gpa.alloc(u8, @intCast(@min(size, header_bytes))) catch {
+        cli.warn(ctx, "out of memory", .{});
+        return null;
+    };
+    const n = file.readPositionalAll(ctx.io, buf, 0) catch |e| {
+        ctx.gpa.free(buf);
+        cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) });
+        return null;
+    };
+    return .{ .data = ctx.gpa.realloc(buf, n) catch buf[0..n], .size = size };
 }

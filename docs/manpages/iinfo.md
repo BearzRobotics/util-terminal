@@ -53,7 +53,7 @@ Only header bytes (and the EXIF block, which is parsed with bounds-checked reads
 
 # RESOURCE USAGE
 
-The whole file is read into memory (at most 64 MiB; larger files are refused).
+Only the first 256 KiB of each file is read (all of standard input, up to 64 MiB). The file size shown comes from the file system.
 
 # COMPATIBILITY
 
@@ -63,7 +63,7 @@ Linux (tested). Header layouts are implemented from the format specifications; o
 
 - ICC profiles, JFIF and PNG pixel density, and animation frame counts are not read yet. Only the EXIF fields listed above are read; maker notes, thumbnails, XMP and IPTC are not. EXIF in TIFF or HEIC files is not supported.
 - GIF transparency, BMP alpha and plain WebP alpha are not stated in the header fields read, so they show as unknown.
-- A file over 64 MiB is refused even though only its header is needed.
+- A header or EXIF block lying beyond the first 256 KiB (for example a PNG `eXIf` chunk after the image data) is not found. Standard input larger than 64 MiB is refused.
 
 # SEE ALSO
 

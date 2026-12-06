@@ -18,6 +18,8 @@ const first_read_bytes = 4096;
 /// A JPEG's frame header can follow several large metadata segments, so JPEGs
 /// whose header was not in the first read get up to this much.
 const header_bytes = 256 * 1024;
+/// Largest JSON input read with --from-json.
+const max_json_bytes = 256 * 1024 * 1024;
 
 const help_text =
     \\Usage: igrep [OPTION]... [FILE|DIRECTORY]...
@@ -52,6 +54,10 @@ const help_text =
     \\  -v, --invert            list images that do NOT match
     \\  -c, --count             print only the number of matching images
     \\  -0, --null              end each name with NUL instead of newline
+    \\  -J, --from-json         read the JSON that iinfo --json or igrep --json wrote
+    \\                            from standard input instead of searching files;
+    \\                            the criteria are applied to those objects
+    \\                            (no operands; the files are not opened)
     \\  -j, --json              write a JSON array of objects (as iinfo --json);
     \\                            with -c, {"count":N}
     \\      --help              display this help and exit
@@ -72,6 +78,7 @@ const Options = struct {
     count_only: bool = false,
     nul: bool = false,
     json: bool = false,
+    from_json: bool = false,
 };
 
 const id_min_width = 1100;
@@ -98,13 +105,14 @@ const id_max_iso = 1120;
 
 pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
-    var p = getopt.Parser.init(ctx, "f:rvc0j", &.{
+    var p = getopt.Parser.init(ctx, "f:rvc0jJ", &.{
         .{ .name = "format", .arg = .required, .id = 'f' },
         .{ .name = "recursive", .id = 'r' },
         .{ .name = "invert", .id = 'v' },
         .{ .name = "count", .id = 'c' },
         .{ .name = "null", .id = '0' },
         .{ .name = "json", .id = 'j' },
+        .{ .name = "from-json", .id = 'J' },
         .{ .name = "min-width", .arg = .required, .id = id_min_width },
         .{ .name = "max-width", .arg = .required, .id = id_max_width },
         .{ .name = "min-height", .arg = .required, .id = id_min_height },
@@ -143,6 +151,7 @@ pub fn main(ctx: cli.Context) u8 {
             'c' => o.count_only = true,
             '0' => o.nul = true,
             'j' => o.json = true,
+            'J' => o.from_json = true,
             id_min_width, id_max_width, id_min_height, id_max_height, id_min_pixels, id_max_pixels, id_min_iso, id_max_iso => {
                 const n = std.fmt.parseInt(u64, opt.arg.?, 10) catch {
                     getopt.usageError(ctx, "invalid number: '{s}'", .{opt.arg.?});
@@ -196,7 +205,13 @@ pub fn main(ctx: cli.Context) u8 {
 
     if (o.json and !o.count_only) run.w.writeByte('[') catch return 4;
     const operands = p.operands.items;
-    if (operands.len == 0) {
+    if (o.from_json) {
+        if (operands.len != 0) {
+            getopt.usageError(ctx, "--from-json reads standard input and takes no file operands", .{});
+            return 2;
+        }
+        run.fromJson();
+    } else if (operands.len == 0) {
         run.searchOperand(".");
     } else for (operands) |path| run.searchOperand(path);
     if (run.failed_output) return 4;
@@ -307,6 +322,40 @@ const Run = struct {
         r.print(shown, size, info, x) catch {
             r.failed_output = true;
         };
+    }
+
+    /// `--from-json`: apply the criteria to objects read from standard input.
+    fn fromJson(r: *Run) void {
+        var rbuf: [4096]u8 = undefined;
+        var stdin = Io.File.stdin().readerStreaming(r.ctx.io, &rbuf);
+        const bytes = stdin.interface.allocRemaining(r.ctx.gpa, .limited(max_json_bytes)) catch |e| {
+            switch (e) {
+                error.StreamTooLong => cli.warn(r.ctx, "standard input: larger than {d} MiB", .{max_json_bytes >> 20}),
+                else => cli.warn(r.ctx, "standard input: read failed", .{}),
+            }
+            r.errors = true;
+            return;
+        };
+        defer r.ctx.gpa.free(bytes);
+        var arena = std.heap.ArenaAllocator.init(r.ctx.gpa);
+        defer arena.deinit();
+        const files = report.parseJson(arena.allocator(), bytes) catch |e| {
+            switch (e) {
+                error.InvalidJson => cli.warn(r.ctx, "standard input: not a JSON array of image objects as written by iinfo or igrep --json", .{}),
+                error.OutOfMemory => cli.warn(r.ctx, "out of memory", .{}),
+            }
+            r.errors = true;
+            return;
+        };
+        for (files) |f| {
+            if (r.failed_output) return;
+            if (r.o.filter.matchesExif(f.info, f.exif) == r.o.invert) continue;
+            r.matches += 1;
+            if (r.o.count_only) continue;
+            r.print(f.path, f.size, f.info, f.exif) catch {
+                r.failed_output = true;
+            };
+        }
     }
 
     fn print(r: *Run, shown: []const u8, size: u64, info: info_mod.Info, x: ?root.media.image.exif.Exif) Io.Writer.Error!void {

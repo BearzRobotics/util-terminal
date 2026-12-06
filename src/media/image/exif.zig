@@ -46,7 +46,8 @@ pub const Exif = struct {
     date_taken: ?[]const u8 = null,
     /// 1 to 8 (1 = upright); see the EXIF specification.
     orientation: ?u16 = null,
-    exposure_time: ?Rational = null,
+    /// Exposure time in seconds.
+    exposure_time: ?f64 = null,
     f_number: ?f64 = null,
     iso: ?u32 = null,
     /// Millimetres.
@@ -262,7 +263,7 @@ pub fn parse(tiff: []const u8) ?Exif {
         const ex: usize = p;
         x.date_taken = t.string(ex, 0x9003);
         x.lens_model = t.string(ex, 0xA434);
-        x.exposure_time = t.rationalAt(ex, 0x829A);
+        x.exposure_time = t.float(ex, 0x829A);
         x.f_number = t.float(ex, 0x829D);
         x.focal_length = t.float(ex, 0x920A);
         x.iso = t.uint(ex, 0x8827);
@@ -320,7 +321,7 @@ pub fn writeText(w: *Io.Writer, x: Exif) Io.Writer.Error!void {
         try info.writeSafe(w, d);
         try w.writeByte('\n');
     }
-    if (x.exposure_time) |r| if (r.value()) |v| if (v > 0) {
+    if (x.exposure_time) |v| if (v > 0) {
         if (v < 0.5) {
             try w.print("exposure:    1/{d:.0} s\n", .{@round(1.0 / v)});
         } else try w.print("exposure:    {d:.1} s\n", .{v});
@@ -372,7 +373,7 @@ pub fn writeJson(w: *Io.Writer, x: ?Exif) Io.Writer.Error!void {
     try w.writeAll(",\"orientation\":");
     try optNumber(w, e.orientation);
     try w.writeAll(",\"exposure_seconds\":");
-    try optNumber(w, if (e.exposure_time) |r| r.value() else null);
+    try optNumber(w, e.exposure_time);
     try w.writeAll(",\"f_number\":");
     try optNumber(w, e.f_number);
     try w.writeAll(",\"iso\":");
@@ -448,7 +449,7 @@ test "parse: camera, orientation, exposure, date and GPS" {
     try t.expectEqualStrings("Canon", x.make.?);
     try t.expectEqual(@as(?u16, 6), x.orientation);
     try t.expectEqual(@as(?u32, 400), x.iso);
-    try t.expectEqual(@as(u32, 250), x.exposure_time.?.den);
+    try t.expectApproxEqAbs(@as(f64, 1.0 / 250.0), x.exposure_time.?, 1e-12);
     try t.expectEqualStrings("2024:05:06 07:08:09", x.date_taken.?);
     try t.expectApproxEqAbs(@as(f64, 47.606), x.gps.?.latitude, 1e-6);
     try t.expectApproxEqAbs(@as(f64, -122.33320), x.gps.?.longitude, 1e-4);

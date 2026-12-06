@@ -53,6 +53,9 @@ An image without the EXIF data an EXIF criterion needs does not match it. EXIF c
 -r, --recursive
 : Descend into directories.
 
+-J, --from-json
+: Read the JSON array that `iinfo --json` or `igrep --json` wrote from standard input and apply the criteria to those objects. No files are opened, so it is fast and works on a listing made elsewhere; no operands are allowed. The output is the same as for a normal search (names, or JSON with **-j**, or a count with **-c**). Input that is not such an array is an error (exit 2). Unknown fields are ignored. Sizes are taken from the input, not from the files.
+
 -v, --invert
 : List images that do not match.
 
@@ -91,6 +94,15 @@ Photos from a phone in 2019 that carry a location:
 
     igrep -r --camera=samsung --taken-after=2019-01-01 --taken-before=2020-01-01 --has-gps ~/Pictures
 
+Refine an earlier result without reading the files again:
+
+    igrep -r -j --camera=samsung ~/Pictures > samsung.json
+    igrep -J --has-gps < samsung.json
+
+In a shell that pipes JSON (dksh `|>`):
+
+    iinfo -j *.jpg |> igrep -J --min-iso=800
+
 Images with transparency, as JSON:
 
     igrep -r --alpha --json .
@@ -117,7 +129,7 @@ Linux (tested). Command syntax and output are experimental.
 - A JPEG whose frame header lies beyond the first 256 KiB is not recognised, and EXIF beyond the first 256 KiB (or a PNG `eXIf` chunk after the image data) is not found.
 - Output is not sorted.
 - Criteria combine with AND only.
-- Reading a list of images or metadata as JSON input is not implemented yet.
+- With **--from-json**, EXIF and image criteria use whatever the JSON carries; an object produced without EXIF data (for example by a plain `igrep -j` run without EXIF criteria) never matches an EXIF criterion.
 
 # SEE ALSO
 
