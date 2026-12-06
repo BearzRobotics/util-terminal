@@ -143,6 +143,8 @@ One 256 KiB buffer, of which usually only the first 4 KiB is filled; memory for 
 
 # COMPATIBILITY
 
+`igrep` is not compatible with OpenImageIO's `igrep`: it filters on typed criteria, not metadata text.
+
 Linux (tested). Command syntax and output are experimental.
 
 # LIMITATIONS

@@ -10,6 +10,8 @@ Status: early. Working:
 - Audio files: `ainfo` reads WAV, FLAC, MP3 and Ogg tags and stream data in pure Zig, with no other program.
 - `agrep` filters audio by tags, duration, sample rate, codec and more; `--json` and `--from-json` pair it with `ainfo`.
 
+Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tainfo`, `tagrep`, `tvinfo`, `tvthumb`, `tvgrep`, `tdetect`, `ttest` (decision 0001).
+
 Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
 
     zig build                 # commands in zig-out/bin

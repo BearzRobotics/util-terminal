@@ -57,6 +57,8 @@ Only the first 256 KiB of each file is read (all of standard input, up to 64 MiB
 
 # COMPATIBILITY
 
+`iinfo` is not compatible with OpenImageIO's `iinfo` (different options and output) and reads fewer formats; use `oiiotool --info` for TIFF, OpenEXR, HDR and others.
+
 Linux (tested). Header layouts are implemented from the format specifications; only the files in the unit tests have been checked. Command syntax and output are experimental.
 
 # LIMITATIONS

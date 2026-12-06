@@ -10,14 +10,14 @@
 pub const Entry = struct { name: []const u8, exe: []const u8 };
 
 pub const entries = [_]Entry{
-    .{ .name = "icat", .exe = "icat" },
-    .{ .name = "iinfo", .exe = "iinfo" },
-    .{ .name = "igrep", .exe = "igrep" },
-    .{ .name = "ainfo", .exe = "ainfo" },
-    .{ .name = "agrep", .exe = "agrep" },
-    .{ .name = "vinfo", .exe = "vinfo" },
-    .{ .name = "vthumb", .exe = "vthumb" },
-    .{ .name = "vgrep", .exe = "vgrep" },
+    .{ .name = "icat", .exe = "ticat" },
+    .{ .name = "iinfo", .exe = "tiinfo" },
+    .{ .name = "igrep", .exe = "tigrep" },
+    .{ .name = "ainfo", .exe = "tainfo" },
+    .{ .name = "agrep", .exe = "tagrep" },
+    .{ .name = "vinfo", .exe = "tvinfo" },
+    .{ .name = "vthumb", .exe = "tvthumb" },
+    .{ .name = "vgrep", .exe = "tvgrep" },
     .{ .name = "detect", .exe = "tdetect" },
     .{ .name = "test", .exe = "ttest" },
 };
