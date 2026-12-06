@@ -11,6 +11,7 @@ const caps = @import("../../terminal/capabilities.zig");
 const detect = @import("../../terminal/detection/detect.zig");
 const kitty_checks = @import("../../terminal/verify/kitty_graphics.zig");
 const keyboard_checks = @import("../../terminal/verify/keyboard.zig");
+const visual_checks = @import("../../terminal/verify/visual.zig");
 const Session = @import("../../terminal/session.zig").Session;
 const SessionError = @import("../../terminal/session.zig").Error;
 const root = @import("../../root.zig");
@@ -25,8 +26,10 @@ const help_text =
     \\
     \\  graphics            Kitty graphics protocol features
     \\  keyboard            Kitty keyboard protocol and input modes
+    \\  visual              draws pictures and asks you whether they look right
     \\
-    \\With no group, every group runs.
+    \\With no group, graphics and keyboard run; visual needs a person and only
+    \\runs when named.
     \\
     \\  -j, --json          write a JSON array of {"name","result","message"}
     \\  -t, --timeout=MS    wait at most MS milliseconds of silence for a reply
@@ -73,11 +76,13 @@ pub fn main(ctx: cli.Context) u8 {
     }
     var want_graphics = true;
     var want_keyboard = true;
+    var want_visual = false;
     if (operands.len == 1) {
         want_graphics = std.mem.eql(u8, operands[0], "graphics");
         want_keyboard = std.mem.eql(u8, operands[0], "keyboard");
-        if (!want_graphics and !want_keyboard) {
-            getopt.usageError(ctx, "unknown test group '{s}' (known: graphics, keyboard)", .{operands[0]});
+        want_visual = std.mem.eql(u8, operands[0], "visual");
+        if (!want_graphics and !want_keyboard and !want_visual) {
+            getopt.usageError(ctx, "unknown test group '{s}' (known: graphics, keyboard, visual)", .{operands[0]});
             return 2;
         }
     }
@@ -96,7 +101,7 @@ pub fn main(ctx: cli.Context) u8 {
     var rw = Io.Writer.fixed(&report);
     var rep: Report = .{ .w = &rw, .json = as_json };
     if (as_json) rw.writeByte('[') catch return 1;
-    const status = runGroups(&session, hints, timeout_ms, &rep, want_graphics, want_keyboard);
+    const status = runGroups(&session, hints, timeout_ms, &rep, want_graphics, want_keyboard, want_visual);
     session.close();
     const result = status catch {
         cli.warn(ctx, "terminal I/O failed", .{});
@@ -110,7 +115,7 @@ pub fn main(ctx: cli.Context) u8 {
 
 const Status = enum { all_passed, some_failed, interrupted };
 
-fn runGroups(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report, graphics: bool, keyboard: bool) SessionError!Status {
+fn runGroups(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report, graphics: bool, keyboard: bool, visual: bool) SessionError!Status {
     var all = true;
     if (graphics) switch (try runGraphics(session, hints, timeout_ms, out)) {
         .all_passed => {},
@@ -122,6 +127,37 @@ fn runGroups(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report
         .some_failed => all = false,
         .interrupted => return .interrupted,
     };
+    if (visual) switch (try runVisual(session, hints, timeout_ms, out)) {
+        .all_passed => {},
+        .some_failed => all = false,
+        .interrupted => return .interrupted,
+    };
+    return if (all) .all_passed else .some_failed;
+}
+
+/// Run the checks a person confirms by eye. Each draws a labelled picture and
+/// asks; the stored check image is deleted at the end.
+fn runVisual(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report) SessionError!Status {
+    const o: kitty_checks.Options = .{ .mode = detect.passthroughFor(hints), .idle_timeout_ms = timeout_ms };
+    var buf: [1024]u8 = undefined;
+    var all = true;
+    const stored = kitty_checks.transmit(session, o, &buf) catch |e| return keyError(e);
+    if (stored.outcome != .pass) {
+        out.add("visual: terminal stores the check image", stored) catch return error.WriteFailed;
+        return .some_failed;
+    }
+    const Check = struct { name: []const u8, run: *const fn (*Session, kitty_checks.Options, []u8) SessionError!kitty_checks.Result };
+    const checks = [_]Check{
+        .{ .name = "visual: four coloured blocks", .run = &visual_checks.colours },
+        .{ .name = "visual: crop shows one red block", .run = &visual_checks.cropped },
+        .{ .name = "visual: delete removes the picture", .run = &visual_checks.deleted },
+    };
+    for (checks) |c| {
+        const r = c.run(session, o, &buf) catch |e| return keyError(e);
+        out.add(c.name, r) catch return error.WriteFailed;
+        if (r.outcome != .pass) all = false;
+    }
+    kitty_checks.deleteCheckImage(session, o) catch |e| return keyError(e);
     return if (all) .all_passed else .some_failed;
 }
 
@@ -223,7 +259,8 @@ fn line(w: *Io.Writer, name: []const u8, r: kitty_checks.Result) error{WriteFail
         w.writeAll(": ") catch return error.WriteFailed;
         for (r.message) |b| w.writeByte(if (b < 0x20 or b == 0x7f) '?' else b) catch return error.WriteFailed;
     } else if (r.outcome == .skipped) {
-        w.writeAll(": needs the transmission check to pass") catch return error.WriteFailed;
+        w.writeAll(": ") catch return error.WriteFailed;
+        w.writeAll(if (r.message.len > 0) r.message else "needs the transmission check to pass") catch return error.WriteFailed;
     } else if (r.outcome == .no_reply) {
         w.writeAll(": the terminal did not reply") catch return error.WriteFailed;
     }

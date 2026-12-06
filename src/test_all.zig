@@ -28,4 +28,5 @@ test {
     _ = @import("commands/terminal/detect.zig");
     _ = @import("commands/terminal/test.zig");
     _ = @import("terminal/verify/kitty_graphics.zig");
+    _ = @import("terminal/verify/visual.zig");
 }

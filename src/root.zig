@@ -23,6 +23,7 @@ pub const terminal = struct {
     /// Functional checks: make the terminal do the work and read its reply.
     pub const verify = struct {
         pub const kitty_graphics = @import("terminal/verify/kitty_graphics.zig");
+        pub const visual = @import("terminal/verify/visual.zig");
     };
     /// Terminal size and fitting pictures into it.
     pub const size = @import("terminal/size.zig");

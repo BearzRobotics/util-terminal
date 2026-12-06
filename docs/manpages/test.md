@@ -4,7 +4,7 @@ test - exercise terminal features and report whether each one works
 
 # SYNOPSIS
 
-    test [-j | --json] [-t MS | --timeout=MS] [graphics | keyboard]
+    test [-j | --json] [-t MS | --timeout=MS] [graphics | keyboard | visual]
 
     test --help | --version
 
@@ -36,6 +36,9 @@ graphics
 : Kitty graphics protocol features. This is the default and, so far, the only group. Checks: transmission of a PNG (`a=t`), placement of the stored image (`a=p`), placement with a crop (`x,y,w,h`), rejection of an unknown image id (a control), two images stored at once with one deleted, deletion by id (`a=d,d=I`).
 
 The terminal sends no reply to a delete, so the deletion check deletes the image and then tries to place it: the terminal must now answer with an error. The control check shows that the terminal does reject placements of images it does not have; a terminal that answers `OK` to everything fails the control.
+
+visual
+: Checks only a person can judge. Pictures are drawn, each with a question, and you answer `y` or `n` (any other key skips that check). Four coloured blocks (is the picture drawn at all, with the right colours and alpha), a crop (only the red pixel shows), and a delete (the picture disappears after you press a key). Runs only when named, never as part of the default run. Answers that are `n` count as failures, skipped checks do not. Kitty graphics only so far.
 
 keyboard
 : Kitty keyboard protocol and input modes. Checks: push and pop of the keyboard flags (`CSI > 1 u`, `CSI < u`, read back with `CSI ? u`), and set/reset of bracketed paste (mode 2004) and focus events (mode 1004), each read back with DECRQM. Every setting is put back as it was found.

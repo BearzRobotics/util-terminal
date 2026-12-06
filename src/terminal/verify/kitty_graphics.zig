@@ -113,6 +113,15 @@ pub fn placeCropped(session: *Session, o: Options, buf: []u8) SessionError!Resul
     }, crop_id);
 }
 
+/// Place the stored check image with the given placement (shown at the
+/// cursor), waiting for the terminal to accept it. For checks a person
+/// confirms by eye; see `visual.zig`.
+pub fn placeShown(session: *Session, o: Options, buf: []u8, p: kitty.Placement) SessionError!Result {
+    var shown = p;
+    shown.quiet = false;
+    return placeWith(session, o, buf, check_id, shown, p.placement_id);
+}
+
 fn placeWith(session: *Session, o: Options, buf: []u8, id: u32, p: kitty.Placement, pid: ?u32) SessionError!Result {
     var req_buf: [512]u8 = undefined;
     var w = Io.Writer.fixed(&req_buf);
