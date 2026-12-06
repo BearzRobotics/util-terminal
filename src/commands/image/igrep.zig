@@ -10,6 +10,7 @@ const getopt = core.getopt;
 const root = @import("../../root.zig");
 const info_mod = root.media.image.info;
 const filter_mod = root.media.image.filter;
+const report = root.media.image.report;
 
 /// Most headers fit in the first few KiB, so that is read first: on a large
 /// collection reading more of every file dominates the run time.
@@ -267,7 +268,7 @@ const Run = struct {
 fn writeMatch(w: *Io.Writer, o: Options, first: bool, shown: []const u8, size: u64, info: info_mod.Info) Io.Writer.Error!void {
     if (o.json) {
         if (!first) try w.writeByte(',');
-        try info_mod.writeJson(w, shown, size, info);
+        try report.writeJson(w, .{ .path = shown, .size = size, .info = info });
         return;
     }
     if (o.nul) {

@@ -8,6 +8,8 @@ const cli = core.cli;
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const info_mod = root.media.image.info;
+const exif_mod = root.media.image.exif;
+const report = root.media.image.report;
 
 /// Largest file read (it is held whole while the header is examined).
 const max_input_bytes = 64 * 1024 * 1024;
@@ -18,7 +20,8 @@ const help_text =
     \\so damaged and very large images can be inspected safely. FILE '-' reads
     \\standard input.
     \\
-    \\Reads PNG, JPEG, GIF, BMP, QOI, WebP and netpbm headers.
+    \\Reads PNG, JPEG, GIF, BMP, QOI, WebP and netpbm headers, and the EXIF data
+    \\of JPEG, PNG and WebP files (camera, lens, date, exposure, orientation, GPS).
     \\
     \\  -j, --json          write one JSON array with an object per file
     \\      --help          display this help and exit
@@ -68,41 +71,19 @@ pub fn main(ctx: cli.Context) u8 {
             status = 1;
             continue;
         };
+        const file: report.File = .{ .path = path, .size = data.len, .info = info, .exif = exif_mod.read(data, info.format) };
         if (as_json) {
             if (!first) w.writeByte(',') catch return 4;
-            info_mod.writeJson(w, path, data.len, info) catch return 4;
+            report.writeJson(w, file) catch return 4;
         } else {
             if (!first) w.writeByte('\n') catch return 4;
-            renderText(w, path, data.len, info) catch return 4;
+            report.writeText(w, file) catch return 4;
         }
         first = false;
     }
     if (as_json) w.writeAll("]\n") catch return 4;
     w.flush() catch return 4;
     return status;
-}
-
-fn yesNo(v: bool) []const u8 {
-    return if (v) "yes" else "no";
-}
-
-/// Write `text` with control bytes replaced by '?': file names are untrusted
-/// and must not be able to inject escape sequences into the terminal.
-fn writeSafe(w: *Io.Writer, text: []const u8) Io.Writer.Error!void {
-    for (text) |b| try w.writeByte(if (b < 0x20 or b == 0x7f) '?' else b);
-}
-
-pub fn renderText(w: *Io.Writer, path: []const u8, size: usize, i: info_mod.Info) Io.Writer.Error!void {
-    try w.writeAll("file:        ");
-    try writeSafe(w, path);
-    try w.print("\nformat:      {s}\nsize:        {d} x {d} pixels ({d} pixels)\n", .{ i.format.name(), i.width, i.height, i.pixels() });
-    if (i.color) |c| try w.print("color:       {s}\n", .{c});
-    if (i.bits_per_pixel) |b| try w.print("bits/pixel:  {d}\n", .{b});
-    if (i.alpha) |a| try w.print("alpha:       {s}\n", .{yesNo(a)});
-    if (i.interlaced) |v| try w.print("interlaced:  {s}\n", .{yesNo(v)});
-    if (i.progressive) |v| try w.print("progressive: {s}\n", .{yesNo(v)});
-    if (i.animated) |v| try w.print("animated:    {s}\n", .{yesNo(v)});
-    try w.print("file size:   {d} bytes\n", .{size});
 }
 
 /// Read a whole input; null (after printing a diagnostic) on failure.
@@ -126,25 +107,4 @@ fn readInput(ctx: cli.Context, path: []const u8) ?[]u8 {
         }
         return null;
     };
-}
-
-test "text output hides control bytes in the file name and omits unknown fields" {
-    const t = std.testing;
-    var buf: [512]u8 = undefined;
-    var w = Io.Writer.fixed(&buf);
-    try renderText(&w, "a\x1b[2Jb.gif", 99, .{ .format = .gif, .width = 3, .height = 2 });
-    try t.expect(std.mem.indexOf(u8, w.buffered(), "a?[2Jb.gif") != null);
-    try t.expect(std.mem.indexOf(u8, w.buffered(), "alpha") == null);
-    try t.expect(std.mem.indexOf(u8, w.buffered(), "6 pixels") != null);
-}
-
-test "json output has nulls for unknown fields and escapes the name" {
-    const t = std.testing;
-    var buf: [512]u8 = undefined;
-    var w = Io.Writer.fixed(&buf);
-    try info_mod.writeJson(&w, "q\"x", 10, .{ .format = .png, .width = 1, .height = 1, .alpha = true });
-    const out = w.buffered();
-    try t.expect(std.mem.indexOf(u8, out, "\"alpha\":true") != null);
-    try t.expect(std.mem.indexOf(u8, out, "\"interlaced\":null") != null);
-    try t.expect(std.mem.indexOf(u8, out, "q\\\"x") != null);
 }

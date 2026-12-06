@@ -13,6 +13,8 @@ test {
     _ = @import("media/image/decode.zig");
     _ = @import("media/image/info.zig");
     _ = @import("media/image/filter.zig");
+    _ = @import("media/image/exif.zig");
+    _ = @import("media/image/report.zig");
     _ = @import("commands/image/igrep.zig");
     _ = @import("commands/image/iinfo.zig");
     _ = @import("protocol/graphics/renderer.zig");

@@ -14,12 +14,14 @@ As part of the multicall binary: `util-terminal iinfo [OPTIONS] FILE...`. The st
 
 **iinfo** prints what an image file's header states: format, width and height, colour model, bits per pixel, and whether it has an alpha channel, is interlaced, progressive or animated. **No pixels are decoded**, so damaged files and files too large to decode can be inspected. A field the header does not state is left out of the text output and is `null` in JSON.
 
-Formats: PNG, JPEG, GIF, BMP, QOI, WebP, and netpbm (PBM, PGM, PPM, PAM). `FILE` of `-` reads standard input.
+Formats: PNG, JPEG, GIF, BMP, QOI, WebP, and netpbm (PBM, PGM, PPM, PAM).
+
+For JPEG, PNG and WebP files that carry EXIF data, **iinfo** also prints the camera (make and model), lens, time the picture was taken, exposure time, aperture, ISO, focal length, orientation, GPS position, the software that wrote the file, and the stored resolution. Fields the file does not have are left out. `FILE` of `-` reads standard input.
 
 # OPTIONS
 
 -j, --json
-: Write one JSON array containing one object per file. Field names are experimental.
+: Write one JSON array containing one object per file. The EXIF fields are in an `exif` object (`null` when the file has none): `make`, `model`, `lens`, `software`, `taken`, `orientation`, `exposure_seconds`, `f_number`, `iso`, `focal_length_mm`, `x_resolution`, `y_resolution`, `resolution_unit`, `gps` (`latitude`, `longitude`, `altitude`). Field names are experimental.
 
 --help, --version
 : Print help or version to standard output and exit 0.
@@ -44,7 +46,10 @@ Text: one block of `name: value` lines per file, blocks separated by a blank lin
 
 # SECURITY CONSIDERATIONS
 
-Only header bytes are interpreted, every read is bounds-checked, and no decoder runs, so a hostile image cannot reach decoding code. Header values are reported as stated and may not match the file's real content.
+**Privacy:** photographs often carry the GPS position where they were taken, and the camera's serial-number-like details. iinfo prints what is there; check before sharing its output.
+
+
+Only header bytes (and the EXIF block, which is parsed with bounds-checked reads and no pointer chasing) are interpreted, every read is bounds-checked, and no decoder runs, so a hostile image cannot reach decoding code. Header values are reported as stated and may not match the file's real content.
 
 # RESOURCE USAGE
 
@@ -56,7 +61,7 @@ Linux (tested). Header layouts are implemented from the format specifications; o
 
 # LIMITATIONS
 
-- EXIF, ICC profiles, DPI and animation frame counts are not read yet.
+- ICC profiles, JFIF and PNG pixel density, and animation frame counts are not read yet. Only the EXIF fields listed above are read; maker notes, thumbnails, XMP and IPTC are not. EXIF in TIFF or HEIC files is not supported.
 - GIF transparency, BMP alpha and plain WebP alpha are not stated in the header fields read, so they show as unknown.
 - A file over 64 MiB is refused even though only its header is needed.
 
