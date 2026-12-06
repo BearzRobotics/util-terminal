@@ -25,6 +25,7 @@ pub const terminal = struct {
         pub const kitty_graphics = @import("terminal/verify/kitty_graphics.zig");
         pub const visual = @import("terminal/verify/visual.zig");
         pub const bench = @import("terminal/verify/bench.zig");
+        pub const screen = @import("terminal/verify/screen.zig");
     };
     /// Terminal size and fitting pictures into it.
     pub const size = @import("terminal/size.zig");

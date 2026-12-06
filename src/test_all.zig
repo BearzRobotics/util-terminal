@@ -42,4 +42,5 @@ test {
     _ = @import("terminal/verify/kitty_graphics.zig");
     _ = @import("terminal/verify/visual.zig");
     _ = @import("terminal/verify/bench.zig");
+    _ = @import("terminal/verify/screen.zig");
 }

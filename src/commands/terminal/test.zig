@@ -13,6 +13,7 @@ const kitty_checks = @import("../../terminal/verify/kitty_graphics.zig");
 const keyboard_checks = @import("../../terminal/verify/keyboard.zig");
 const visual_checks = @import("../../terminal/verify/visual.zig");
 const bench = @import("../../terminal/verify/bench.zig");
+const screen_checks = @import("../../terminal/verify/screen.zig");
 const Session = @import("../../terminal/session.zig").Session;
 const SessionError = @import("../../terminal/session.zig").Error;
 const root = @import("../../root.zig");
@@ -27,11 +28,14 @@ const help_text =
     \\
     \\  graphics            Kitty graphics protocol features
     \\  keyboard            Kitty keyboard protocol and input modes
+    \\  screen              cursor movement, tabs, wrapping, scroll regions,
+    \\                        alternate screen (checked by asking for the cursor)
+    \\  charset             how many cells characters take (wide, combining, emoji)
     \\  visual              draws pictures and asks you whether they look right
     \\  bench               sends raw video-style frames at four sizes and reports
     \\                        how many frames per second the terminal takes
     \\
-    \\With no group, graphics and keyboard run; visual needs a person and bench
+    \\With no group, graphics, keyboard, screen and charset run; visual needs a person and bench
     \\takes some seconds and draws; both only run when named.
     \\
     \\  -j, --json          write a JSON array of {"name","result","message"}
@@ -81,13 +85,17 @@ pub fn main(ctx: cli.Context) u8 {
     var want_keyboard = true;
     var want_visual = false;
     var want_bench = false;
+    var want_screen = true;
+    var want_charset = true;
     if (operands.len == 1) {
         want_graphics = std.mem.eql(u8, operands[0], "graphics");
         want_keyboard = std.mem.eql(u8, operands[0], "keyboard");
+        want_screen = std.mem.eql(u8, operands[0], "screen");
+        want_charset = std.mem.eql(u8, operands[0], "charset");
         want_visual = std.mem.eql(u8, operands[0], "visual");
         want_bench = std.mem.eql(u8, operands[0], "bench");
-        if (!want_graphics and !want_keyboard and !want_visual and !want_bench) {
-            getopt.usageError(ctx, "unknown test group '{s}' (known: graphics, keyboard, visual, bench)", .{operands[0]});
+        if (!want_graphics and !want_keyboard and !want_visual and !want_bench and !want_screen and !want_charset) {
+            getopt.usageError(ctx, "unknown test group '{s}' (known: graphics, keyboard, screen, charset, visual, bench)", .{operands[0]});
             return 2;
         }
     }
@@ -102,11 +110,11 @@ pub fn main(ctx: cli.Context) u8 {
     };
     // Results are collected while the terminal is in raw mode and printed
     // after it is restored, so output never mixes with the terminal's replies.
-    var report: [8192]u8 = undefined;
+    var report: [16384]u8 = undefined;
     var rw = Io.Writer.fixed(&report);
     var rep: Report = .{ .w = &rw, .json = as_json };
     if (as_json) rw.writeByte('[') catch return 1;
-    const status = runGroups(ctx.gpa, &session, hints, timeout_ms, &rep, want_graphics, want_keyboard, want_visual, want_bench);
+    const status = runGroups(ctx.gpa, &session, hints, timeout_ms, &rep, want_graphics, want_keyboard, want_screen, want_charset, want_visual, want_bench);
     session.close();
     const result = status catch {
         cli.warn(ctx, "terminal I/O failed", .{});
@@ -120,7 +128,7 @@ pub fn main(ctx: cli.Context) u8 {
 
 const Status = enum { all_passed, some_failed, interrupted };
 
-fn runGroups(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report, graphics: bool, keyboard: bool, visual: bool, bench_group: bool) SessionError!Status {
+fn runGroups(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report, graphics: bool, keyboard: bool, screen: bool, charset: bool, visual: bool, bench_group: bool) SessionError!Status {
     var all = true;
     if (graphics) switch (try runGraphics(session, hints, timeout_ms, out)) {
         .all_passed => {},
@@ -128,6 +136,11 @@ fn runGroups(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeo
         .interrupted => return .interrupted,
     };
     if (keyboard) switch (try runKeyboard(session, timeout_ms, out)) {
+        .all_passed => {},
+        .some_failed => all = false,
+        .interrupted => return .interrupted,
+    };
+    if (screen or charset) switch (try runScreen(session, timeout_ms, out, screen, charset)) {
         .all_passed => {},
         .some_failed => all = false,
         .interrupted => return .interrupted,
@@ -142,6 +155,46 @@ fn runGroups(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeo
         .some_failed => all = false,
         .interrupted => return .interrupted,
     };
+    return if (all) .all_passed else .some_failed;
+}
+
+/// Screen and character-width checks, each answered by a cursor position report.
+fn runScreen(session: *Session, timeout_ms: i32, out: *Report, screen: bool, charset: bool) SessionError!Status {
+    const o: screen_checks.Options = .{ .idle_timeout_ms = timeout_ms };
+    var buf: [1024]u8 = undefined;
+    var scratch: [128]u8 = undefined;
+    var all = true;
+    if (screen) {
+        const r = screen_checks.alternateScreenKeepsCursor(session, o, &buf, &scratch) catch |e| return keyError(e);
+        out.add("screen: the alternate screen gives the cursor back (1049)", r) catch return error.WriteFailed;
+        if (r.outcome != .pass) all = false;
+    }
+    screen_checks.enter(session) catch |e| return keyError(e);
+    defer screen_checks.leave(session) catch {};
+    if (screen) {
+        for (screen_checks.checks) |c| {
+            const r = screen_checks.run(session, o, &buf, &scratch, c) catch |e| return keyError(e);
+            out.add(c.name, r) catch return error.WriteFailed;
+            if (r.outcome != .pass) all = false;
+        }
+        const Special = struct { name: []const u8, run: *const fn (*Session, screen_checks.Options, []u8, []u8) SessionError!kitty_checks.Result };
+        const special = [_]Special{
+            .{ .name = "screen: autowrap holds the last column, then wraps (DECAWM on)", .run = &screen_checks.autowrap },
+            .{ .name = "screen: no wrap with autowrap off (DECAWM off)", .run = &screen_checks.noAutowrap },
+        };
+        for (special) |sp| {
+            const r = sp.run(session, o, &buf, &scratch) catch |e| return keyError(e);
+            out.add(sp.name, r) catch return error.WriteFailed;
+            if (r.outcome != .pass) all = false;
+        }
+    }
+    if (charset) {
+        for (screen_checks.widths) |w| {
+            const r = screen_checks.runWidth(session, o, &buf, &scratch, w) catch |e| return keyError(e);
+            out.add(w.name, r) catch return error.WriteFailed;
+            if (r.outcome != .pass) all = false;
+        }
+    }
     return if (all) .all_passed else .some_failed;
 }
 

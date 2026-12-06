@@ -4,7 +4,7 @@ test - exercise terminal features and report whether each one works
 
 # SYNOPSIS
 
-    test [-j | --json] [-t MS | --timeout=MS] [graphics | keyboard | visual | bench]
+    test [-j | --json] [-t MS | --timeout=MS] [graphics | keyboard | screen | charset | visual | bench]
 
     test --help | --version
 
@@ -40,13 +40,19 @@ The terminal sends no reply to a delete, so the deletion check deletes the image
 visual
 : Checks only a person can judge. Pictures are drawn, each with a question, and you answer `y` or `n` (any other key skips that check). Four coloured blocks (is the picture drawn at all, with the right colours and alpha), a crop (only the red pixel shows), and a delete (the picture disappears after you press a key). Runs only when named, never as part of the default run. Answers that are `n` count as failures, skipped checks do not. Kitty graphics only so far.
 
+screen
+: Cursor and screen behaviour, each checked by doing something and asking where the cursor is (`CSI 6n`), so no person is needed: that the alternate screen (mode 1049) gives the cursor back, absolute and relative cursor moves, column and row addressing, save and restore of the cursor (`ESC 7`, `ESC 8`), tab stops every eight columns, repeat character (`CSI b`), a line feed inside and below a scroll region, reverse index at the top of a region, and autowrap on (the wrap is held in the last column, the next character goes to the next line) and off. Runs on the alternate screen, which is cleared first and left afterwards. While a wrap is pending, some terminals report the last column and some the one after it; both are accepted. Inside tmux or screen the multiplexer answers, so the result describes it (GNU screen fails four of these).
+
+charset
+: How many cells characters take, checked the same way: a letter, an accented letter, a letter with a combining accent, a box-drawing character, the ambiguous-width degree sign, half-width katakana (all one cell), a CJK ideograph and an emoji (two cells), a zero width space (none) and an emoji family joined with zero width joiners (two cells; needs grapheme clustering, mode 2027, in the terminal). A terminal that disagrees with the width tables the application uses draws columns out of line.
+
 bench
 : How fast the terminal takes video-style frames. For each of four sizes (320x180, 640x360, 960x540, 1360x768) it sends raw RGBA frames (`f=32`) under one image id, each replacing the last and shown over 40x12 cells, and after every frame asks a question the terminal answers in order (DA1), so the answer means the frame has been taken. It reports frames per second, mean and worst time per frame, from the time between starting a frame (including encoding it) and the answer. A size ends after 90 frames or about 2 seconds. A refusal of a frame is a failure. Runs only when named, draws on the screen, and is skipped inside a multiplexer, where replies are not in order. The numbers say what a player such as `vplay` can expect; they include this program's own encoding time and so are lower than the terminal alone could do.
 
 keyboard
 : Kitty keyboard protocol and input modes. Checks: push and pop of the keyboard flags (`CSI > 1 u`, `CSI < u`, read back with `CSI ? u`), and set/reset of bracketed paste (mode 2004) and focus events (mode 1004), each read back with DECRQM. Every setting is put back as it was found.
 
-With no group, all groups run.
+With no group, graphics, keyboard, screen and charset run; visual and bench only when named.
 
 # OPTIONS
 

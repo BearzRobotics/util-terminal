@@ -75,6 +75,20 @@ pub fn parseDecrpm(c: reply.Csi) ?ModeReply {
     return .{ .mode = got[0], .state = @fromBackingInt(@intCast(got[1])) };
 }
 
+/// Cursor position report (`CSI row ; col R`), the answer to `CSI 6n`.
+pub const cursor_position_request = esc.CSI ++ "6n";
+
+pub const Cursor = struct { row: u32, col: u32 };
+
+pub fn parseCursorPosition(c: reply.Csi) ?Cursor {
+    if (c.final != 'R' or c.intermediates.len != 0) return null;
+    if (c.params.len == 0 or c.params[0] == '?') return null;
+    var p: [2]u32 = undefined;
+    const got = reply.parseParams(c.params, &p) orelse return null;
+    if (got.len != 2 or got[0] == 0 or got[1] == 0) return null;
+    return .{ .row = got[0], .col = got[1] };
+}
+
 /// Kitty keyboard reply: `CSI ? flags u`. Returns the flag bits.
 pub fn parseKittyKeyboard(c: reply.Csi) ?u32 {
     if (c.final != 'u' or c.intermediates.len != 0) return null;
@@ -134,4 +148,13 @@ test "replies are not confused with each other" {
     const c = s.next().?.csi;
     try std.testing.expect(parseDecrpm(c) == null);
     try std.testing.expect(parseKittyKeyboard(c) == null);
+}
+
+test "cursor position reports" {
+    const t = std.testing;
+    var s = reply.Scanner.init("\x1b[12;40R\x1b[?1;2c\x1b[0;5R");
+    const first = s.next().?.csi;
+    try t.expectEqual(Cursor{ .row = 12, .col = 40 }, parseCursorPosition(first).?);
+    try t.expect(parseCursorPosition(s.next().?.csi) == null); // DA1
+    try t.expect(parseCursorPosition(s.next().?.csi) == null); // zero row
 }
