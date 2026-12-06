@@ -17,6 +17,8 @@ Candidates raised during development (2026-12-05). They are not commitments; eac
 - `vgrep`: filter by duration, resolution, codec, frame rate, orientation, has-audio, has-subtitles; same `--json`/`--from-json` pairing as `igrep`.
 - `vthumb`: first-frame and keyframe thumbnails, plus a storyboard strip (N evenly spaced frames in one image) for `icat`.
 - `vplay`: frame-by-frame playback over Kitty graphics using shared-memory transmission where available; audio later and optional.
+  - Design constraints from dkconsole's maintainers (from reading its code, not measured): never send PNG frames (the console decodes each in a child process and waits, so big frames stall it and drop input); send raw RGBA (`f=32`), one image id replaced each frame, at a small size (about the on-screen size, not the video size); the `a=f` animation commands show only the first frame there. Frames are scaled by the CPU on every redraw and the image store is limited (256 MB), so a new id per frame would exhaust it.
+  - Benchmark first: `ttest bench` sends raw frames at a few sizes and rates (for example 640x360, 960x540, 1360x768 at 10, 30 and 60 fps), each followed by a DA1 query, and reports frames per second actually acknowledged and the longest stall. Both sides can then say what is realistic before `vplay` is built.
 - `vview`: a browser over a collection: storyboard preview, metadata panel, filter bar.
 - Subtitles: list and extract embedded tracks (`vinfo --subs`), SRT/WebVTT to text.
 - Cheap wins that need no decoding: chapter listing, cover-art extraction, duplicate detection by duration and size.
