@@ -33,6 +33,9 @@ pub const terminal = struct {
 
 /// Media decoding and inspection, independent of any terminal protocol.
 pub const media = struct {
+    pub const audio = struct {
+        pub const info = @import("media/audio/info.zig");
+    };
     pub const video = struct {
         pub const probe = @import("media/video/probe.zig");
         pub const frames = @import("media/video/frames.zig");

@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! ainfo: display audio file metadata read in pure Zig (no backend needed).
+//! Thin frontend over `media/audio/info.zig`.
+
+const std = @import("std");
+const Io = std.Io;
+const core = @import("util_core");
+const cli = core.cli;
+const getopt = core.getopt;
+const root = @import("../../root.zig");
+const audio = root.media.audio.info;
+
+const head_bytes = 256 * 1024;
+const tail_bytes = 64 * 1024;
+
+const help_text =
+    \\Usage: ainfo [OPTION]... FILE...
+    \\Display the format, codec, duration, sample rate, channels, bit rate and
+    \\tags of audio files (WAV, FLAC, MP3, Ogg Vorbis and Opus). Only the start
+    \\and end of each file are read; nothing is decoded and no other program is
+    \\needed.
+    \\
+    \\  -j, --json          write a JSON array with one object per file
+    \\      --help          display this help and exit
+    \\      --version       output version information and exit
+    \\
+    \\Exit status: 0 success; 1 a file could not be read or is not recognised
+    \\audio; 2 usage error; 4 output error.
+    \\
+;
+
+pub fn main(ctx: cli.Context) u8 {
+    var as_json = false;
+    var p = getopt.Parser.init(ctx, "j", &.{
+        .{ .name = "json", .id = 'j' },
+    });
+    defer p.deinit();
+    while (true) switch (p.next()) {
+        .done => break,
+        .bad => return 2,
+        .opt => |o| switch (o.id) {
+            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.version_id => return if (cli.writeStdout(ctx.io, "ainfo (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
+            'j' => as_json = true,
+            else => unreachable,
+        },
+    };
+    const files = p.operands.items;
+    if (files.len == 0) {
+        getopt.usageError(ctx, "missing file operand", .{});
+        return 2;
+    }
+
+    var buf: [8192]u8 = undefined;
+    var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
+    const w = &out.interface;
+    if (as_json) w.writeByte('[') catch return 4;
+    var status: u8 = 0;
+    var shown: usize = 0;
+    for (files) |path| {
+        var arena = std.heap.ArenaAllocator.init(ctx.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const file = Io.Dir.cwd().openFile(ctx.io, path, .{}) catch |e| {
+            switch (e) {
+                error.FileNotFound => cli.warn(ctx, "{s}: no such file", .{path}),
+                else => cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
+            }
+            status = 1;
+            continue;
+        };
+        defer file.close(ctx.io);
+        const size = (file.stat(ctx.io) catch {
+            cli.warn(ctx, "{s}: cannot read", .{path});
+            status = 1;
+            continue;
+        }).size;
+        const head = a.alloc(u8, @intCast(@min(size, head_bytes))) catch {
+            cli.warn(ctx, "out of memory", .{});
+            return 1;
+        };
+        const hn = file.readPositionalAll(ctx.io, head, 0) catch {
+            cli.warn(ctx, "{s}: cannot read", .{path});
+            status = 1;
+            continue;
+        };
+        var tail: []u8 = &.{};
+        if (size > head_bytes) {
+            const tn: usize = @intCast(@min(size - head_bytes, tail_bytes));
+            const t = a.alloc(u8, tn) catch {
+                cli.warn(ctx, "out of memory", .{});
+                return 1;
+            };
+            const n = file.readPositionalAll(ctx.io, t, size - tn) catch 0;
+            tail = t[0..n];
+        }
+        // A file that fits in the head has its end there too.
+        if (size <= head_bytes) tail = head[hn -| tail_bytes..hn];
+        const info = (audio.read(a, head[0..hn], tail, size) catch {
+            cli.warn(ctx, "out of memory", .{});
+            return 1;
+        }) orelse {
+            cli.warn(ctx, "{s}: not a recognised audio file (WAV, FLAC, MP3 and Ogg are read)", .{path});
+            status = 1;
+            continue;
+        };
+        if (as_json) {
+            if (shown > 0) w.writeByte(',') catch return 4;
+            audio.writeJson(w, path, size, info) catch return 4;
+        } else {
+            if (shown > 0) w.writeByte('\n') catch return 4;
+            audio.writeText(w, path, size, info) catch return 4;
+        }
+        shown += 1;
+    }
+    if (as_json) w.writeAll("]\n") catch return 4;
+    w.flush() catch return 4;
+    return status;
+}
