@@ -2,8 +2,14 @@
 
 Library-first terminal utilities and protocol implementations in Zig. See `ai/SPEC.md` for the specification and `ai/AGENTS.md` for engineering standards.
 
-Status: Phase 1 (foundation). Working: protocol reply scanner, capability model, capability probe, `detect`, `icat`, `iinfo`, `test` (Kitty graphics and keyboard checks).
+Status: early. Working:
 
-    zig build                 # util-terminal + tdetect in zig-out/bin
+- Terminal: `detect`, `test` (Kitty graphics and keyboard checks, and `test visual` for checks you confirm by eye).
+- Images: `icat` (Kitty graphics, tmux passthrough, `--grid` contact sheets), `iinfo` (headers, EXIF, density, ICC, frames), `igrep` (filters, `--sort`, `--format-string`, `--duplicates`, JSON in and out).
+- Video and audio files: `vinfo` (needs `ffprobe` from FFmpeg).
+
+Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
+
+    zig build                 # commands in zig-out/bin
     zig build test
     zig-out/bin/util-terminal detect
