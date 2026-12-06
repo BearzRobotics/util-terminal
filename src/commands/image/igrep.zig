@@ -11,6 +11,7 @@ const root = @import("../../root.zig");
 const info_mod = root.media.image.info;
 const filter_mod = root.media.image.filter;
 const report = root.media.image.report;
+const phash = root.media.image.phash;
 
 /// Most headers fit in the first few KiB, so that is read first: on a large
 /// collection reading more of every file dominates the run time.
@@ -18,6 +19,8 @@ const first_read_bytes = 4096;
 /// A JPEG's frame header can follow several large metadata segments, so JPEGs
 /// whose header was not in the first read get up to this much.
 const header_bytes = 256 * 1024;
+/// Largest file `--duplicates` reads and decodes.
+const max_decode_bytes = 64 * 1024 * 1024;
 /// Largest JSON input read with --from-json.
 const max_json_bytes = 256 * 1024 * 1024;
 
@@ -73,6 +76,12 @@ const help_text =
     \\                            %I ISO, %% a percent sign; \\n \\t \\\\ escapes. Unknown
     \\                            values print as -. Ends each record with a newline
     \\                            (NUL with -0). Not with --json.
+    \\      --duplicates        instead of the images, list groups of near-duplicate
+    \\                            pictures among the matches, one group after another
+    \\                            separated by an empty line. Decodes every match, so
+    \\                            it is slow on large collections.
+    \\      --distance=N        how many of the 64 bits of the perceptual hash may
+    \\                            differ within a group (0-32, default 6)
     \\  -j, --json              write a JSON array of objects (as iinfo --json);
     \\                            with -c, {"count":N}
     \\      --help              display this help and exit
@@ -97,6 +106,8 @@ const Options = struct {
     sort: ?SortKey = null,
     reverse: bool = false,
     format_string: ?[]const u8 = null,
+    duplicates: bool = false,
+    distance: u7 = 6,
 };
 
 const SortKey = enum {
@@ -138,6 +149,8 @@ const id_max_frames = 1125;
 const id_sort = 1126;
 const id_reverse = 1127;
 const id_format_string = 1128;
+const id_duplicates = 1129;
+const id_distance = 1130;
 
 pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
@@ -177,6 +190,8 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "max-frames", .arg = .required, .id = id_max_frames },
         .{ .name = "sort", .arg = .required, .id = id_sort },
         .{ .name = "reverse", .id = id_reverse },
+        .{ .name = "duplicates", .id = id_duplicates },
+        .{ .name = "distance", .arg = .required, .id = id_distance },
         .{ .name = "format-string", .arg = .required, .id = id_format_string },
     });
     defer p.deinit();
@@ -225,6 +240,15 @@ pub fn main(ctx: cli.Context) u8 {
                 return 2;
             },
             id_reverse => o.reverse = true,
+            id_duplicates => o.duplicates = true,
+            id_distance => {
+                const n = std.fmt.parseInt(u7, opt.arg.?, 10) catch 100;
+                if (n > 32) {
+                    getopt.usageError(ctx, "invalid distance: '{s}' (use 0 to 32)", .{opt.arg.?});
+                    return 2;
+                }
+                o.distance = @intCast(n);
+            },
             id_format_string => {
                 if (!validFormat(opt.arg.?)) {
                     getopt.usageError(ctx, "invalid format string: '{s}'", .{opt.arg.?});
@@ -259,6 +283,10 @@ pub fn main(ctx: cli.Context) u8 {
         getopt.usageError(ctx, "--format-string cannot be used with --json", .{});
         return 2;
     }
+    if (o.duplicates and (o.from_json or o.sort != null or o.format_string != null)) {
+        getopt.usageError(ctx, "--duplicates cannot be combined with --from-json, --sort or --format-string", .{});
+        return 2;
+    }
     if (o.reverse and o.sort == null) {
         getopt.usageError(ctx, "--reverse needs --sort", .{});
         return 2;
@@ -284,15 +312,18 @@ pub fn main(ctx: cli.Context) u8 {
     } else if (operands.len == 0) {
         run.searchOperand(".");
     } else for (operands) |path| run.searchOperand(path);
-    if (!run.failed_output) run.printSorted();
+    if (!run.failed_output) {
+        if (o.duplicates) run.printDuplicates() else run.printSorted();
+    }
     if (run.failed_output) return 4;
+    const found = if (o.duplicates) run.groups else run.matches;
 
     if (o.count_only) {
-        (if (o.json) run.w.print("{{\"count\":{d}}}\n", .{run.matches}) else run.w.print("{d}\n", .{run.matches})) catch return 4;
+        (if (o.json) run.w.print("{{\"count\":{d}}}\n", .{found}) else run.w.print("{d}\n", .{found})) catch return 4;
     } else if (o.json) run.w.writeAll("]\n") catch return 4;
     run.w.flush() catch return 4;
     if (run.errors) return 2;
-    return if (run.matches > 0) 0 else 1;
+    return if (found > 0) 0 else 1;
 }
 
 const Run = struct {
@@ -306,6 +337,8 @@ const Run = struct {
     /// Matches held back for sorting; strings and paths belong to `arena`.
     arena: std.heap.ArenaAllocator,
     held: std.ArrayList(Held) = .empty,
+    /// Duplicate groups found.
+    groups: u64 = 0,
 
     fn searchOperand(r: *Run, path: []const u8) void {
         const cwd = Io.Dir.cwd();
@@ -388,7 +421,7 @@ const Run = struct {
         const x = if (wants_exif) root.media.image.exif.read(r.header[0..n], info.format) else null;
         if (r.o.filter.matchesExif(info, x) == r.o.invert) return;
         r.matches += 1;
-        if (r.o.count_only) return;
+        if (r.o.count_only and !r.o.duplicates) return;
         const size = (file.stat(r.ctx.io) catch {
             r.fail(shown, error.StatFailed);
             return;
@@ -434,7 +467,7 @@ const Run = struct {
 
     /// Show a match now, or keep a copy of it when the output is sorted.
     fn print(r: *Run, shown: []const u8, size: u64, info: info_mod.Info, x: ?root.media.image.exif.Exif) Io.Writer.Error!void {
-        if (r.o.sort == null) return writeMatch(r.w, r.o, r.matches == 1, shown, size, info, x);
+        if (r.o.sort == null and !r.o.duplicates) return writeMatch(r.w, r.o, r.matches == 1, shown, size, info, x);
         const a = r.arena.allocator();
         r.held.append(a, .{
             .path = a.dupe(u8, shown) catch return error.WriteFailed,
@@ -442,6 +475,109 @@ const Run = struct {
             .info = info,
             .exif = if (x) |e| dupExif(a, e) catch return error.WriteFailed else null,
         }) catch return error.WriteFailed;
+    }
+
+    /// `--duplicates`: hash every held picture, join those within the
+    /// distance, and print the groups of two or more.
+    fn printDuplicates(r: *Run) void {
+        const gpa = r.ctx.gpa;
+        const items = r.held.items;
+        const hashes = gpa.alloc(phash.Hash, items.len) catch return r.oom();
+        defer gpa.free(hashes);
+        const ok = gpa.alloc(bool, items.len) catch return r.oom();
+        defer gpa.free(ok);
+        const parent = gpa.alloc(usize, items.len) catch return r.oom();
+        defer gpa.free(parent);
+        for (items, 0..) |h, n| {
+            parent[n] = n;
+            ok[n] = false;
+            hashes[n] = r.hashFile(h.path) orelse continue;
+            ok[n] = true;
+        }
+        for (0..items.len) |a| {
+            if (!ok[a]) continue;
+            for (a + 1..items.len) |b| {
+                if (ok[b] and phash.distance(hashes[a], hashes[b]) <= r.o.distance) unite(parent, a, b);
+            }
+        }
+        // Groups in order of their first member.
+        for (0..items.len) |first| {
+            if (!ok[first] or find(parent, first) != first) continue;
+            var members: u32 = 0;
+            for (first..items.len) |n| {
+                if (ok[n] and find(parent, n) == first) members += 1;
+            }
+            if (members < 2) continue;
+            r.groups += 1;
+            if (r.o.count_only) continue;
+            r.writeGroup(first, parent, ok, r.groups == 1) catch {
+                r.failed_output = true;
+                return;
+            };
+        }
+    }
+
+    fn writeGroup(r: *Run, root_index: usize, parent: []usize, ok: []const bool, first_group: bool) Io.Writer.Error!void {
+        const items = r.held.items;
+        if (r.o.json) {
+            if (!first_group) try r.w.writeByte(',');
+            try r.w.writeByte('[');
+        }
+        var seen: u32 = 0;
+        for (root_index..items.len) |n| {
+            if (!ok[n] or find(parent, n) != root_index) continue;
+            const h = items[n];
+            if (r.o.json) {
+                if (seen > 0) try r.w.writeByte(',');
+                try report.writeJson(r.w, .{ .path = h.path, .size = h.size, .info = h.info, .exif = h.exif });
+            } else {
+                try writeMatch(r.w, r.o, false, h.path, h.size, h.info, h.exif);
+            }
+            seen += 1;
+        }
+        if (r.o.json) try r.w.writeByte(']') else try r.w.writeByte(if (r.o.nul) 0 else '\n');
+    }
+
+    fn oomNull(r: *Run) ?phash.Hash {
+        r.oom();
+        return null;
+    }
+
+    fn oom(r: *Run) void {
+        cli.warn(r.ctx, "out of memory", .{});
+        r.errors = true;
+    }
+
+    /// Perceptual hash of the picture in `path`; null (after a diagnostic) if
+    /// it cannot be read or decoded.
+    fn hashFile(r: *Run, path: []const u8) ?phash.Hash {
+        const gpa = r.ctx.gpa;
+        const data = Io.Dir.cwd().readFileAlloc(r.ctx.io, path, gpa, .limited(max_decode_bytes)) catch |e| {
+            switch (e) {
+                error.StreamTooLong => cli.warn(r.ctx, "{s}: larger than {d} MiB, not compared", .{ path, max_decode_bytes >> 20 }),
+                else => r.fail(path, e),
+            }
+            return null;
+        };
+        defer gpa.free(data);
+        const decoded = root.media.image.decode.decode(gpa, data) catch {
+            cli.warn(r.ctx, "{s}: cannot decode, not compared", .{path});
+            r.errors = true;
+            return null;
+        };
+        // Upright, so a rotated copy of a photo still matches it.
+        const fmt = root.media.image.format.sniff(data) orelse .png;
+        const turn = if (root.media.image.exif.read(data, fmt)) |x| x.orientation else null;
+        const img = root.media.image.orient.apply(gpa, decoded, turn) catch {
+            decoded.deinit(gpa);
+            return r.oomNull();
+        };
+        defer img.deinit(gpa);
+        return phash.dhash(gpa, img.rgba, @intCast(img.width), @intCast(img.height)) catch {
+            cli.warn(r.ctx, "{s}: cannot hash, not compared", .{path});
+            r.errors = true;
+            return null;
+        };
     }
 
     fn printSorted(r: *Run) void {
@@ -456,6 +592,24 @@ const Run = struct {
         }
     }
 };
+
+fn find(parent: []usize, n: usize) usize {
+    var x = n;
+    while (parent[x] != x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+    }
+    return x;
+}
+
+/// Join the groups of `a` and `b`, keeping the earlier member as the root so
+/// groups are listed in the order of their first picture.
+fn unite(parent: []usize, a: usize, b: usize) void {
+    const ra = find(parent, a);
+    const rb = find(parent, b);
+    if (ra == rb) return;
+    if (ra < rb) parent[rb] = ra else parent[ra] = rb;
+}
 
 const Held = struct {
     path: []const u8,
@@ -654,4 +808,14 @@ test "sorting: by key, reversed, missing dates last, ties by name" {
     try t.expectEqualStrings("b", items[0].path);
     try t.expectEqualStrings("c", items[1].path);
     try t.expectEqualStrings("a", items[2].path);
+}
+
+test "duplicate groups keep the earliest member as their root" {
+    const t = std.testing;
+    var parent = [_]usize{ 0, 1, 2, 3, 4 };
+    unite(&parent, 3, 1);
+    unite(&parent, 4, 3);
+    try t.expectEqual(@as(usize, 1), find(&parent, 4));
+    try t.expectEqual(@as(usize, 0), find(&parent, 0));
+    try t.expectEqual(@as(usize, 2), find(&parent, 2));
 }

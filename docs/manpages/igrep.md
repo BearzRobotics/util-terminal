@@ -65,6 +65,9 @@ An image without the EXIF data an EXIF criterion needs does not match it. EXIF c
 --format-string=FMT
 : Print FMT for each match instead of its name: `%p` path, `%f` format, `%w` width, `%h` height, `%P` pixels, `%s` file size in bytes, `%c` colour, `%a` alpha (yes/no), `%d` dpi, `%F` frames, `%i` colour profile, `%C` camera, `%L` lens, `%t` date taken, `%I` ISO, `%%`. The escapes `\n`, `\t` and `\\` are understood. Values that are not known print as `-`. A record ends with a newline, or NUL with `-0`. Unknown `%` codes are a usage error. Not allowed with `--json`.
 
+--duplicates, --distance=N
+: Instead of the images, list groups of near-duplicate pictures among the matches (so the other criteria narrow the set first). Each picture is decoded, shrunk to 9 x 8 grey pixels and reduced to a 64-bit difference hash; pictures whose hashes differ in at most N bits (0-32, default 6) are joined into one group, transitively. Groups of two or more are printed, one name per line, with an empty line (a NUL with `-0`) after each group. With `--json` the output is an array of groups, each an array of the usual objects; with `-c`, the number of groups. Exit status 0 if any group was found. Resized, re-encoded and lightly edited copies match; crops and rotations usually do not. Decoding happens in a child process (as in `icat`); files over 64 MiB, or that cannot be decoded, are reported and left out. Cannot be combined with `--from-json`, `--sort` or `--format-string`. Slow on large collections, since every match is decoded and every pair compared.
+
 -r, --recursive
 : Descend into directories.
 

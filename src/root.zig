@@ -39,6 +39,9 @@ pub const media = struct {
         pub const filter = @import("media/image/filter.zig");
         pub const exif = @import("media/image/exif.zig");
         pub const report = @import("media/image/report.zig");
+        pub const orient = @import("media/image/orient.zig");
+        pub const scale = @import("media/image/scale.zig");
+        pub const phash = @import("media/image/phash.zig");
     };
 };
 

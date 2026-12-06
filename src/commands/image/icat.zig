@@ -277,12 +277,19 @@ fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitte
         }
         return null;
     };
-    defer decoded.deinit(ctx.gpa);
-    const plan = fitter.plan(@intCast(decoded.width), @intCast(decoded.height));
+    // Photos taken with the camera turned carry the turn in EXIF.
+    const turn = if (image.exif.read(data, fmt)) |x| x.orientation else null;
+    const upright = image.orient.apply(ctx.gpa, decoded, turn) catch {
+        decoded.deinit(ctx.gpa);
+        cli.warn(ctx, "{s}: out of memory while turning the image upright", .{path});
+        return null;
+    };
+    defer upright.deinit(ctx.gpa);
+    const plan = fitter.plan(@intCast(upright.width), @intCast(upright.height));
     renderer.render(w, backend, .{ .rgba = .{
-        .width = @intCast(decoded.width),
-        .height = @intCast(decoded.height),
-        .data = decoded.rgba,
+        .width = @intCast(upright.width),
+        .height = @intCast(upright.height),
+        .data = upright.rgba,
     } }, plan.options) catch |e| {
         cli.warn(ctx, "{s}: cannot display: {s}", .{ path, @errorName(e) });
         return null;
