@@ -6,6 +6,7 @@ const std = @import("std");
 const info_mod = @import("info.zig");
 const Info = info_mod.Info;
 const Format = @import("format.zig").Format;
+const exif_mod = @import("exif.zig");
 
 pub const Orientation = enum {
     landscape,
@@ -32,7 +33,61 @@ pub const Filter = struct {
     orientation: ?Orientation = null,
     animated: ?bool = null,
 
+    // Criteria on EXIF data. An image without the data an EXIF criterion
+    // needs does not match it.
+    /// Case-insensitive text found in "make model".
+    camera: ?[]const u8 = null,
+    lens: ?[]const u8 = null,
+    /// Normalised `YYYY:MM:DD HH:MM:SS` (see `parseDate`). Taken at or after.
+    taken_after: ?[19]u8 = null,
+    /// Taken strictly before.
+    taken_before: ?[19]u8 = null,
+    /// Has / lacks a GPS position.
+    gps: ?bool = null,
+    /// Has / lacks any EXIF data.
+    has_exif: ?bool = null,
+    min_iso: ?u32 = null,
+    max_iso: ?u32 = null,
+
+    /// True when a criterion needs the EXIF data (which the caller then has to
+    /// read from the file).
+    pub fn needsExif(f: Filter) bool {
+        return f.camera != null or f.lens != null or f.taken_after != null or f.taken_before != null or
+            f.gps != null or f.has_exif != null or f.min_iso != null or f.max_iso != null;
+    }
+
     pub fn matches(f: Filter, i: Info) bool {
+        return f.matchesExif(i, null);
+    }
+
+    pub fn matchesExif(f: Filter, i: Info, x: ?exif_mod.Exif) bool {
+        if (!f.matchesHeader(i)) return false;
+        if (f.has_exif) |want| if ((x != null) != want) return false;
+        if (f.gps) |want| if (((x orelse return false).gps != null) != want) return false;
+        if (f.camera) |text| {
+            const e = x orelse return false;
+            var buf: [256]u8 = undefined;
+            const name = std.fmt.bufPrint(&buf, "{s} {s}", .{ e.make orelse "", e.model orelse "" }) catch return false;
+            if (std.ascii.findIgnoreCase(name, text) == null) return false;
+        }
+        if (f.lens) |text| {
+            const l = (x orelse return false).lens_model orelse return false;
+            if (std.ascii.findIgnoreCase(l, text) == null) return false;
+        }
+        if (f.taken_after != null or f.taken_before != null) {
+            const taken = normalisedDate((x orelse return false).date_taken orelse return false) orelse return false;
+            if (f.taken_after) |a| if (std.mem.order(u8, &taken, &a) == .lt) return false;
+            if (f.taken_before) |b| if (std.mem.order(u8, &taken, &b) != .lt) return false;
+        }
+        if (f.min_iso != null or f.max_iso != null) {
+            const iso = (x orelse return false).iso orelse return false;
+            if (f.min_iso) |v| if (iso < v) return false;
+            if (f.max_iso) |v| if (iso > v) return false;
+        }
+        return true;
+    }
+
+    fn matchesHeader(f: Filter, i: Info) bool {
         if (f.formats) |set| if (!set.contains(i.format)) return false;
         if (f.min_width) |v| if (i.width < v) return false;
         if (f.max_width) |v| if (i.width > v) return false;
@@ -46,6 +101,52 @@ pub const Filter = struct {
         return true;
     }
 };
+
+/// EXIF date text as the first 19 bytes, if it has the shape
+/// `YYYY:MM:DD HH:MM:SS`; null otherwise.
+fn normalisedDate(text: []const u8) ?[19]u8 {
+    if (text.len < 19) return null;
+    const d = text[0..19];
+    for (d, 0..) |c, i| switch (i) {
+        4, 7 => if (c != ':') return null,
+        10 => if (c != ' ') return null,
+        13, 16 => if (c != ':') return null,
+        else => if (!std.ascii.isDigit(c)) return null,
+    };
+    return d.*;
+}
+
+/// Parse a date given by the user: `YYYY-MM-DD`, optionally followed by
+/// ` HH:MM` or ` HH:MM:SS` (a `T` may replace the space). Missing time parts
+/// are zero. The result has the same shape as EXIF dates, for comparison.
+pub fn parseDate(text: []const u8) ?[19]u8 {
+    if (text.len != 10 and text.len != 16 and text.len != 19) return null;
+    var out: [19]u8 = "0000:00:00 00:00:00".*;
+    if (text[4] != '-' or text[7] != '-') return null;
+    for ([_]usize{ 0, 1, 2, 3, 5, 6, 8, 9 }) |i| {
+        if (!std.ascii.isDigit(text[i])) return null;
+    }
+    @memcpy(out[0..4], text[0..4]);
+    @memcpy(out[5..7], text[5..7]);
+    @memcpy(out[8..10], text[8..10]);
+    if (text.len > 10) {
+        if (text[10] != ' ' and text[10] != 'T') return null;
+        if (text[13] != ':' or !std.ascii.isDigit(text[11]) or !std.ascii.isDigit(text[12]) or !std.ascii.isDigit(text[14]) or !std.ascii.isDigit(text[15])) return null;
+        @memcpy(out[11..13], text[11..13]);
+        @memcpy(out[14..16], text[14..16]);
+        if (text.len == 19) {
+            if (text[16] != ':' or !std.ascii.isDigit(text[17]) or !std.ascii.isDigit(text[18])) return null;
+            @memcpy(out[17..19], text[17..19]);
+        }
+    }
+    const month = std.fmt.parseInt(u8, out[5..7], 10) catch return null;
+    const day = std.fmt.parseInt(u8, out[8..10], 10) catch return null;
+    const hour = std.fmt.parseInt(u8, out[11..13], 10) catch return null;
+    const minute = std.fmt.parseInt(u8, out[14..16], 10) catch return null;
+    const second = std.fmt.parseInt(u8, out[17..19], 10) catch return null;
+    if (month < 1 or month > 12 or day < 1 or day > 31 or hour > 23 or minute > 59 or second > 59) return null;
+    return out;
+}
 
 pub fn orientationOf(i: Info) Orientation {
     if (i.width == i.height) return .square;
@@ -135,4 +236,45 @@ test "orientation" {
     try t.expect((Filter{ .orientation = .square }).matches(sample(.png, 2, 2)));
     try t.expect(!(Filter{ .orientation = .square }).matches(sample(.png, 2, 3)));
     try t.expect(Orientation.parse("wide") == null);
+}
+
+test "parseDate accepts the documented shapes and rejects the rest" {
+    const t = std.testing;
+    try t.expectEqualStrings("2024:05:06 00:00:00", &parseDate("2024-05-06").?);
+    try t.expectEqualStrings("2024:05:06 07:08:00", &parseDate("2024-05-06 07:08").?);
+    try t.expectEqualStrings("2024:05:06 07:08:09", &parseDate("2024-05-06T07:08:09").?);
+    try t.expect(parseDate("2024-13-06") == null);
+    try t.expect(parseDate("2024-05-32") == null);
+    try t.expect(parseDate("2024-05-06 25:00") == null);
+    try t.expect(parseDate("2024/05/06") == null);
+    try t.expect(parseDate("24-05-06") == null);
+    try t.expect(parseDate("") == null);
+}
+
+test "EXIF criteria" {
+    const t = std.testing;
+    const i = sample(.jpeg, 100, 100);
+    const x: exif_mod.Exif = .{ .make = "Samsung", .model = "SM-G930VL", .lens_model = "Wide 4mm", .date_taken = "2019:01:12 15:57:05", .iso = 200, .gps = .{ .latitude = 1, .longitude = 2 } };
+
+    try t.expect((Filter{ .camera = "samsung sm" }).matchesExif(i, x));
+    try t.expect(!(Filter{ .camera = "canon" }).matchesExif(i, x));
+    try t.expect(!(Filter{ .camera = "canon" }).matchesExif(i, null)); // no exif: no match
+    try t.expect((Filter{ .lens = "WIDE" }).matchesExif(i, x));
+    try t.expect((Filter{ .gps = true }).matchesExif(i, x));
+    try t.expect(!(Filter{ .gps = false }).matchesExif(i, x));
+    try t.expect((Filter{ .has_exif = false }).matchesExif(i, null));
+    try t.expect(!(Filter{ .has_exif = true }).matchesExif(i, null));
+    try t.expect((Filter{ .min_iso = 100, .max_iso = 200 }).matchesExif(i, x));
+    try t.expect(!(Filter{ .min_iso = 201 }).matchesExif(i, x));
+
+    const after = parseDate("2019-01-12 15:57:05");
+    const before = parseDate("2019-01-12 15:57:06");
+    try t.expect((Filter{ .taken_after = after, .taken_before = before }).matchesExif(i, x)); // at-or-after, strictly before
+    try t.expect(!(Filter{ .taken_before = after }).matchesExif(i, x));
+    try t.expect(!(Filter{ .taken_after = before }).matchesExif(i, x));
+    var odd = x;
+    odd.date_taken = "yesterday";
+    try t.expect(!(Filter{ .taken_after = after }).matchesExif(i, odd));
+    try t.expect((Filter{}).needsExif() == false);
+    try t.expect((Filter{ .gps = false }).needsExif());
 }

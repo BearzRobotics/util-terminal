@@ -36,6 +36,16 @@ const help_text =
     \\      --orientation=NAME               landscape, portrait or square
     \\      --animated, --no-animated        WebP only so far
     \\
+    \\EXIF criteria (JPEG, PNG and WebP; an image without the data does not match):
+    \\      --camera=TEXT, --lens=TEXT       text in "make model" / the lens,
+    \\                                         ignoring case
+    \\      --taken-after=DATE               taken at or after DATE
+    \\      --taken-before=DATE              taken before DATE
+    \\                                         DATE: YYYY-MM-DD[ HH:MM[:SS]]
+    \\      --has-gps, --no-gps              has / lacks a GPS position
+    \\      --has-exif, --no-exif            has / lacks EXIF data
+    \\      --min-iso=N, --max-iso=N
+    \\
     \\Behaviour:
     \\  -r, --recursive         descend into directories (symbolic links are
     \\                            not followed)
@@ -75,6 +85,16 @@ const id_no_alpha = 1107;
 const id_orientation = 1108;
 const id_animated = 1109;
 const id_no_animated = 1110;
+const id_camera = 1111;
+const id_lens = 1112;
+const id_taken_after = 1113;
+const id_taken_before = 1114;
+const id_has_gps = 1115;
+const id_no_gps = 1116;
+const id_has_exif = 1117;
+const id_no_exif = 1118;
+const id_min_iso = 1119;
+const id_max_iso = 1120;
 
 pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
@@ -96,6 +116,16 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "orientation", .arg = .required, .id = id_orientation },
         .{ .name = "animated", .id = id_animated },
         .{ .name = "no-animated", .id = id_no_animated },
+        .{ .name = "camera", .arg = .required, .id = id_camera },
+        .{ .name = "lens", .arg = .required, .id = id_lens },
+        .{ .name = "taken-after", .arg = .required, .id = id_taken_after },
+        .{ .name = "taken-before", .arg = .required, .id = id_taken_before },
+        .{ .name = "has-gps", .id = id_has_gps },
+        .{ .name = "no-gps", .id = id_no_gps },
+        .{ .name = "has-exif", .id = id_has_exif },
+        .{ .name = "no-exif", .id = id_no_exif },
+        .{ .name = "min-iso", .arg = .required, .id = id_min_iso },
+        .{ .name = "max-iso", .arg = .required, .id = id_max_iso },
     });
     defer p.deinit();
     while (true) switch (p.next()) {
@@ -113,7 +143,7 @@ pub fn main(ctx: cli.Context) u8 {
             'c' => o.count_only = true,
             '0' => o.nul = true,
             'j' => o.json = true,
-            id_min_width, id_max_width, id_min_height, id_max_height, id_min_pixels, id_max_pixels => {
+            id_min_width, id_max_width, id_min_height, id_max_height, id_min_pixels, id_max_pixels, id_min_iso, id_max_iso => {
                 const n = std.fmt.parseInt(u64, opt.arg.?, 10) catch {
                     getopt.usageError(ctx, "invalid number: '{s}'", .{opt.arg.?});
                     return 2;
@@ -125,11 +155,26 @@ pub fn main(ctx: cli.Context) u8 {
                     id_min_height => o.filter.min_height = n32,
                     id_max_height => o.filter.max_height = n32,
                     id_min_pixels => o.filter.min_pixels = n,
+                    id_min_iso => o.filter.min_iso = n32,
+                    id_max_iso => o.filter.max_iso = n32,
                     else => o.filter.max_pixels = n,
                 }
             },
             id_alpha => o.filter.alpha = true,
             id_no_alpha => o.filter.alpha = false,
+            id_camera => o.filter.camera = opt.arg.?,
+            id_lens => o.filter.lens = opt.arg.?,
+            id_taken_after, id_taken_before => {
+                const d = filter_mod.parseDate(opt.arg.?) orelse {
+                    getopt.usageError(ctx, "invalid date: '{s}' (use YYYY-MM-DD, optionally with HH:MM or HH:MM:SS)", .{opt.arg.?});
+                    return 2;
+                };
+                if (opt.id == id_taken_after) o.filter.taken_after = d else o.filter.taken_before = d;
+            },
+            id_has_gps => o.filter.gps = true,
+            id_no_gps => o.filter.gps = false,
+            id_has_exif => o.filter.has_exif = true,
+            id_no_exif => o.filter.has_exif = false,
             id_animated => o.filter.animated = true,
             id_no_animated => o.filter.animated = false,
             id_orientation => o.filter.orientation = filter_mod.Orientation.parse(opt.arg.?) orelse {
@@ -235,12 +280,15 @@ const Run = struct {
             return;
         };
         defer file.close(r.ctx.io);
-        var n = file.readPositionalAll(r.ctx.io, r.header[0..first_read_bytes], 0) catch |e| {
+        // EXIF can lie further into the file than the image header does.
+        const wants_exif = r.o.filter.needsExif();
+        const first: usize = if (wants_exif) header_bytes else first_read_bytes;
+        var n = file.readPositionalAll(r.ctx.io, r.header[0..first], 0) catch |e| {
             r.fail(shown, e);
             return;
         };
         var found = info_mod.read(r.header[0..n]);
-        if (found == null and n == first_read_bytes and root.media.image.format.sniff(r.header[0..n]) == .jpeg) {
+        if (found == null and n == first and first == first_read_bytes and root.media.image.format.sniff(r.header[0..n]) == .jpeg) {
             n = file.readPositionalAll(r.ctx.io, r.header, 0) catch |e| {
                 r.fail(shown, e);
                 return;
@@ -248,27 +296,28 @@ const Run = struct {
             found = info_mod.read(r.header[0..n]);
         }
         const info = found orelse return; // not an image
-        if (r.o.filter.matches(info) == r.o.invert) return;
+        const x = if (wants_exif) root.media.image.exif.read(r.header[0..n], info.format) else null;
+        if (r.o.filter.matchesExif(info, x) == r.o.invert) return;
         r.matches += 1;
         if (r.o.count_only) return;
         const size = (file.stat(r.ctx.io) catch {
             r.fail(shown, error.StatFailed);
             return;
         }).size;
-        r.print(shown, size, info) catch {
+        r.print(shown, size, info, x) catch {
             r.failed_output = true;
         };
     }
 
-    fn print(r: *Run, shown: []const u8, size: u64, info: info_mod.Info) Io.Writer.Error!void {
-        try writeMatch(r.w, r.o, r.matches == 1, shown, size, info);
+    fn print(r: *Run, shown: []const u8, size: u64, info: info_mod.Info, x: ?root.media.image.exif.Exif) Io.Writer.Error!void {
+        try writeMatch(r.w, r.o, r.matches == 1, shown, size, info, x);
     }
 };
 
-fn writeMatch(w: *Io.Writer, o: Options, first: bool, shown: []const u8, size: u64, info: info_mod.Info) Io.Writer.Error!void {
+fn writeMatch(w: *Io.Writer, o: Options, first: bool, shown: []const u8, size: u64, info: info_mod.Info, x: ?root.media.image.exif.Exif) Io.Writer.Error!void {
     if (o.json) {
         if (!first) try w.writeByte(',');
-        try report.writeJson(w, .{ .path = shown, .size = size, .info = info });
+        try report.writeJson(w, .{ .path = shown, .size = size, .info = info, .exif = x });
         return;
     }
     if (o.nul) {
@@ -286,16 +335,16 @@ test "plain output hides control bytes, -0 keeps names exact, json is an object 
     const i: info_mod.Info = .{ .format = .png, .width = 2, .height = 1 };
 
     var w = Io.Writer.fixed(&buf);
-    try writeMatch(&w, .{}, true, "a\x1b[2Jb", 7, i);
+    try writeMatch(&w, .{}, true, "a\x1b[2Jb", 7, i, null);
     try t.expectEqualStrings("a?[2Jb\n", w.buffered());
 
     w = Io.Writer.fixed(&buf);
-    try writeMatch(&w, .{ .nul = true }, true, "a\nb", 7, i);
+    try writeMatch(&w, .{ .nul = true }, true, "a\nb", 7, i, null);
     try t.expectEqualStrings("a\nb\x00", w.buffered());
 
     w = Io.Writer.fixed(&buf);
-    try writeMatch(&w, .{ .json = true }, true, "x.png", 7, i);
-    try writeMatch(&w, .{ .json = true }, false, "y.png", 8, i);
+    try writeMatch(&w, .{ .json = true }, true, "x.png", 7, i, null);
+    try writeMatch(&w, .{ .json = true }, false, "y.png", 8, i, null);
     try t.expect(std.mem.startsWith(u8, w.buffered(), "{\"file\":\"x.png\""));
     try t.expect(std.mem.indexOf(u8, w.buffered(), "},{\"file\":\"y.png\"") != null);
 }

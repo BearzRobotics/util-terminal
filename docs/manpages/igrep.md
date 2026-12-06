@@ -36,6 +36,20 @@ Text is the default output: one name per line. **-j** writes JSON for programs a
 --animated, --no-animated
 : Animation flag (only WebP states it so far).
 
+--camera=TEXT, --lens=TEXT
+: EXIF: text found in "make model", or in the lens name, ignoring case.
+
+--taken-after=DATE, --taken-before=DATE
+: EXIF: taken at or after / strictly before DATE. DATE is `YYYY-MM-DD`, optionally followed by a space or `T` and `HH:MM` or `HH:MM:SS`.
+
+--has-gps, --no-gps, --has-exif, --no-exif
+: EXIF: has or lacks a GPS position, or any EXIF data.
+
+--min-iso=N, --max-iso=N
+: EXIF: ISO speed limits, inclusive.
+
+An image without the EXIF data an EXIF criterion needs does not match it. EXIF criteria make **igrep** read up to 256 KiB of each file instead of 4 KiB, so they are slower on large collections.
+
 -r, --recursive
 : Descend into directories.
 
@@ -73,6 +87,10 @@ Large landscape PNGs and JPEGs below a directory:
 
     igrep -r -f png,jpg --orientation=landscape --min-width=3000 ~/Pictures
 
+Photos from a phone in 2019 that carry a location:
+
+    igrep -r --camera=samsung --taken-after=2019-01-01 --taken-before=2020-01-01 --has-gps ~/Pictures
+
 Images with transparency, as JSON:
 
     igrep -r --alpha --json .
@@ -83,7 +101,7 @@ Delete the tiny images (NUL-safe):
 
 # SECURITY CONSIDERATIONS
 
-Only header bytes (the first 4 KiB of each file, up to 256 KiB for a JPEG) are interpreted; no decoder runs. Names are sanitised in text output and escaped in JSON. Directory links are not followed, so a link cannot lead the search out of the tree.
+Only header bytes (the first 4 KiB of each file, up to 256 KiB for a JPEG or when an EXIF criterion is given) are interpreted; no decoder runs. Names are sanitised in text output and escaped in JSON. Directory links are not followed, so a link cannot lead the search out of the tree.
 
 # RESOURCE USAGE
 
@@ -96,7 +114,7 @@ Linux (tested). Command syntax and output are experimental.
 # LIMITATIONS
 
 - On a spinning disk with a cold cache the search is limited by seek time (about one read per file); a warm cache searched 10,000 files in 0.2 s.
-- A JPEG whose frame header lies beyond the first 256 KiB is not recognised.
+- A JPEG whose frame header lies beyond the first 256 KiB is not recognised, and EXIF beyond the first 256 KiB (or a PNG `eXIf` chunk after the image data) is not found.
 - Output is not sorted.
 - Criteria combine with AND only.
 - Reading a list of images or metadata as JSON input is not implemented yet.
