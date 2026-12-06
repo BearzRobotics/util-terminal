@@ -32,6 +32,7 @@ Candidates raised during development (2026-12-05). They are not commitments; eac
 - `pconvert`: PDF to text, to images (one per page), and images to PDF.
 - Extras: `pimages` (list/extract embedded images), `pattach` (list/extract attachments), `poutline` (print the bookmark tree), `pdiff` (text diff of two documents), form fields listing (`pforms`).
 - Other formats later: EPUB, Markdown, plain-text paging with the same viewer.
+- ebook-zig (the maintainer's own library, not ready as of 2026-12-06) is meant to add EPUB, MOBI and DAISY. Nothing here depends on it yet; keep the document tools' text/page model independent of the format so it can be added as another backend, and run its parsing in the child-process isolation like the others.
 
 ## Image transmission (accepted 2026-12-05, to build)
 
