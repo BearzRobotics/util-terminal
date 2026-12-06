@@ -10,8 +10,7 @@ of the header).
 resource manager, the engine and the node graph disabled. Decoding is done by ffmpeg run as a
 child process (docs/decisions/0007-external-media-backend.md); miniaudio only plays PCM.
 
-Not yet built by the project's `build.zig`; it is wired in with the first command that plays
-audio (`aplay`).
+Built by `build.zig` into the static library `ua` together with `third_party/audio/ua_out.c`; used by `aplay`.
 
 Risk: miniaudio is C running in our process. It is given only PCM we produced, never a file
 from the user, so it parses no untrusted input.

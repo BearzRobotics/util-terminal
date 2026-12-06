@@ -34,6 +34,27 @@ pub fn build(b: *std.Build) void {
         .{ .name = "zigimg", .module = zigimg_mod },
     }) catch @panic("OOM");
 
+    // The audio C code (decoders and output), built once and linked into every executable.
+    const ua_lib = b.addLibrary(.{
+        .name = "ua",
+        .linkage = .static,
+        .root_module = b.createModule(.{
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        }),
+    });
+    ua_lib.root_module.addIncludePath(b.path("third_party/audio"));
+    ua_lib.root_module.addIncludePath(b.path("third_party/miniaudio"));
+    // -fno-sanitize=undefined: the vendored libraries rely on conversions Zig's
+    // C compiler would trap in Debug builds.
+    ua_lib.root_module.addCSourceFiles(.{
+        .root = b.path("third_party"),
+        .files = &.{ "audio/ua_dec.c", "audio/ua_out.c", "miniaudio/miniaudio.c" },
+        .flags = &.{ "-O2", "-fno-sanitize=undefined" },
+    });
+    ua_lib.root_module.linkSystemLibrary("m", .{});
+
     const lib = b.addModule("util_terminal", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -57,6 +78,7 @@ pub fn build(b: *std.Build) void {
             }),
         });
         exe.root_module.addOptions("build_options", opts);
+        exe.root_module.linkLibrary(ua_lib);
         b.installArtifact(exe);
     };
 
@@ -75,6 +97,7 @@ pub fn build(b: *std.Build) void {
             }),
         });
         exe.root_module.addOptions("build_options", opts);
+        exe.root_module.linkLibrary(ua_lib);
         b.installArtifact(exe);
     }
 
@@ -100,6 +123,7 @@ pub fn build(b: *std.Build) void {
             .imports = imports,
         }),
     });
+    lib_tests.root_module.linkLibrary(ua_lib);
     test_step.dependOn(&b.addRunArtifact(lib_tests).step);
 }
 

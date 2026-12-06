@@ -17,6 +17,8 @@ test {
     _ = @import("media/video/frames.zig");
     _ = @import("media/video/filter.zig");
     _ = @import("commands/audio/ainfo.zig");
+    _ = @import("commands/audio/aplay.zig");
+    _ = @import("media/audio/decode.zig");
     _ = @import("commands/audio/agrep.zig");
     _ = @import("commands/video/vinfo.zig");
     _ = @import("commands/video/vthumb.zig");

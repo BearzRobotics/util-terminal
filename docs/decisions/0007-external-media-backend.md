@@ -40,3 +40,7 @@ optional: nothing outside the video and audio commands requires them, and
   and built in, for audio output only. It is given PCM produced by `ffmpeg`
   running as a child process, so it never parses a user's file. Its decoders
   are compiled out.
+
+## Update 2026-12-06: embedded audio decoders
+
+Simple, permissively licensed C decoders are embedded where they cover common formats: dr_wav, dr_flac and minimp3 (`third_party/audio`) for WAV, FLAC and MP3, run only in a forked child process that sends PCM through a pipe. ffmpeg stays the optional fallback for every other format and for files the native decoders refuse. Video is not embedded. See `third_party/audio/PROVENANCE.util-terminal.md`.
