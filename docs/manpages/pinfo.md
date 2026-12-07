@@ -1,0 +1,77 @@
+# NAME
+
+pinfo - show what PDF files say about themselves
+
+# SYNOPSIS
+
+    pinfo [OPTION]... FILE...
+
+    pinfo --help | --version
+
+As part of the multicall binary: `util-terminal pinfo [OPTIONS] ...`. The standalone executable is named `tpinfo`.
+
+# DESCRIPTION
+
+**pinfo** reads PDF files with pdf-zig and prints their version, number of pages, page size, document information (title, author, subject, keywords, creator, producer, dates), whether they are encrypted or tagged, and how many bookmarks, attachments, form fields and signatures they have. All of it is what the file claims. **Signatures are counted, not verified.** FILE `-` reads standard input.
+
+Each file is parsed in a child process, so a file that crashes the parser is reported and the next one is read (decision 0009).
+
+# OPTIONS
+
+-j, --json
+: Write a JSON array with one object per readable file.
+
+--password=PW
+: Password of encrypted files. Other users can see it in the process list; prefer **--password-file**.
+
+--password-file=F
+: Read the password from the first line of F.
+
+--help, --version
+: Print help or version to standard output and exit 0.
+
+# OUTPUT
+
+A block of `key: value` lines per file, blocks separated by an empty line. Lines with nothing to say are left out. The page size is that of the first page as displayed, in points (1/72 inch). Dates are shown as `YYYY-MM-DD HH:MM:SS` with the offset the file gives, or as written if they are not in the PDF date form. Control characters from the file are replaced with `?`.
+
+JSON keys (experimental): `path`, `version`, `pages`, `page_width`, `page_height`, `sizes_vary`, `title`, `author`, `subject`, `keywords`, `creator`, `producer`, `created`, `modified` (null when absent), `encrypted`, `damaged`, `tagged`, `bookmarks`, `attachments`, `form_fields`, `signatures`, `size`.
+
+# EXIT STATUS
+
+| Status | Meaning |
+|---|---|
+| 0 | Every file was read. |
+| 1 | A file could not be read. |
+| 2 | Invalid usage. |
+| 4 | Writing the output failed. |
+
+# EXAMPLES
+
+    pinfo report.pdf
+
+    pinfo -j *.pdf
+
+# SECURITY CONSIDERATIONS
+
+PDF files are untrusted, and pdf-zig's security has not been independently reviewed. The child process contains crashes and is limited to 60 seconds of CPU time and 4 GiB of memory. It is not a sandbox: it has the same rights as the program that started it.
+
+# RESOURCE USAGE
+
+The whole file is held in memory (at most 512 MiB).
+
+# COMPATIBILITY
+
+Linux. Elsewhere files are parsed in the same process. Command syntax and output are experimental.
+
+# LIMITATIONS
+
+- Fonts are not listed yet.
+- Predefined CJK character maps are not built in.
+
+# SEE ALSO
+
+pgrep(1), util-terminal(1)
+
+# AVAILABILITY
+
+Source code: https://github.com/BearzRobotics/util-terminal

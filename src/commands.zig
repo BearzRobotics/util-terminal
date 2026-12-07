@@ -31,6 +31,8 @@ pub const modules = .{
     .vview = @import("commands/video/vview.zig"),
     .vthumb = @import("commands/video/vthumb.zig"),
     .vgrep = @import("commands/video/vgrep.zig"),
+    .pinfo = @import("commands/document/pinfo.zig"),
+    .pgrep = @import("commands/document/pgrep.zig"),
     .detect = @import("commands/terminal/detect.zig"),
     .@"test" = @import("commands/terminal/test.zig"),
 };

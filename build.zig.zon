@@ -9,6 +9,8 @@
         .util_core = .{ .path = "../util-core" },
         // Vendored from dkde (patched against hostile files); see its PROVENANCE file.
         .zigimg = .{ .path = "third_party/zigimg" },
+        // Sibling checkout, as util-core (decision 0009).
+        .pdf = .{ .path = "../pdf-zig" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "third_party", "LICENSE", "README.md", "docs/manpages" },
 }

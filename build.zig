@@ -29,9 +29,11 @@ pub fn build(b: *std.Build) void {
 
     const core_mod = b.dependency("util_core", .{ .target = target, .optimize = optimize }).module("util_core");
     const zigimg_mod = b.dependency("zigimg", .{ .target = target, .optimize = optimize }).module("zigimg");
+    const pdf_mod = b.dependency("pdf", .{ .target = target, .optimize = optimize }).module("pdf");
     const imports = b.allocator.dupe(std.Build.Module.Import, &.{
         .{ .name = "util_core", .module = core_mod },
         .{ .name = "zigimg", .module = zigimg_mod },
+        .{ .name = "pdf", .module = pdf_mod },
     }) catch @panic("OOM");
 
     // The audio C code (decoders and output), built once and linked into every executable.
@@ -62,6 +64,7 @@ pub fn build(b: *std.Build) void {
     });
     lib.addImport("util_core", core_mod);
     lib.addImport("zigimg", zigimg_mod);
+    lib.addImport("pdf", pdf_mod);
 
     // Individual executables.
     if (mode != .multicall) for (selected) |name| {

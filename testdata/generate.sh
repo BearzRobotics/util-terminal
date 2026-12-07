@@ -1,12 +1,12 @@
 #!/bin/sh
-# Rebuilds every file in this directory from code. Needs ffmpeg and
-# ImageMagick (`magick`). Nothing here is downloaded or taken from anywhere:
+# Rebuilds every file in this directory from code. Needs ffmpeg,
+# ImageMagick (`magick`), and Ghostscript (`gs`). Nothing here is downloaded or taken from anywhere:
 # the pictures are ffmpeg test patterns and drawn shapes, the sounds are
 # generated tones, so the files carry the project's own licence.
 set -eu
 cd "$(dirname "$0")"
-rm -rf image audio video broken
-mkdir image audio video broken
+rm -rf image audio video document broken
+mkdir image audio video document broken
 
 # ---- images: a 64x48 test pattern in each format ----
 ffmpeg -v error -f lavfi -i testsrc=size=64x48:rate=1 -frames:v 1 -y image/pattern.png
@@ -72,4 +72,25 @@ open("broken/huge-claim.png", "wb").write(
     b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 60000, 60000, 8, 6, 0, 0, 0))
     + chunk(b"IDAT", zlib.compress(b"\0" * 16)) + chunk(b"IEND", b""))
 PY
+# ---- documents: two pages of our own words, with metadata and bookmarks ----
+cat > document/pages.ps <<'PS'
+%!PS
+<< /PageSize [595 842] >> setpagedevice
+[ /Title (Test Document) /Author (util-terminal) /Subject (Test Files) /Keywords (test, terminal) /DOCINFO pdfmark
+[ /Page 1 /Title (First page) /OUT pdfmark
+[ /Page 2 /Title (Second page) /OUT pdfmark
+/Helvetica findfont 18 scalefont setfont
+72 760 moveto (The quick brown fox jumps over the lazy dog.) show
+72 730 moveto (This is the first page of the test document.) show
+showpage
+/Helvetica findfont 18 scalefont setfont
+72 760 moveto (A second page, with a second fox.) show
+72 730 moveto (Numbers: 2026 and 1360 x 768.) show
+showpage
+PS
+gs -q -dBATCH -dNOPAUSE -dSAFER -sDEVICE=pdfwrite -sstdout=%stderr -sOutputFile=- - < document/pages.ps > document/pages.pdf
+gs -q -dBATCH -dNOPAUSE -dSAFER -sDEVICE=pdfwrite -sstdout=%stderr -sUserPassword=secret -sOwnerPassword=owner -dEncryptionR=3 -dKeyLength=128 -sOutputFile=- - < document/pages.ps > document/locked.pdf
+rm document/pages.ps
+head -c 900 document/pages.pdf > broken/truncated.pdf
+printf 'this is not a document\n' > broken/text-named.pdf
 echo done

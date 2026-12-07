@@ -24,6 +24,12 @@ for f in flac mp3 ogg opus; do
 done
 $bin/tathumb -i testdata/audio/tone.flac >/dev/null 2>&1 && { echo "FAIL tone.flac has no cover but athumb found one"; fail=1; }
 want "awave json" "$($bin/tawave -j -c 4 testdata/audio/tone.wav 2>&1)" '"duration": 1\.000.*"peaks": \[\[-4095, 4095\]'
+want "pdf info" "$($bin/tpinfo testdata/document/pages.pdf 2>&1)" "pages: +2$"
+want "pdf title" "$($bin/tpinfo testdata/document/pages.pdf 2>&1)" "title: +Test Document"
+want "pdf search" "$($bin/tpgrep fox testdata/document/pages.pdf 2>&1)" "^2:A second page"
+want "pdf password" "$($bin/tpgrep --password=secret fox testdata/document/locked.pdf 2>&1)" "^1:The quick"
+$bin/tpinfo testdata/document/locked.pdf >/dev/null 2>&1 && { echo "FAIL locked.pdf opened without a password"; fail=1; }
+$bin/tpinfo testdata/broken/text-named.pdf >/dev/null 2>&1 && { echo "FAIL text-named.pdf accepted"; fail=1; }
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 cp testdata/image/pattern.png "$work/p.png"

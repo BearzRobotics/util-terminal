@@ -60,5 +60,12 @@ test {
     _ = @import("terminal/picture_id.zig");
     _ = @import("terminal/transfer.zig");
     _ = @import("terminal/session.zig");
+    _ = @import("media/document/isolate.zig");
+    _ = @import("media/document/input.zig");
+    _ = @import("media/document/info.zig");
+    _ = @import("media/document/search.zig");
+    _ = @import("media/document/text.zig");
+    _ = @import("commands/document/pinfo.zig");
+    _ = @import("commands/document/pgrep.zig");
     _ = @import("terminal/verify/screen.zig");
 }
