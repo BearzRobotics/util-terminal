@@ -36,6 +36,10 @@ trap 'rm -rf "$work"' EXIT
 cp testdata/image/pattern.png "$work/p.png"
 $bin/tiresize -W 32 "$work/p.png" >/dev/null 2>&1
 want "iresize width" "$($bin/tiinfo "$work/p-resized.png" 2>&1)" "size: +32 x 24"
+$bin/tpconvert -r 72 -o "$work/p.pdf" "$work/p.png" testdata/image/pattern.jpg 2>/dev/null
+want "pconvert images" "$($bin/tpinfo "$work/p.pdf" 2>&1)" "pages: +2$"
+$bin/tpconvert -t png -d "$work" testdata/document/pages.pdf >/dev/null 2>&1
+want "pconvert pages" "$($bin/tiinfo "$work/pages-2.png" 2>&1)" "format: +PNG"
 $bin/tiresize -W 32 "$work/p.png" >/dev/null 2>&1 && { echo "FAIL iresize replaced a file without --force"; fail=1; }
 $bin/tathumb -o "$work/c.png" testdata/audio/cover.mp3 && cmp -s "$work/c.png" testdata/image/pattern.png || { echo "FAIL extracted cover differs"; fail=1; }
 thumb=$(XDG_CACHE_HOME="$work/cache" $bin/tithumb -s normal testdata/image/big.png 2>&1)

@@ -51,13 +51,17 @@ pub fn loadFonts(io: Io, arena: Allocator) void {
 
 // ---- drawing ----
 
-/// The box a page is drawn to fit, in pixels. A height of 0 means no limit.
-pub const Bounds = struct { width: u32, height: u32 = 0 };
+/// The box a page is drawn to fit, in pixels, where a height of 0 means no
+/// limit; or, when `dpi` is set, the resolution it is drawn at.
+pub const Bounds = struct { width: u32 = 0, height: u32 = 0, dpi: u32 = 0 };
 
 /// Pixels per point for a page of `w` by `h` points.
 pub fn scaleFor(w: f64, h: f64, bounds: Bounds) ?f64 {
-    if (!(w > 0 and h > 0) or bounds.width == 0) return null;
-    var scale = @as(f64, @floatFromInt(bounds.width)) / w;
+    if (!(w > 0 and h > 0) or (bounds.width == 0 and bounds.dpi == 0)) return null;
+    var scale = if (bounds.dpi > 0)
+        @as(f64, @floatFromInt(bounds.dpi)) / 72.0
+    else
+        @as(f64, @floatFromInt(bounds.width)) / w;
     if (bounds.height > 0) scale = @min(scale, @as(f64, @floatFromInt(bounds.height)) / h);
     // Leave room for the rounding of each side down to whole pixels.
     scale = @min(scale, @sqrt(@as(f64, @floatFromInt(max_pixels)) / (w * h)));
@@ -134,6 +138,7 @@ test "scale fits the box and respects the pixel limit" {
     try t.expectEqual(@as(f64, 1), scaleFor(100, 200, .{ .width = 200, .height = 200 }).?);
     const huge = scaleFor(10, 10, .{ .width = 1 << 30 }).?;
     try t.expect(huge * huge * 100 <= @as(f64, max_pixels) * 1.0001);
+    try t.expectEqual(@as(f64, 2), scaleFor(100, 200, .{ .dpi = 144 }).?);
     try t.expect(scaleFor(0, 10, .{ .width = 10 }) == null);
     try t.expect(scaleFor(std.math.nan(f64), 10, .{ .width = 10 }) == null);
 }

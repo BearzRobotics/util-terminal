@@ -25,6 +25,6 @@ The document tools need a PDF reader. pdf-zig (the maintainer's library, LGPL-2.
 
 Search matches are painted onto a copy of the drawn page, at the places pdf-zig's text layout gives (found in a child, like everything else), so moving between matches does not draw the page again.
 
-## Open
+## Conversion
 
-`pconvert` is not written.
+`pconvert` makes text and PNG files from PDFs as above, and PDFs from images with pdf-zig's writer (no PDF code of its own). JPEG files are stored unchanged, with the EXIF orientation applied by the page's transformation, so nothing is lost to encoding again. A failed image means no document, so that pages are never silently missing.

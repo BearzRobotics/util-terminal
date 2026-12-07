@@ -69,6 +69,8 @@ test {
     _ = @import("commands/document/pgrep.zig");
     _ = @import("commands/document/pview.zig");
     _ = @import("commands/document/pcat.zig");
+    _ = @import("commands/document/pconvert.zig");
+    _ = @import("media/document/from_images.zig");
     _ = @import("media/document/print.zig");
     _ = @import("media/document/marks.zig");
     _ = @import("media/document/pages.zig");
