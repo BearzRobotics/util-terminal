@@ -19,6 +19,7 @@ const kitty = root.protocol.kitty_graphics;
 const renderer = root.protocol.renderer;
 const transfer = root.terminal.transfer;
 const kg = root.terminal.verify.kitty_graphics;
+const flow = root.tui.flow;
 
 const help_text =
     \\Usage: pview [OPTION]... [FILE]
@@ -39,50 +40,59 @@ const help_text =
     \\
 ;
 
-const Action = enum { open, info, quit, fit_page, fit_width, as_text, bookmarks, find, find_next, find_previous, next_page, previous_page, first_page, last_page, go_to, show_keys, about };
+const Action = enum { open, info, quit, fit_page, fit_width, as_text, bookmarks, find, find_next, find_previous, clear_search, continuous, next_page, previous_page, first_page, last_page, go_to, show_keys, about };
 const Menus = root.tui.menu.Bar(Action);
 
-const menus = [_]Menus.Menu{
-    .{ .title = "File", .items = &.{
-        .{ .label = "Open...", .hint = "Ctrl-O", .action = .open },
-        .{ .label = "Document info...", .action = .info },
-        .{ .label = "Exit", .hint = "q", .action = .quit },
-    } },
-    .{ .title = "View", .items = &.{
-        .{ .label = "Page", .hint = "p", .action = .fit_page },
-        .{ .label = "Width", .hint = "w", .action = .fit_width },
-        .{ .label = "Text", .hint = "t", .action = .as_text },
-        .{ .label = "Bookmarks...", .hint = "b", .action = .bookmarks },
-    } },
-    .{ .title = "Search", .items = &.{
-        .{ .label = "Find...", .hint = "Ctrl-F", .action = .find },
-        .{ .label = "Next match", .hint = "n", .action = .find_next },
-        .{ .label = "Previous match", .hint = "N", .action = .find_previous },
-    } },
-    .{ .title = "Go", .items = &.{
-        .{ .label = "Next page", .hint = "]", .action = .next_page },
-        .{ .label = "Previous page", .hint = "[", .action = .previous_page },
-        .{ .label = "First page", .hint = "Home", .action = .first_page },
-        .{ .label = "Last page", .hint = "End", .action = .last_page },
-        .{ .label = "Go to page...", .hint = "Ctrl-G", .action = .go_to },
-    } },
-    .{ .title = "Help", .items = &.{
-        .{ .label = "Keys", .hint = "F1", .action = .show_keys },
-        .{ .label = "About", .action = .about },
-    } },
-};
+/// The menus, with the state of the scrolling setting shown in its label.
+fn menusFor(comptime continuous: []const u8) [5]Menus.Menu {
+    return .{
+        .{ .title = "File", .items = &.{
+            .{ .label = "Open...", .hint = "Ctrl-O", .action = .open },
+            .{ .label = "Document info...", .action = .info },
+            .{ .label = "Exit", .hint = "q", .action = .quit },
+        } },
+        .{ .title = "View", .items = &.{
+            .{ .label = "Page", .hint = "p", .action = .fit_page },
+            .{ .label = "Width", .hint = "w", .action = .fit_width },
+            .{ .label = "Text", .hint = "t", .action = .as_text },
+            .{ .label = continuous, .hint = "c", .action = .continuous },
+            .{ .label = "Bookmarks...", .hint = "b", .action = .bookmarks },
+        } },
+        .{ .title = "Search", .items = &.{
+            .{ .label = "Find...", .hint = "Ctrl-F", .action = .find },
+            .{ .label = "Next match", .hint = "n, F3", .action = .find_next },
+            .{ .label = "Previous match", .hint = "N", .action = .find_previous },
+            .{ .label = "End search", .hint = "Esc", .action = .clear_search },
+        } },
+        .{ .title = "Go", .items = &.{
+            .{ .label = "Next page", .hint = "]", .action = .next_page },
+            .{ .label = "Previous page", .hint = "[", .action = .previous_page },
+            .{ .label = "First page", .hint = "Home", .action = .first_page },
+            .{ .label = "Last page", .hint = "End", .action = .last_page },
+            .{ .label = "Go to page...", .hint = "Ctrl-G", .action = .go_to },
+        } },
+        .{ .title = "Help", .items = &.{
+            .{ .label = "Keys", .hint = "F1", .action = .show_keys },
+            .{ .label = "About", .action = .about },
+        } },
+    };
+}
+
+const menus_continuous = menusFor("[x] Continuous scrolling");
+const menus_paged = menusFor("[ ] Continuous scrolling");
 
 const key_help =
     \\F10, Alt-letter   menus
     \\Up, Down          scroll by a line
-    \\PgUp, PgDn, space scroll by a screen, on to the next page
+    \\PgUp, PgDn, space scroll by a screen
     \\Left, Right       scroll sideways
     \\[  ]              previous, next page
     \\Home, End         first, last page
     \\Ctrl-G            go to a page
     \\Ctrl-F or /       find        n, N  next, previous
-    \\Esc               remove the search marks
+    \\Esc               end the search
     \\p  w  t           whole page, page width, text
+    \\c                 continuous scrolling on or off
     \\b                 bookmarks
     \\Ctrl-O            open        q     quit
 ;
@@ -106,32 +116,36 @@ const search_batch = 32;
 /// Most blocks a picture is cut into; a menu or dialog needs at most four.
 const max_blocks = 16;
 
-/// The picture the terminal holds, and what it was made for.
-const Shown = struct {
-    page: usize,
+/// Most pages on screen, and so held, at once.
+const max_slots = 6;
+
+/// What a drawn page was made for.
+const Geometry = struct {
     mode: Mode,
     cols: usize,
     rows: usize,
     cell_width: u32,
     cell_height: u32,
-    width: u32 = 0,
-    height: u32 = 0,
-    /// False when the page could not be drawn.
-    ok: bool = false,
-    /// What is marked on it: a hash of the text searched for (0 for none) and
-    /// the line of the current match.
+};
+
+/// One drawn page, and the picture of it the terminal holds. Each slot has a
+/// pair of ids: a new picture goes under the other one while the old stays on
+/// screen, so nothing flashes.
+const Slot = struct {
+    used: bool = false,
+    page: usize = 0,
+    geometry: Geometry = undefined,
+    /// The page without marks; null if it cannot be drawn.
+    drawn: ?document.raster.Picture = null,
+    /// The places of the text searched for.
+    spans: []match_marks.Span = &.{},
+    spans_key: u64 = 0,
+    /// Whether the terminal holds a picture, under `id`, and what is marked.
+    held: bool = false,
+    id: u32 = 0,
     marked: u64 = 0,
     line: ?usize = null,
-
-    /// Whether the page drawn for `a` is the one `b` needs.
-    fn sameDrawing(a: Shown, b: Shown) bool {
-        return a.page == b.page and a.mode == b.mode and a.cols == b.cols and a.rows == b.rows and
-            a.cell_width == b.cell_width and a.cell_height == b.cell_height;
-    }
-
-    fn sameRequest(a: Shown, b: Shown) bool {
-        return a.sameDrawing(b) and a.marked == b.marked and std.meta.eql(a.line, b.line);
-    }
+    last_used: u64 = 0,
 };
 
 const App = struct {
@@ -146,15 +160,16 @@ const App = struct {
     /// The id of the picture held. A new one goes under the other id of the
     /// pair, while the old stays on screen, so a page turn does not flash.
     image_id: u32 = 2,
-    stale_id: ?u32 = null,
-    shown: ?Shown = null,
-    /// The page as drawn, without marks, so that moving between matches does
-    /// not draw it again.
-    drawn: ?document.raster.Picture = null,
-    /// The places of the text searched for on one page.
-    spans: []match_marks.Span = &.{},
-    spans_page: usize = 0,
-    spans_key: u64 = 0,
+    slots: [max_slots]Slot = @splat(.{}),
+    clock: u64 = 0,
+    /// Pictures to take back from the terminal once the new ones are placed.
+    stale: [max_slots * 2]u32 = undefined,
+    stale_len: usize = 0,
+    /// Whether pages follow each other when scrolling.
+    continuous: bool = true,
+    /// Whether the terminal's picture of each part on screen is ready.
+    parts: [max_slots]flow.Part = undefined,
+    parts_len: usize = 0,
     /// The file as read, for drawing pages.
     bytes: []const u8 = "",
     /// Owns the open document.
@@ -171,7 +186,7 @@ const App = struct {
     top: usize = 0,
     left: usize = 0,
 
-    bar: Menus = .{ .menus = &menus },
+    bar: Menus = .{ .menus = &menus_continuous },
     dialog: Dialog = .none,
     field: [4096]u8 = undefined,
     field_len: usize = 0,
@@ -179,7 +194,8 @@ const App = struct {
 
     query: [256]u8 = undefined,
     query_len: usize = 0,
-    /// The line of the current match, on the current page.
+    /// The page and line of the current match.
+    match_page: usize = 0,
     match_line: ?usize = null,
     /// Whether matches are marked on the page.
     marking: bool = false,
@@ -261,9 +277,9 @@ const App = struct {
         }
     }
 
-    /// The current page's text, if `needText` has read it.
-    fn pageText(a: *const App) []const u8 {
-        return if (a.page < a.texts.len) a.texts[a.page] orelse "" else "";
+    /// A page's text, if `needText` has read it.
+    fn pageText(a: *const App, page: usize) []const u8 {
+        return if (page < a.texts.len) a.texts[page] orelse "" else "";
     }
 
     /// Read the text of `count` pages from `first`, where not yet read.
@@ -282,28 +298,94 @@ const App = struct {
         return std.mem.count(u8, text, "\n") + 1;
     }
 
-    /// Rows that show the page.
+    /// Rows that show the pages.
     fn viewRows(a: *const App) usize {
         return a.rows -| 3;
     }
 
-    /// Lines of the page as text, or rows its picture takes.
-    fn contentRows(a: *const App) usize {
-        if (a.mode == .text) return lineCount(a.pageText());
-        const s = a.shown orelse return 0;
-        if (!s.ok or s.page != a.page or s.mode != a.mode) return 0;
-        return (s.height + s.cell_height - 1) / s.cell_height;
+    fn pageCount(a: *const App) usize {
+        return if (a.doc) |d| d.page_count else 0;
     }
 
-    // ---- the picture ----
+    /// Lines of a page as text, or rows its picture takes; at least 1.
+    fn pageRows(a: *App, page: usize) usize {
+        if (a.mode == .text) {
+            a.needText(page, 1);
+            return lineCount(a.pageText(page));
+        }
+        const slot = a.slotFor(page);
+        const picture = slot.drawn orelse return 1;
+        return @max(1, (picture.height + a.cell_height - 1) / a.cell_height);
+    }
+
+    /// What `flow` asks of the document.
+    const Pages = struct {
+        app: *App,
+        pub fn count(p: Pages) usize {
+            return p.app.pageCount();
+        }
+        pub fn rows(p: Pages, page: usize) usize {
+            return p.app.pageRows(page);
+        }
+    };
+
+    fn pages(a: *App) Pages {
+        return .{ .app = a };
+    }
+
+    fn position(a: *const App) flow.Position {
+        return .{ .page = a.page, .top = a.top };
+    }
+
+    fn moveTo(a: *App, at: flow.Position) void {
+        a.page = at.page;
+        a.top = at.top;
+    }
+
+    // ---- the pictures ----
+
+    fn discard(a: *App, slot: *Slot) void {
+        if (slot.drawn) |d| d.deinit(a.ctx.gpa);
+        a.ctx.gpa.free(slot.spans);
+        if (slot.held and a.stale_len < a.stale.len) {
+            a.stale[a.stale_len] = slot.id;
+            a.stale_len += 1;
+        }
+        slot.* = .{ .id = slot.id };
+    }
 
     fn forgetPicture(a: *App) void {
-        if (a.drawn) |d| d.deinit(a.ctx.gpa);
-        a.drawn = null;
-        a.ctx.gpa.free(a.spans);
-        a.spans = &.{};
-        a.spans_key = 0;
-        a.shown = null;
+        for (&a.slots) |*slot| a.discard(slot);
+        a.parts_len = 0;
+    }
+
+    fn geometry(a: *const App) Geometry {
+        return .{ .mode = a.mode, .cols = a.cols, .rows = a.rows, .cell_width = a.cell_width, .cell_height = a.cell_height };
+    }
+
+    /// The slot holding `page` as it is to be shown now, drawing it if need
+    /// be in place of the one used longest ago.
+    fn slotFor(a: *App, page: usize) *Slot {
+        const want = a.geometry();
+        a.clock += 1;
+        var oldest = &a.slots[0];
+        for (&a.slots) |*slot| {
+            if (slot.used and slot.page == page and std.meta.eql(slot.geometry, want)) {
+                slot.last_used = a.clock;
+                return slot;
+            }
+            if (slot.last_used < oldest.last_used) oldest = slot;
+        }
+        a.discard(oldest);
+        const area_width: u32 = @intCast((a.cols -| 2) * a.cell_width);
+        const area_height: u32 = @intCast(a.viewRows() * a.cell_height);
+        const bounds: document.raster.Bounds = .{ .width = area_width, .height = if (a.mode == .page) area_height else 0 };
+        oldest.used = true;
+        oldest.page = page;
+        oldest.geometry = want;
+        oldest.last_used = a.clock;
+        oldest.drawn = document.raster.page(a.ctx.gpa, a.bytes, a.password.get(), page, bounds) catch null;
+        return oldest;
     }
 
     /// What is to be marked now: 0 for nothing.
@@ -312,130 +394,158 @@ const App = struct {
         return std.hash.Wyhash.hash(0, a.query[0..a.query_len]) | 1;
     }
 
-    /// Find the places to mark on the current page, if not already known.
-    fn locateMarks(a: *App) void {
+    /// Find the places to mark on a slot's page, if not already known.
+    fn locateMarks(a: *App, slot: *Slot) void {
         const key = a.markKey();
-        if (key == a.spans_key and a.page == a.spans_page) return;
-        a.ctx.gpa.free(a.spans);
-        a.spans = &.{};
-        a.spans_key = key;
-        a.spans_page = a.page;
-        if (key != 0) a.spans = match_marks.locate(a.ctx.gpa, a.bytes, a.password.get(), a.page, a.query[0..a.query_len]) catch &.{};
+        if (key == slot.spans_key) return;
+        a.ctx.gpa.free(slot.spans);
+        slot.spans = &.{};
+        slot.spans_key = key;
+        if (key != 0) slot.spans = match_marks.locate(a.ctx.gpa, a.bytes, a.password.get(), slot.page, a.query[0..a.query_len]) catch &.{};
     }
 
-    /// Draw the current page, mark it and give it to the terminal, if what it
+    /// Mark a slot's page and give it to the terminal, if what the terminal
     /// holds is not already that.
-    fn preparePicture(a: *App) void {
-        if (a.mode == .text or a.doc == null) return;
-        const want: Shown = .{ .page = a.page, .mode = a.mode, .cols = a.cols, .rows = a.rows, .cell_width = a.cell_width, .cell_height = a.cell_height, .marked = a.markKey(), .line = if (a.marking) a.match_line else null };
-        if (a.shown) |s| if (s.sameRequest(want)) return;
+    fn upload(a: *App, slot: *Slot, index: usize) void {
+        const picture = slot.drawn orelse return;
+        const key = a.markKey();
+        const line: ?usize = if (a.marking and slot.page == a.match_page) a.match_line else null;
+        if (slot.held and slot.marked == key and std.meta.eql(slot.line, line)) return;
         const gpa = a.ctx.gpa;
-        const redraw = a.drawn == null or a.shown == null or !a.shown.?.sameDrawing(want);
-        a.shown = want;
-        if (redraw) {
-            if (a.drawn) |d| d.deinit(gpa);
-            const area_width: u32 = @intCast((a.cols -| 2) * a.cell_width);
-            const area_height: u32 = @intCast(a.viewRows() * a.cell_height);
-            const bounds: document.raster.Bounds = .{ .width = area_width, .height = if (a.mode == .page) area_height else 0 };
-            a.drawn = document.raster.page(gpa, a.bytes, a.password.get(), a.page, bounds) catch null;
-        }
-        const picture = a.drawn orelse return;
-        a.locateMarks();
+        a.locateMarks(slot);
         var marked: ?[]u8 = null;
         defer if (marked) |m| gpa.free(m);
-        if (a.spans.len > 0) {
+        if (slot.spans.len > 0) {
             marked = gpa.dupe(u8, picture.rgba) catch null;
-            if (marked) |m| match_marks.paint(m, picture.width, picture.height, a.spans, want.line);
+            if (marked) |m| match_marks.paint(m, picture.width, picture.height, slot.spans, line);
         }
         var prepared = transfer.Prepared.init(a.ctx.io, gpa, a.method.?, picture.width, picture.height, marked orelse picture.rgba);
         defer prepared.deinit(a.ctx.io, gpa);
         var out: Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        const id = a.image_id ^ 1;
+        const first = a.image_id + @as(u32, @intCast(index)) * 2;
+        const id = if (slot.held and slot.id == first) first + 1 else first;
         renderer.render(&out.writer, .kitty, prepared.image(), .{ .store = id, .reply_id = id }) catch return;
         // The reply also says the shared memory object has been read.
         var reply_buf: [1024]u8 = undefined;
         const reply = kg.exchange(a.session, out.written(), .{ .idle_timeout_ms = 3000 }, id, null, &reply_buf) catch return;
         if (reply) |r| if (!r.ok) return;
-        a.stale_id = a.image_id;
-        a.image_id = id;
-        a.shown.?.width = picture.width;
-        a.shown.?.height = picture.height;
-        a.shown.?.ok = true;
-        a.top = @min(a.top, a.contentRows() -| a.viewRows());
+        if (slot.held and slot.id != id and a.stale_len < a.stale.len) {
+            a.stale[a.stale_len] = slot.id;
+            a.stale_len += 1;
+        }
+        slot.held = true;
+        slot.id = id;
+        slot.marked = key;
+        slot.line = line;
     }
 
-    /// Scroll the picture so that the current match is on screen. If its
-    /// place is not known, quote its line instead.
+    /// Decide what is on screen, and have the pictures for it ready.
+    fn prepare(a: *App) void {
+        a.parts_len = 0;
+        if (a.doc == null or a.pageCount() == 0) return;
+        a.page = @min(a.page, a.pageCount() - 1);
+        // A changed size can leave the position past the end of its page.
+        a.top = @min(a.top, a.pageRows(a.page) - 1);
+        if (a.continuous) {
+            var at = a.position();
+            flow.settle(a.pages(), &at, a.viewRows());
+            a.moveTo(at);
+        } else a.top = @min(a.top, a.pageRows(a.page) -| a.viewRows());
+        a.parts_len = flow.layout(a.pages(), a.position(), a.viewRows(), a.continuous, &a.parts).len;
+        if (a.mode == .text) return;
+        for (a.parts[0..a.parts_len]) |part| {
+            const slot = a.slotFor(part.page);
+            a.upload(slot, (@intFromPtr(slot) - @intFromPtr(&a.slots)) / @sizeOf(Slot));
+        }
+    }
+
+    /// Scroll so that the current match is on screen. If its place on the
+    /// picture is not known, quote its line instead.
     fn revealMatch(a: *App) void {
         if (!a.reveal) return;
         a.reveal = false;
         const line = a.match_line orelse return;
-        const s = a.shown orelse return;
-        if (a.mode == .text or !s.ok) return;
-        a.needText(a.page, 1);
-        for (a.spans) |span| {
-            if (span.line != line) continue;
-            const r = match_marks.pixels(span, s.width, s.height);
-            const first = r.y0 / s.cell_height;
-            const last = (r.y1 -| 1) / s.cell_height;
-            if (first < a.top or last >= a.top + a.viewRows())
-                a.top = @min(first -| a.viewRows() / 3, a.contentRows() -| a.viewRows());
-            return;
+        if (a.doc == null) return;
+        // The rows of the match within its page.
+        var first = line;
+        var last = line;
+        if (a.mode != .text) {
+            const slot = a.slotFor(a.match_page);
+            const picture = slot.drawn orelse return;
+            a.locateMarks(slot);
+            for (slot.spans) |span| {
+                if (span.line != line) continue;
+                const r = match_marks.pixels(span, picture.width, picture.height);
+                first = r.y0 / a.cell_height;
+                last = (r.y1 -| 1) / a.cell_height;
+                break;
+            } else {
+                a.needText(a.match_page, 1);
+                var lines = std.mem.splitScalar(u8, a.pageText(a.match_page), '\n');
+                var i: usize = 0;
+                while (lines.next()) |l| : (i += 1) if (i == line) a.note("page {d}: {s}", .{ a.match_page + 1, l[0..@min(l.len, 150)] });
+                first = 0;
+                last = 0;
+            }
         }
-        var lines = std.mem.splitScalar(u8, a.pageText(), '\n');
-        var i: usize = 0;
-        while (lines.next()) |l| : (i += 1) if (i == line) return a.note("page {d}: {s}", .{ a.page + 1, l[0..@min(l.len, 150)] });
+        var buf: [max_slots]flow.Part = undefined;
+        for (flow.layout(a.pages(), a.position(), a.viewRows(), a.continuous, &buf)) |part| {
+            if (part.page == a.match_page and first >= part.first and last < part.first + part.rows) return;
+        }
+        a.page = a.match_page;
+        a.top = first -| a.viewRows() / 3;
+        if (!a.continuous) a.top = @min(a.top, a.pageRows(a.page) -| a.viewRows());
     }
 
     const Area = struct { x: usize, y: usize, cols: usize, rows: usize };
 
-    /// The cells the picture covers.
-    fn pictureArea(a: *const App) ?Area {
-        if (a.mode == .text) return null;
-        const s = a.shown orelse return null;
-        if (!s.ok) return null;
-        const cols = @min((s.width + s.cell_width - 1) / s.cell_width, a.cols);
-        const rows = @min(a.contentRows() -| a.top, a.viewRows());
-        if (cols == 0 or rows == 0) return null;
-        return .{ .x = (a.cols - cols) / 2, .y = 2, .cols = cols, .rows = rows };
+    /// The cells one part's picture covers.
+    fn pictureArea(a: *App, part: flow.Part) ?Area {
+        const picture = a.slotFor(part.page).drawn orelse return null;
+        const cols = @min((picture.width + a.cell_width - 1) / a.cell_width, a.cols);
+        if (cols == 0 or part.rows == 0) return null;
+        return .{ .x = (a.cols - cols) / 2, .y = 2 + part.y, .cols = cols, .rows = part.rows };
     }
 
-    /// Show the held picture on the cells left for it, or take it off the
-    /// screen. It is placed in blocks that go round menus and dialogs, so it
-    /// does not matter whether the terminal can draw a picture under text
-    /// (dkconsole draws every picture above it).
-    fn placePicture(a: *App, w: *Io.Writer, screen: *const Screen) Io.Writer.Error!void {
+    /// Show the held pictures on the cells left for them, and take the rest
+    /// off the screen. Each is placed in blocks that go round menus and
+    /// dialogs, so it does not matter whether the terminal can draw a picture
+    /// under text (dkconsole draws every picture above it).
+    fn placePictures(a: *App, w: *Io.Writer, screen: *const Screen) Io.Writer.Error!void {
         if (a.method == null) return;
-        // The picture shown before goes once the new one is in place.
-        defer if (a.stale_id) |old| {
-            kitty.writeDeleteImage(w, old, true, .none) catch {};
-            a.stale_id = null;
-        };
-        // Delete the placements but keep the picture (d=i).
-        try w.print("\x1b_Ga=d,d=i,i={d},q=2\x1b\\", .{a.image_id});
-        const area = a.pictureArea() orelse return;
-        const s = a.shown.?;
-        var out: [max_blocks]root.tui.screen.Rect = undefined;
-        const found = screen.blocks(.{ .x = area.x, .y = area.y, .cols = area.cols, .rows = area.rows }, .page, &out);
-        for (found, 1..) |b, n| {
-            const x: u32 = @intCast((b.x - area.x) * s.cell_width);
-            const y: u32 = @intCast((a.top + b.y - area.y) * s.cell_height);
-            if (x >= s.width or y >= s.height) continue;
-            try w.print("\x1b[{d};{d}H", .{ b.y + 1, b.x + 1 });
-            try kitty.writePlace(w, a.image_id, .{
-                .placement_id = @intCast(n),
-                .crop = .{
-                    .x = x,
-                    .y = y,
-                    .width = @min(s.width - x, @as(u32, @intCast(b.cols)) * s.cell_width),
-                    .height = @min(s.height - y, @as(u32, @intCast(b.rows)) * s.cell_height),
-                },
-                // With a guessed cell size, let the terminal scale to the cells.
-                .columns = if (a.cell_known) null else @intCast(b.cols),
-                .rows = if (a.cell_known) null else @intCast(b.rows),
-            }, .none);
+        // Delete the placements but keep the pictures (d=i).
+        for (a.slots) |slot| if (slot.held) try w.print("\x1b_Ga=d,d=i,i={d},q=2\x1b\\", .{slot.id});
+        for (a.parts[0..a.parts_len]) |part| {
+            if (a.mode == .text) break;
+            const area = a.pictureArea(part) orelse continue;
+            const slot = a.slotFor(part.page);
+            const picture = slot.drawn.?;
+            if (!slot.held) continue;
+            var out: [max_blocks]root.tui.screen.Rect = undefined;
+            const found = screen.blocks(.{ .x = area.x, .y = area.y, .cols = area.cols, .rows = area.rows }, .page, &out);
+            for (found, 1..) |b, n| {
+                const x: u32 = @intCast((b.x - area.x) * a.cell_width);
+                const y: u32 = @intCast((part.first + b.y - area.y) * a.cell_height);
+                if (x >= picture.width or y >= picture.height) continue;
+                try w.print("\x1b[{d};{d}H", .{ b.y + 1, b.x + 1 });
+                try kitty.writePlace(w, slot.id, .{
+                    .placement_id = @intCast(n),
+                    .crop = .{
+                        .x = x,
+                        .y = y,
+                        .width = @min(picture.width - x, @as(u32, @intCast(b.cols)) * a.cell_width),
+                        .height = @min(picture.height - y, @as(u32, @intCast(b.rows)) * a.cell_height),
+                    },
+                    // With a guessed cell size, let the terminal scale to the cells.
+                    .columns = if (a.cell_known) null else @intCast(b.cols),
+                    .rows = if (a.cell_known) null else @intCast(b.rows),
+                }, .none);
+            }
         }
+        // Pictures replaced or dropped go once the new ones are in place.
+        for (a.stale[0..a.stale_len]) |id| try kitty.writeDeleteImage(w, id, true, .none);
+        a.stale_len = 0;
     }
 
     fn setMode(a: *App, mode: Mode) void {
@@ -444,9 +554,7 @@ const App = struct {
         a.top = 0;
         a.left = 0;
         // Keep the current match in view.
-        if (a.match_line) |line| {
-            if (mode == .text) a.top = line -| a.viewRows() / 3 else a.reveal = true;
-        }
+        if (a.match_line != null) a.reveal = true;
     }
 
     fn goToPage(a: *App, n: usize) void {
@@ -459,24 +567,15 @@ const App = struct {
     }
 
     fn scroll(a: *App, by: isize) void {
-        const d = a.doc orelse return;
-        const lines = a.contentRows();
-        const last_top = lines -| a.viewRows();
-        if (by > 0) {
-            if (a.top >= last_top) {
-                if (a.page + 1 < d.page_count) a.goToPage(a.page + 1);
-            } else a.top = @min(last_top, a.top + @as(usize, @intCast(by)));
-        } else {
-            if (a.top == 0) {
-                if (a.page > 0) {
-                    a.goToPage(a.page - 1);
-                    // A picture's height is known once drawn, which
-                    // brings this back into range.
-                    if (a.mode == .text) a.needText(a.page, 1);
-                    a.top = if (a.mode == .text) lineCount(a.pageText()) -| a.viewRows() else std.math.maxInt(u32);
-                }
-            } else a.top -|= @intCast(-by);
-        }
+        if (a.doc == null or a.pageCount() == 0) return;
+        var at = a.position();
+        flow.scroll(a.pages(), &at, by, a.viewRows(), a.continuous);
+        a.moveTo(at);
+    }
+
+    fn setContinuous(a: *App, on: bool) void {
+        a.continuous = on;
+        a.bar.menus = if (on) &menus_continuous else &menus_paged;
     }
 
     /// Show the next (or previous) line holding the query, wrapping round.
@@ -485,9 +584,9 @@ const App = struct {
         const q = a.query[0..a.query_len];
         if (q.len == 0 or d.page_count == 0) return a.startPrompt(.find);
         a.marking = true;
-        // Where to start: just past the current match, else the top line of
-        // text, or the whole page when it is a picture.
-        var page = a.page;
+        // Where to start: just past the current match, else the top of what
+        // is on screen.
+        var page = if (a.match_line != null) a.match_page else a.page;
         const unmatched: isize = if (a.mode == .text) @intCast(a.top) else if (forward) 0 else std.math.maxInt(isize);
         var line: isize = if (a.match_line) |m| @as(isize, @intCast(m)) + @as(isize, if (forward) 1 else -1) else unmatched;
         var visited: usize = 0;
@@ -511,15 +610,14 @@ const App = struct {
                 if (!forward and i <= line) best = i;
             }
             if (best) |b| {
-                const found: usize = @intCast(b);
-                if (a.mode == .text) {
-                    if (found < a.top or found >= a.top + a.viewRows() or visited > 0) a.top = found -| a.viewRows() / 3;
-                } else {
-                    if (page != a.page) a.top = 0;
-                    a.reveal = true;
+                // A match on another page is shown from there.
+                if (page != a.page and !a.onScreen(page)) {
+                    a.page = page;
+                    a.top = 0;
                 }
-                a.page = page;
-                a.match_line = found;
+                a.match_page = page;
+                a.match_line = @intCast(b);
+                a.reveal = true;
                 a.left = 0;
                 return;
             }
@@ -527,6 +625,16 @@ const App = struct {
             line = if (forward) 0 else std.math.maxInt(isize);
         }
         a.note("not found: {s}", .{q});
+    }
+
+    fn onScreen(a: *const App, page: usize) bool {
+        for (a.parts[0..a.parts_len]) |part| if (part.page == page) return true;
+        return false;
+    }
+
+    fn endSearch(a: *App) void {
+        a.marking = false;
+        a.match_line = null;
     }
 
     fn startPrompt(a: *App, purpose: Dialog.Purpose) void {
@@ -549,6 +657,12 @@ const App = struct {
             .find => a.startPrompt(.find),
             .find_next => a.find(true),
             .find_previous => a.find(false),
+            .clear_search => a.endSearch(),
+            .continuous => {
+                a.setContinuous(!a.continuous);
+                saveSettings(a.ctx, .{ .continuous = a.continuous });
+                a.note("continuous scrolling {s}", .{if (a.continuous) "on" else "off"});
+            },
             .next_page => a.goToPage(a.page + 1),
             .previous_page => a.goToPage(a.page -| 1),
             .first_page => a.goToPage(0),
@@ -590,10 +704,7 @@ const App = struct {
             .end => a.act(.last_page),
             .f1 => a.act(.show_keys),
             .f3 => a.act(.find_next),
-            .escape => {
-                a.marking = false;
-                a.match_line = null;
-            },
+            .escape => a.endSearch(),
             .ctrl => |c| switch (c) {
                 'o' => a.act(.open),
                 'f' => a.act(.find),
@@ -612,6 +723,7 @@ const App = struct {
                 'p' => a.act(.fit_page),
                 'w' => a.act(.fit_width),
                 't' => a.act(.as_text),
+                'c' => a.act(.continuous),
                 'j' => a.scroll(1),
                 'k' => a.scroll(-1),
                 else => {},
@@ -619,6 +731,12 @@ const App = struct {
             .mouse => |m| switch (m.kind) {
                 .wheel_up => a.scroll(-3),
                 .wheel_down => a.scroll(3),
+                // The search controls on the status line.
+                .press => if (a.marking and m.y + 1 == a.rows) {
+                    if (within(m.x, previous_button)) a.act(.find_previous);
+                    if (within(m.x, next_button)) a.act(.find_next);
+                    if (within(m.x, done_button)) a.endSearch();
+                },
                 else => {},
             },
             else => {},
@@ -761,24 +879,37 @@ const App = struct {
             _ = s.text(2, 3, s.cols -| 4, "Press Ctrl-O to open a PDF, F10 for the menus.", .text, 0);
             return;
         }
+        const parts = a.parts[0..a.parts_len];
+        // Between two pages, a faint line.
+        for (parts) |part| {
+            if (part.y > 0) s.fill(1, 2 + part.y - 1, s.cols -| 2, 1, '┄', .text);
+        }
         if (a.mode != .text) {
-            if (a.pictureArea()) |r| {
-                s.fill(r.x, r.y, r.cols, r.rows, ' ', .page);
-            } else _ = s.text(2, 3, s.cols -| 4, "(this page cannot be drawn; press t for its text)", .text, 0);
+            for (parts) |part| {
+                if (a.pictureArea(part)) |r| {
+                    s.fill(r.x, r.y, r.cols, r.rows, ' ', .page);
+                } else _ = s.text(2, 2 + part.y, s.cols -| 4, "(this page cannot be drawn; press t for its text)", .text, 0);
+            }
             a.drawScrollBar(s);
             return;
         }
-        a.needText(a.page, 1);
+        for (parts) |part| a.drawText(s, part);
+        a.drawScrollBar(s);
+    }
+
+    fn drawText(a: *App, s: *Screen, part: flow.Part) void {
+        a.needText(part.page, 1);
         const q: []const u8 = if (a.marking) a.query[0..a.query_len] else "";
-        var lines = std.mem.splitScalar(u8, a.pageText(), '\n');
+        var lines = std.mem.splitScalar(u8, a.pageText(part.page), '\n');
         var i: usize = 0;
         while (lines.next()) |line| : (i += 1) {
-            if (i < a.top) continue;
-            const row = i - a.top;
-            if (row >= a.viewRows()) break;
+            if (i < part.first) continue;
+            if (i >= part.first + part.rows) break;
+            const row = part.y + i - part.first;
             _ = s.text(1, 2 + row, s.cols -| 3, line, .text, a.left);
             // Mark the matches on screen.
             if (q.len == 0) continue;
+            const current = part.page == a.match_page and a.match_line == i;
             var from: usize = 0;
             while (std.ascii.findIgnoreCasePos(line, from, q)) |hit| : (from = hit + q.len) {
                 var column: usize = 0;
@@ -790,7 +921,7 @@ const App = struct {
                     if (j >= hit and column >= a.left and column - a.left < s.cols -| 3) {
                         for (0..w) |k| {
                             const x = 1 + column - a.left + k;
-                            if (x < s.cols) s.cells[(2 + row) * s.cols + x].style = if (a.match_line == i) .selected else .highlight;
+                            if (x < s.cols) s.cells[(2 + row) * s.cols + x].style = if (current) .selected else .highlight;
                         }
                     }
                     column += w;
@@ -798,16 +929,33 @@ const App = struct {
                 }
             }
         }
-        a.drawScrollBar(s);
+    }
+
+    /// The page with the most rows on screen, for the status line.
+    fn pageInView(a: *const App) usize {
+        var page = a.page;
+        var most: usize = 0;
+        for (a.parts[0..a.parts_len]) |part| if (part.rows > most) {
+            most = part.rows;
+            page = part.page;
+        };
+        return page;
     }
 
     fn drawScrollBar(a: *App, s: *Screen) void {
-        const total = a.contentRows();
         const view = a.viewRows();
-        if (total > view and view > 2) {
-            s.fill(s.cols - 1, 2, 1, view, '░', .bar);
-            s.put(s.cols - 1, 2 + a.top * (view - 1) / (total - view), '█', .bar);
-        }
+        if (view <= 2 or a.parts_len == 0) return;
+        const rows = a.pageRows(a.page);
+        // How far through: by pages when they follow each other, else within
+        // the page.
+        const at, const total = if (a.continuous)
+            .{ a.page * 1000 + a.top * 1000 / rows, a.pageCount() * 1000 }
+        else
+            .{ a.top, rows -| (view - 1) };
+        const whole = a.continuous and a.pageCount() == 1 and rows <= view;
+        if (total <= 1 or whole or (!a.continuous and rows <= view)) return;
+        s.fill(s.cols - 1, 2, 1, view, '░', .bar);
+        s.put(s.cols - 1, 2 + @min(view - 1, at * view / total), '█', .bar);
     }
 
     fn drawStatus(a: *App, s: *Screen) void {
@@ -815,10 +963,16 @@ const App = struct {
         s.fill(0, y, s.cols, 1, ' ', .status);
         var buf: [96]u8 = undefined;
         const right = if (a.doc) |d|
-            std.fmt.bufPrint(&buf, "Page {d}/{d}  Line {d} ", .{ a.page + 1, d.page_count, a.top + 1 }) catch ""
+            std.fmt.bufPrint(&buf, "Page {d}/{d} ", .{ a.pageInView() + 1, d.page_count }) catch ""
         else
             "";
-        const left: []const u8 = if (a.note_len > 0) a.note_buf[0..a.note_len] else "F1 Keys  F10 Menu  Ctrl-F Find  q Quit";
+        var found: [300]u8 = undefined;
+        var left: []const u8 = "F1 Keys  F10 Menu  Ctrl-F Find  q Quit";
+        if (a.marking and a.match_line != null) {
+            // The buttons stay where the mouse handling expects them.
+            left = std.fmt.bufPrint(&found, "{s}  {s}  {s}  page {d}: {s}", .{ previous_button.label, next_button.label, done_button.label, a.match_page + 1, a.query[0..a.query_len] }) catch left;
+        }
+        if (a.note_len > 0 and !a.marking) left = a.note_buf[0..a.note_len];
         _ = s.text(1, y, s.cols -| (right.len + 2), left, .status, 0);
         _ = s.text(s.cols -| right.len, y, right.len, right, .status, 0);
     }
@@ -889,6 +1043,60 @@ const App = struct {
     }
 };
 
+/// A control on the status line: its text and the column it starts in.
+const Button = struct { label: []const u8, x: usize };
+const previous_button: Button = .{ .label = "< N Prev >", .x = 1 };
+const next_button: Button = .{ .label = "< n Next >", .x = 13 };
+const done_button: Button = .{ .label = "< Esc Done >", .x = 25 };
+
+fn within(x: usize, button: Button) bool {
+    return x >= button.x and x < button.x + button.label.len;
+}
+
+// ---- settings kept from one run to the next ----
+
+const Settings = struct {
+    continuous: bool = true,
+
+    fn parse(text: []const u8) Settings {
+        var s: Settings = .{};
+        var lines = std.mem.splitScalar(u8, text, '\n');
+        while (lines.next()) |line| {
+            if (std.mem.eql(u8, line, "continuous=no")) s.continuous = false;
+            if (std.mem.eql(u8, line, "continuous=yes")) s.continuous = true;
+        }
+        return s;
+    }
+};
+
+/// $XDG_CONFIG_HOME/util-terminal, or ~/.config/util-terminal.
+fn settingsDir(ctx: cli.Context, buf: []u8) ?[]const u8 {
+    if (cli.getenv(ctx, "XDG_CONFIG_HOME")) |dir| if (std.fs.path.isAbsolute(dir))
+        return std.fmt.bufPrint(buf, "{s}/util-terminal", .{dir}) catch null;
+    const home = cli.getenv(ctx, "HOME") orelse return null;
+    return std.fmt.bufPrint(buf, "{s}/.config/util-terminal", .{home}) catch null;
+}
+
+fn loadSettings(ctx: cli.Context) Settings {
+    var dir_buf: [4096]u8 = undefined;
+    var path_buf: [4200]u8 = undefined;
+    const dir = settingsDir(ctx, &dir_buf) orelse return .{};
+    const path = std.fmt.bufPrint(&path_buf, "{s}/pview", .{dir}) catch return .{};
+    var text: [1024]u8 = undefined;
+    return Settings.parse(Io.Dir.cwd().readFile(ctx.io, path, &text) catch return .{});
+}
+
+/// Not being able to save is no reason to disturb the reader.
+fn saveSettings(ctx: cli.Context, s: Settings) void {
+    var dir_buf: [4096]u8 = undefined;
+    var path_buf: [4200]u8 = undefined;
+    const dir = settingsDir(ctx, &dir_buf) orelse return;
+    const path = std.fmt.bufPrint(&path_buf, "{s}/pview", .{dir}) catch return;
+    Io.Dir.cwd().createDirPath(ctx.io, dir) catch return;
+    const data = if (s.continuous) "continuous=yes\n" else "continuous=no\n";
+    Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = path, .data = data }) catch {};
+}
+
 fn baseName(path: []const u8) []const u8 {
     return std.fs.path.basename(path);
 }
@@ -952,8 +1160,9 @@ pub fn main(ctx: cli.Context) u8 {
         app.mode = .page;
         document.raster.loadFonts(ctx.io, fonts.allocator());
         // An id of this run's own, so other pictures are left alone.
-        app.image_id = 0x50_0000 + ((@as(u32, @intCast(std.os.linux.getpid())) & 0x7_ffff) << 1);
+        app.image_id = 0x50_0000 + (@as(u32, @intCast(std.os.linux.getpid())) & 0x7_ffff) * (max_slots * 2);
     }
+    app.setContinuous(loadSettings(ctx).continuous);
     // `password.text` points into `password.buf`, which outlives the app.
     app.password.text = password.text;
 
@@ -974,10 +1183,9 @@ pub fn main(ctx: cli.Context) u8 {
     session.write(enter_screen) catch return 4;
     defer session.write(leave_screen) catch {};
     defer if (app.method != null) {
-        var buf: [128]u8 = undefined;
+        var buf: [1024]u8 = undefined;
         var w: Io.Writer = .fixed(&buf);
-        kitty.writeDeleteImage(&w, app.image_id, true, .none) catch {};
-        kitty.writeDeleteImage(&w, app.image_id ^ 1, true, .none) catch {};
+        for (0..max_slots * 2) |i| kitty.writeDeleteImage(&w, app.image_id + @as(u32, @intCast(i)), true, .none) catch {};
         session.write(w.buffered()) catch {};
     };
 
@@ -1002,14 +1210,14 @@ pub fn main(ctx: cli.Context) u8 {
             dirty = true;
         }
         if (dirty) {
-            app.preparePicture();
             app.revealMatch();
+            app.prepare();
             app.draw(&screen);
             out.clearRetainingCapacity();
             // Synchronized output (mode 2026), ignored where unknown.
             out.writer.writeAll("\x1b[?2026h") catch return 4;
             screen.write(&out.writer, colour) catch return 4;
-            app.placePicture(&out.writer, &screen) catch return 4;
+            app.placePictures(&out.writer, &screen) catch return 4;
             out.writer.writeAll("\x1b[?2026l") catch return 4;
             session.write(out.written()) catch return 4;
             dirty = false;
@@ -1024,6 +1232,16 @@ pub fn main(ctx: cli.Context) u8 {
         }
     }
     return 0;
+}
+
+test "settings are read, and what is not understood is ignored" {
+    try std.testing.expect(Settings.parse("").continuous);
+    try std.testing.expect(!Settings.parse("colour=red\ncontinuous=no\n").continuous);
+}
+
+test "the status line buttons do not overlap" {
+    try std.testing.expect(previous_button.x + previous_button.label.len < next_button.x);
+    try std.testing.expect(next_button.x + next_button.label.len < done_button.x);
 }
 
 test "help names the options" {

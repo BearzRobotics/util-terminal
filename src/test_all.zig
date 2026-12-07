@@ -72,6 +72,7 @@ test {
     _ = @import("commands/document/pconvert.zig");
     _ = @import("media/document/from_images.zig");
     _ = @import("media/child_limit.zig");
+    _ = @import("tui/flow.zig");
     _ = @import("protocol/graphics/ansi.zig");
     _ = @import("protocol/graphics/sixel.zig");
     _ = @import("protocol/graphics/iterm2.zig");

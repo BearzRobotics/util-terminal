@@ -42,6 +42,7 @@ pub const tui = struct {
     pub const input = @import("tui/input.zig");
     pub const screen = @import("tui/screen.zig");
     pub const menu = @import("tui/menu.zig");
+    pub const flow = @import("tui/flow.zig");
 };
 
 pub const media = struct {
