@@ -38,6 +38,9 @@ ithumb
 iresize
 : Resize images.
 
+iconvert
+: Convert images to another format.
+
 ## Audio
 
 aplay
@@ -57,6 +60,9 @@ awave
 
 aview
 : Browse and play audio.
+
+aconvert
+: Convert audio files.
 
 ## Video
 

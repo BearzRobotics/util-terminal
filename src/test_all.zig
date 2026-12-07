@@ -63,6 +63,11 @@ test {
     _ = @import("fonts/sfnt.zig");
     _ = @import("fonts/sample.zig");
     _ = @import("commands/video/vconvert.zig");
+    _ = @import("commands/convert_job.zig");
+    _ = @import("commands/audio/aconvert.zig");
+    _ = @import("commands/image/iconvert.zig");
+    _ = @import("media/audio/convert.zig");
+    _ = @import("media/image/convert.zig");
     _ = @import("media/video/convert.zig");
     _ = @import("commands/terminal/detect.zig");
     _ = @import("commands/terminal/test.zig");

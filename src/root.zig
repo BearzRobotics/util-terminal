@@ -83,6 +83,7 @@ pub const media = struct {
         pub const decode = @import("media/audio/decode.zig");
         pub const cover = @import("media/audio/cover.zig");
         pub const wave = @import("media/audio/wave.zig");
+        pub const convert = @import("media/audio/convert.zig");
     };
     pub const video = struct {
         pub const convert = @import("media/video/convert.zig");
@@ -106,6 +107,7 @@ pub const media = struct {
         pub const contact_sheet = @import("media/image/contact_sheet.zig");
         pub const scale = @import("media/image/scale.zig");
         pub const phash = @import("media/image/phash.zig");
+        pub const convert = @import("media/image/convert.zig");
     };
 };
 

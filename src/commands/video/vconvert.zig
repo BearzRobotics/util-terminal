@@ -12,6 +12,7 @@ const root = @import("../../root.zig");
 const convert = root.media.video.convert;
 const frames = root.media.video.frames;
 const probe = root.media.video.probe;
+const job = @import("../convert_job.zig");
 
 const help_text =
     \\Usage: vconvert [OPTION]... FILE...
@@ -43,24 +44,6 @@ const help_text =
     \\3 ffmpeg is missing; 130 interrupted.
     \\
 ;
-
-var interrupted: std.atomic.Value(bool) = .init(false);
-
-fn onInterrupt(_: std.posix.SIG) callconv(.c) void {
-    interrupted.store(true, .monotonic);
-}
-
-/// Note an interrupt instead of dying of it, so the temporary file can be
-/// removed. ffmpeg gets the signal too, and stops.
-fn catchInterrupt() void {
-    const action: std.posix.Sigaction = .{
-        .handler = .{ .handler = onInterrupt },
-        .mask = std.posix.sigemptyset(),
-        .flags = std.posix.SA.RESTART,
-    };
-    std.posix.sigaction(.INT, &action, null);
-    std.posix.sigaction(.TERM, &action, null);
-}
 
 const Settings = struct {
     options: convert.Options = .{ .format = .mp4 },
@@ -145,13 +128,13 @@ pub fn main(ctx: cli.Context) u8 {
         return 2;
     }
 
-    if (!s.print) catchInterrupt();
+    if (!s.print) job.catchInterrupt();
     var status: u8 = 0;
     for (inputs) |input| {
         var arena_state: std.heap.ArenaAllocator = .init(ctx.gpa);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
-        const target = output orelse (outputName(arena, input, directory, format.?) catch return 1);
+        const target = output orelse (job.outputName(arena, input, directory, @tagName(format.?)) catch return 1);
         const rc = one(ctx, arena, input, target, s, output == null) catch 1;
         if (rc == 3 or rc == 130) return rc;
         status = @max(status, rc);
@@ -169,60 +152,20 @@ fn bad(ctx: cli.Context, what: []const u8, value: []const u8) u8 {
     return 2;
 }
 
-/// NAME.EXT beside the input, or in `directory`.
-fn outputName(arena: Allocator, input: []const u8, directory: ?[]const u8, format: convert.Format) ![]const u8 {
-    const stem = std.fs.path.stem(input);
-    const name = try std.fmt.allocPrint(arena, "{s}.{s}", .{ stem, @tagName(format) });
-    const dir = directory orelse std.fs.path.dirname(input) orelse return name;
-    return std.fs.path.join(arena, &.{ dir, name });
-}
-
 fn fileUrl(arena: Allocator, path: []const u8) ![]const u8 {
     return std.fmt.allocPrint(arena, "file:{s}", .{path});
 }
 
 fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8, s: Settings, announce: bool) !u8 {
-    const cwd = Io.Dir.cwd();
-    const in_stat = cwd.statFile(ctx.io, input, .{}) catch {
-        cli.warn(ctx, "{s}: no such file", .{input});
-        return 1;
-    };
-    if (in_stat.kind != .file) {
-        cli.warn(ctx, "{s}: not a regular file", .{input});
-        return 1;
-    }
-    if (!s.print) if (cwd.statFile(ctx.io, target, .{})) |out_stat| {
-        if (out_stat.inode == in_stat.inode and out_stat.size == in_stat.size) {
-            cli.warn(ctx, "{s}: the result would replace the input; name another with --output", .{target});
-            return 1;
-        }
-        if (!s.force) {
-            cli.warn(ctx, "{s}: exists (use --force to replace it)", .{target});
-            return 1;
-        }
-    } else |_| {};
-
-    // Beside the target, so that the rename cannot cross file systems, with
-    // the same extension, by which ffmpeg chooses the container.
-    const partial = try std.fmt.allocPrint(arena, "{s}{s}.{s}.{d}.part.{s}", .{
-        std.fs.path.dirname(target) orelse "",
-        if (std.fs.path.dirname(target) != null) "/" else "",
-        std.fs.path.stem(target),
-        std.os.linux.getpid(),
-        @tagName(s.options.format),
-    });
+    if (!s.print and !job.mayWrite(ctx, input, target, s.force)) return 1;
+    const extension = @tagName(s.options.format);
+    const partial = try job.partialName(arena, target, extension);
     const args = try convert.argv(arena, try fileUrl(arena, input), try fileUrl(arena, if (s.print) target else partial), s.options);
 
     var buf: [1024]u8 = undefined;
+    var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
     if (s.print) {
-        var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
-        for (args, 0..) |a, i| {
-            // The progress options are of no use by hand.
-            if (std.mem.eql(u8, a, "-progress") or std.mem.eql(u8, a, "pipe:2") or std.mem.eql(u8, a, "-nostats")) continue;
-            if (i > 0) try out.interface.writeByte(' ');
-            try writeShell(&out.interface, a);
-        }
-        try out.interface.writeByte('\n');
+        try job.writeCommand(&out.interface, args);
         try out.interface.flush();
         return 0;
     }
@@ -234,131 +177,26 @@ fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8
     } else |_| {}
     if (s.options.duration) |d| total = if (total) |t| @min(t, d) else d;
 
-    var child = std.process.spawn(ctx.io, .{ .argv = args, .stdin = .ignore, .stdout = .ignore, .stderr = .pipe }) catch |e| {
-        if (e == error.FileNotFound) {
-            cli.warn(ctx, "ffmpeg not found: install FFmpeg to convert videos", .{});
-            return 3;
-        }
-        cli.warn(ctx, "cannot start ffmpeg", .{});
-        return 1;
-    };
     const progress = !s.quiet and (Io.File.stderr().isTty(ctx.io) catch false);
-    follow(ctx, child.stderr.?, input, total, progress);
-    const term = child.wait(ctx.io) catch null;
-
-    if (interrupted.load(.monotonic)) {
-        cwd.deleteFile(ctx.io, partial) catch {};
-        return 130;
+    switch (job.ffmpeg(ctx, .{ .argv = args, .input = input, .total = total, .progress = progress })) {
+        .done => {},
+        .failed => {
+            job.discard(ctx.io, partial);
+            cli.warn(ctx, "{s}: could not be converted", .{input});
+            return 1;
+        },
+        .no_ffmpeg => return 3,
+        .interrupted => {
+            job.discard(ctx.io, partial);
+            return 130;
+        },
     }
-    const ok = term != null and term.? == .exited and term.?.exited == 0;
-    if (!ok) {
-        cwd.deleteFile(ctx.io, partial) catch {};
-        cli.warn(ctx, "{s}: could not be converted", .{input});
-        return 1;
-    }
-    publish(ctx, partial, target, s.force) catch |e| {
-        cwd.deleteFile(ctx.io, partial) catch {};
-        if (e == error.PathAlreadyExists) cli.warn(ctx, "{s}: exists (use --force to replace it)", .{target}) else cli.warn(ctx, "{s}: cannot be written", .{target});
-        return 1;
-    };
+    if (!job.publish(ctx, partial, target, s.force)) return 1;
     if (announce) {
-        var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
         try out.interface.print("{s}\n", .{target});
         try out.interface.flush();
     }
     return 0;
-}
-
-/// Give the finished file its name, replacing another only with `force`.
-fn publish(ctx: cli.Context, from: []const u8, to: []const u8, force: bool) !void {
-    const cwd = Io.Dir.cwd();
-    if (!force) {
-        if (Io.Dir.renamePreserve(cwd, from, cwd, to, ctx.io)) return else |e| {
-            // Some file systems cannot promise not to replace; look first.
-            if (e != error.OperationUnsupported) return e;
-            if (cwd.statFile(ctx.io, to, .{})) |_| return error.PathAlreadyExists else |_| {}
-        }
-    }
-    try Io.Dir.rename(cwd, from, cwd, to, ctx.io);
-}
-
-/// Read ffmpeg's reports to the end, showing progress and passing on what it
-/// says with control characters removed.
-fn follow(ctx: cli.Context, pipe: Io.File, input: []const u8, total: ?f64, progress: bool) void {
-    var buf: [4096]u8 = undefined;
-    var reader = pipe.readerStreaming(ctx.io, &buf);
-    var shown: u32 = 101;
-    var err_buf: [1024]u8 = undefined;
-    var err = Io.File.stderr().writerStreaming(ctx.io, &err_buf);
-    const w = &err.interface;
-    var name_buf: [200]u8 = undefined;
-    const name = clean(&name_buf, std.fs.path.basename(input));
-    while (true) {
-        const line = (reader.interface.takeDelimiter('\n') catch |e| switch (e) {
-            error.StreamTooLong => {
-                reader.interface.tossBuffered();
-                continue;
-            },
-            error.ReadFailed => break,
-        }) orelse break;
-        switch (convert.readLine(line)) {
-            .position => |at| {
-                const t = total orelse continue;
-                if (!progress or t <= 0) continue;
-                const percent: u32 = @intFromFloat(std.math.clamp(at / t * 100, 0, 100));
-                if (percent == shown) continue;
-                shown = percent;
-                w.print("\r{s}: {d}%", .{ name, percent }) catch {};
-                w.flush() catch {};
-            },
-            .report => {},
-            .message => {
-                if (shown <= 100) w.writeByte('\n') catch {};
-                shown = 101;
-                var message_buf: [500]u8 = undefined;
-                w.print("ffmpeg: {s}\n", .{clean(&message_buf, line)}) catch {};
-                w.flush() catch {};
-            },
-        }
-    }
-    if (shown <= 100) w.writeByte('\n') catch {};
-    w.flush() catch {};
-}
-
-/// `text` as it may be written to a terminal, cut to the buffer.
-fn clean(out: []u8, text: []const u8) []const u8 {
-    var n = @min(out.len, text.len);
-    while (n > 0 and n < text.len and text[n] & 0xC0 == 0x80) n -= 1;
-    const valid = std.unicode.utf8ValidateSlice(text[0..n]);
-    for (out[0..n], text[0..n]) |*d, c| d.* = if (c < 0x20 or c == 0x7f or (!valid and c >= 0x80)) '?' else c;
-    return out[0..n];
-}
-
-/// One argument, quoted for a POSIX shell if it needs it.
-fn writeShell(w: *Io.Writer, arg: []const u8) Io.Writer.Error!void {
-    var plain = arg.len > 0;
-    for (arg) |c| {
-        if (!std.ascii.isAlphanumeric(c) and std.mem.indexOfScalar(u8, "-_./:=+,", c) == null) plain = false;
-    }
-    if (plain) return w.writeAll(arg);
-    try w.writeByte('\'');
-    for (arg) |c| if (c == '\'') try w.writeAll("'\\''") else try w.writeByte(c);
-    try w.writeByte('\'');
-}
-
-test "names of results" {
-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena.deinit();
-    try std.testing.expectEqualStrings("a/b.webm", try outputName(arena.allocator(), "a/b.mp4", null, .webm));
-    try std.testing.expectEqualStrings("out/b.gif", try outputName(arena.allocator(), "a/b.mp4", "out", .gif));
-    try std.testing.expectEqualStrings("b.mp4", try outputName(arena.allocator(), "b.mov", null, .mp4));
-}
-
-test "quoting for the shell" {
-    var buf: [100]u8 = undefined;
-    var w: Io.Writer = .fixed(&buf);
-    try writeShell(&w, "file:it's here.mp4");
-    try std.testing.expectEqualStrings("'file:it'\\''s here.mp4'", w.buffered());
 }
 
 test "help text names every option" {
