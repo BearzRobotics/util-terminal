@@ -212,6 +212,19 @@ pub fn choose(session: *Session, gpa: Allocator, request: Request, ssh: bool, or
     return if (request == .auto) .inline_data else null;
 }
 
+/// For pictures that are mostly flat colour, such as pages of text: where
+/// `auto` settled on inline data, use zlib if the terminal takes it. A page
+/// shrinks to a few percent, which is far less to send and for the terminal to
+/// read, even on this machine (dkconsole takes no shared memory).
+pub fn orCompressed(session: *Session, gpa: Allocator, method: Method, idle_timeout_ms: i32) SessionError!Method {
+    if (method != .inline_data) return method;
+    const r = queryZlib(session, gpa, .{ .idle_timeout_ms = idle_timeout_ms }) catch |e| switch (e) {
+        error.OutOfMemory => return method,
+        else => |se| return se,
+    };
+    return if (r.outcome == .pass) .zlib else method;
+}
+
 /// `choose` for a command that has no session open: one is opened only if
 /// there is something to ask. Null as for `choose`.
 pub fn chooseOnTerminal(io: Io, gpa: Allocator, request: Request, ssh: bool, ordered_replies: bool, idle_timeout_ms: i32) SessionError!?Method {

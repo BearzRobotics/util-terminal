@@ -299,9 +299,17 @@ pub fn main(ctx: cli.Context) u8 {
                 cli.warn(ctx, "the terminal cannot take pictures through the requested medium", .{});
                 return require.exit_unsupported_protocol;
             };
+            var sent_as = method;
+            if (medium == .auto and watch) {
+                if (root.terminal.session.Session.open(ctx.io)) |opened| {
+                    var session = opened;
+                    defer session.close();
+                    sent_as = transfer.orCompressed(&session, ctx.gpa, method, timeout_ms) catch method;
+                } else |_| {}
+            }
             pictures = .{
                 .passthrough = mode,
-                .method = method,
+                .method = sent_as,
                 .watch = watch,
                 .term = size.query(Io.File.stdout()) orelse .{ .cols = 80, .rows = 24, .cell_width = size.default_cell_width, .cell_height = size.default_cell_height, .cell_known = false },
                 .width = width,

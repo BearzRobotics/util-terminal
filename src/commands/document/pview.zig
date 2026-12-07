@@ -945,7 +945,9 @@ pub fn main(ctx: cli.Context) u8 {
     var fonts: std.heap.ArenaAllocator = .init(ctx.gpa);
     defer fonts.deinit();
     if (graphics) {
-        app.method = transfer.choose(&session, ctx.gpa, .auto, cli.getenv(ctx, "SSH_CONNECTION") != null, true, 1000) catch |e|
+        const chosen = (transfer.choose(&session, ctx.gpa, .auto, cli.getenv(ctx, "SSH_CONNECTION") != null, true, 1000) catch |e|
+            return if (e == error.Interrupted) 130 else 4) orelse .inline_data;
+        app.method = transfer.orCompressed(&session, ctx.gpa, chosen, 1000) catch |e|
             return if (e == error.Interrupted) 130 else 4;
         app.mode = .page;
         document.raster.loadFonts(ctx.io, fonts.allocator());

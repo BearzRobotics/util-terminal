@@ -36,7 +36,7 @@ Each file is parsed, and each page drawn, in a child process (decision 0009).
 : `auto` (default), `kitty`, `sixel`, `iterm2` or `ansi`; only `kitty` is implemented. Naming one also writes pictures into a pipe or file. A named protocol is never replaced by text.
 
 --medium=NAME
-: How picture data is sent: `auto` (default), `inline`, `zlib` or `shm` (see icat(1)).
+: How picture data is sent: `auto` (default), `inline`, `zlib` or `shm` (see icat(1)). Unlike icat, `auto` compresses whenever shared memory is not available.
 
 --timeout=MS
 : Terminal detection timeout, 1 to 60000 (default 500).
