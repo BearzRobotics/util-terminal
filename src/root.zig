@@ -42,6 +42,10 @@ pub const hints = struct {
     pub const find = @import("hints/find.zig");
 };
 
+pub const themes = struct {
+    pub const theme = @import("themes/theme.zig");
+};
+
 pub const unicode = struct {
     pub const names = @import("unicode/names.zig");
 };

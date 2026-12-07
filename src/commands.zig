@@ -39,6 +39,7 @@ pub const modules = .{
     .unicode = @import("commands/terminal/unicode.zig"),
     .clipboard = @import("commands/terminal/clipboard.zig"),
     .hints = @import("commands/terminal/hints.zig"),
+    .themes = @import("commands/terminal/themes.zig"),
     .detect = @import("commands/terminal/detect.zig"),
     .@"test" = @import("commands/terminal/test.zig"),
 };

@@ -57,6 +57,8 @@ test {
     _ = @import("protocol/clipboard.zig");
     _ = @import("commands/terminal/hints.zig");
     _ = @import("hints/find.zig");
+    _ = @import("commands/terminal/themes.zig");
+    _ = @import("themes/theme.zig");
     _ = @import("commands/terminal/detect.zig");
     _ = @import("commands/terminal/test.zig");
     _ = @import("terminal/verify/kitty_graphics.zig");
