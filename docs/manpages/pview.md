@@ -12,7 +12,7 @@ As part of the multicall binary: `util-terminal pview [OPTIONS] ...`. The standa
 
 # DESCRIPTION
 
-**pview** is a full-screen PDF reader in the manner of MS-DOS Edit: a menu bar (File, View, Search, Go, Help), drop-down menus, dialogs and a status line, worked by keyboard or mouse. It does not change documents.
+**pview** is a full-screen PDF reader in the manner of MS-DOS Edit: a menu bar (File, View, Search, Notes, Go, Help), drop-down menus, dialogs and a status line, worked by keyboard or mouse. It does not change a document unless told to save notes into it.
 
 In a terminal with Kitty graphics, pages are shown as pictures (the whole page, or its full width with scrolling); otherwise, with **--text**, or inside tmux or screen, as text. Menus and dialogs lie over the picture.
 
@@ -21,6 +21,14 @@ With continuous scrolling (the default), pages follow one another and scrolling 
 The page count and bookmarks are read on opening; the text of a page is read when it is first shown as text or searched.
 
 The document is parsed in child processes (decision 0009). Search ignores the case of ASCII letters and wraps round at the end. Matches are marked on the page, in pictures and in text: those on the current line of the match strongly, the others lightly. A phrase broken over two lines is not found. While searching, the status line has controls for the previous and next match and for ending the search.
+
+## Highlights and notes
+
+**h** highlights and **a** attaches a note. During a search they act on the current match. Otherwise they first let lines be chosen: Up and Down move, Space starts stretching the choice, **h** or **a** finishes and Esc gives up. Dragging the mouse over lines chooses them too. A choice stays on one page. On a page without text, **a** makes a note on the page as a whole.
+
+**l** lists the highlights and notes: Enter goes to one, **e** edits its note and **d** deletes it. A highlight with a note has an orange tab in the margin (in page pictures).
+
+They are kept in a file beside the document, named after it with `.notes` added, and the document is not changed. **Notes, Save into the PDF** writes them into the document as PDF annotations, which other readers show; they then leave the notes file. The file keeps its old bytes and gains the annotations at its end. Highlights and notes already in a PDF are shown and listed (marked `[PDF]`), but pview does not edit or delete them.
 
 # OPTIONS
 
@@ -49,6 +57,7 @@ The document is parsed in child processes (decision 0009). Search ignores the ca
 | Esc | end the search |
 | c | continuous scrolling on or off |
 | b | bookmarks |
+| h, a, l | highlight, add a note, list them |
 | p, w, t | whole page, page width, text |
 | Ctrl-O | open another file |
 | F1 | list the keys |
@@ -57,6 +66,9 @@ The document is parsed in child processes (decision 0009). Search ignores the ca
 A click opens a menu, picks an item or a bookmark and presses a dialog's buttons; the wheel scrolls.
 
 # FILES
+
+`FILE.notes`
+: Highlights and notes on FILE. Plain text: a header line, then one mark a line with four fields separated by tabs: page number; places, as `x0,y0,x1,y1` joined by `;`, in fractions of the page from its top left corner; the marked text; the note. In the last two, `\\`, `\t` and `\n` stand for a backslash, a tab and a new line. It is removed when no marks are left.
 
 `$XDG_CONFIG_HOME/util-terminal/pview` (else `~/.config/util-terminal/pview`)
 : The scrolling choice, as `continuous=yes` or `continuous=no`.
@@ -81,7 +93,7 @@ NO_COLOR
 
 # SECURITY CONSIDERATIONS
 
-As for pinfo(1). Control characters in the document are shown as `?`, so a file cannot send sequences to the terminal.
+As for pinfo(1). Control characters in the document are shown as `?`, so a file cannot send sequences to the terminal; the same holds for a notes file. A notes file that is not understood in full is never written over. Saving into a PDF replaces the file in one step, keeps its permissions and is refused if it changed since it was opened.
 
 # LIMITATIONS
 
@@ -89,7 +101,12 @@ As for pinfo(1). Control characters in the document are shown as `?`, so a file 
 - A page is drawn when turned to; a complex one takes a moment.
 - Alt keys need a terminal that sends them as an escape prefix.
 - Character widths come from a short table, so some scripts may not line up.
-- No selecting or copying within pview; use Shift with the mouse, as in most terminals.
+- Whole lines or a search match are highlighted, not any range of words; one colour.
+- No copying within pview; use Shift with the mouse to use the terminal's selection.
+- Notes cannot be saved into an encrypted or damaged PDF; they stay in the notes file.
+- Saving into a signed PDF adds to it after the signature, which a reader may report.
+- Saving gives the file a new inode, so other hard links to it keep the old contents.
+- A moved or renamed PDF needs its notes file moved with it.
 
 # SEE ALSO
 

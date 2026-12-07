@@ -11,6 +11,7 @@ const getopt = core.getopt;
 const root = @import("../../root.zig");
 const document = root.media.document;
 const match_marks = document.marks;
+const notes = document.notes;
 const keys = root.tui.input;
 const Screen = root.tui.screen.Screen;
 const size_mod = root.terminal.size;
@@ -40,11 +41,11 @@ const help_text =
     \\
 ;
 
-const Action = enum { open, info, quit, fit_page, fit_width, as_text, bookmarks, find, find_next, find_previous, clear_search, continuous, next_page, previous_page, first_page, last_page, go_to, show_keys, about };
+const Action = enum { open, info, quit, fit_page, fit_width, as_text, bookmarks, find, find_next, find_previous, clear_search, continuous, next_page, previous_page, first_page, last_page, go_to, show_keys, about, highlight, add_note, list_notes, save_into_pdf };
 const Menus = root.tui.menu.Bar(Action);
 
 /// The menus, with the state of the scrolling setting shown in its label.
-fn menusFor(comptime continuous: []const u8) [5]Menus.Menu {
+fn menusFor(comptime continuous: []const u8) [6]Menus.Menu {
     return .{
         .{ .title = "File", .items = &.{
             .{ .label = "Open...", .hint = "Ctrl-O", .action = .open },
@@ -63,6 +64,12 @@ fn menusFor(comptime continuous: []const u8) [5]Menus.Menu {
             .{ .label = "Next match", .hint = "n, F3", .action = .find_next },
             .{ .label = "Previous match", .hint = "N", .action = .find_previous },
             .{ .label = "End search", .hint = "Esc", .action = .clear_search },
+        } },
+        .{ .title = "Notes", .items = &.{
+            .{ .label = "Highlight", .hint = "h", .action = .highlight },
+            .{ .label = "Add note...", .hint = "a", .action = .add_note },
+            .{ .label = "List...", .hint = "l", .action = .list_notes },
+            .{ .label = "Save into the PDF...", .action = .save_into_pdf },
         } },
         .{ .title = "Go", .items = &.{
             .{ .label = "Next page", .hint = "]", .action = .next_page },
@@ -94,6 +101,7 @@ const key_help =
     \\p  w  t           whole page, page width, text
     \\c                 continuous scrolling on or off
     \\b                 bookmarks
+    \\h  a  l           highlight, note, list of notes
     \\Ctrl-O            open        q     quit
 ;
 
@@ -104,8 +112,12 @@ const Dialog = union(enum) {
     /// Text to read; any key closes it.
     message: struct { title: []const u8, text: []const u8 },
     bookmarks,
+    /// The list of highlights and notes.
+    notes,
+    /// Whether to write the notes into the PDF.
+    confirm_save,
 
-    const Purpose = enum { open, find, go_to, password };
+    const Purpose = enum { open, find, go_to, password, note };
 };
 
 const Mode = enum { page, width, text };
@@ -118,6 +130,23 @@ const max_blocks = 16;
 
 /// Most pages on screen, and so held, at once.
 const max_slots = 6;
+
+/// Lines of one page being chosen, to highlight or to note.
+const Selection = struct {
+    page: usize,
+    cursor: usize,
+    /// The other end, once the choice is being stretched.
+    anchor: ?usize = null,
+    /// What Enter does.
+    intent: enum { highlight, note } = .highlight,
+};
+
+/// A row of the list of notes.
+const Entry = struct {
+    mark: notes.Mark,
+    /// Its index among our own marks; null for one that is in the PDF.
+    own: ?usize,
+};
 
 /// What a drawn page was made for.
 const Geometry = struct {
@@ -145,6 +174,8 @@ const Slot = struct {
     id: u32 = 0,
     marked: u64 = 0,
     line: ?usize = null,
+    /// What highlights and cursor the terminal's picture shows.
+    decor: u64 = 0,
     last_used: u64 = 0,
 };
 
@@ -202,6 +233,27 @@ const App = struct {
     /// Set to scroll the picture to the current match once it is drawn.
     reveal: bool = false,
 
+    /// Highlights and notes kept beside the document; their strings are in
+    /// `marks_arena`.
+    marks: std.ArrayList(notes.Mark) = .empty,
+    marks_arena: std.heap.ArenaAllocator,
+    /// Set when the notes file holds something we would lose by writing it.
+    notes_locked: bool = false,
+    /// Counts changes of the marks, so pictures are repainted.
+    revision: u64 = 0,
+    /// By page, once asked for: the marks in the PDF, and the lines.
+    in_pdf: []?[]const notes.Mark = &.{},
+    line_cache: []?[]const notes.Line = &.{},
+    select: ?Selection = null,
+    /// Where the mouse button went down, on a line of a page.
+    pressed: ?Selection = null,
+    /// A mark waiting for its note to be typed, or the one being edited.
+    pending: ?notes.Mark = null,
+    editing: ?usize = null,
+    list_arena: std.heap.ArenaAllocator,
+    list: []const Entry = &.{},
+    chosen_note: usize = 0,
+
     message_buf: [512]u8 = undefined,
     note_buf: [200]u8 = undefined,
     note_len: usize = 0,
@@ -251,7 +303,19 @@ const App = struct {
                     return a.message("Open", "out of memory", .{});
                 };
                 @memset(texts, null);
+                const in_pdf = arena.allocator().alloc(?[]const notes.Mark, d.page_count) catch {
+                    arena.deinit();
+                    return a.message("Open", "out of memory", .{});
+                };
+                @memset(in_pdf, null);
+                const line_cache = arena.allocator().alloc(?[]const notes.Line, d.page_count) catch {
+                    arena.deinit();
+                    return a.message("Open", "out of memory", .{});
+                };
+                @memset(line_cache, null);
                 a.arena.deinit();
+                a.in_pdf = in_pdf;
+                a.line_cache = line_cache;
                 a.texts = texts;
                 a.arena = arena;
                 a.doc = d;
@@ -263,6 +327,9 @@ const App = struct {
                 a.match_line = null;
                 a.marking = false;
                 a.dialog = .none;
+                a.select = null;
+                a.pressed = null;
+                a.loadNotes();
             },
             .needs_password => {
                 arena.deinit();
@@ -342,6 +409,499 @@ const App = struct {
         a.top = at.top;
     }
 
+    // ---- highlights and notes ----
+
+    fn notesPath(a: *const App, buf: []u8) ?[]const u8 {
+        return std.fmt.bufPrint(buf, "{s}" ++ notes.file_suffix, .{a.path()}) catch null;
+    }
+
+    fn loadNotes(a: *App) void {
+        a.marks.clearRetainingCapacity();
+        _ = a.marks_arena.reset(.free_all);
+        a.notes_locked = false;
+        a.pending = null;
+        a.editing = null;
+        a.revision += 1;
+        var buf: [4200]u8 = undefined;
+        const file = a.notesPath(&buf) orelse return;
+        const arena = a.marks_arena.allocator();
+        const data = Io.Dir.cwd().readFileAlloc(a.ctx.io, file, arena, .limited(notes.max_file)) catch |e| {
+            if (e == error.FileNotFound) return;
+            a.notes_locked = true;
+            return a.message("Notes", "{s}\ncannot be read; notes will not be saved.", .{baseName(file)});
+        };
+        var skipped: usize = 0;
+        const found = notes.parse(arena, data, &skipped) catch {
+            a.notes_locked = true;
+            return a.message("Notes", "{s}\nis not a notes file; notes will not be saved.", .{baseName(file)});
+        };
+        a.marks.appendSlice(a.ctx.gpa, found) catch {
+            a.notes_locked = true;
+            return;
+        };
+        if (skipped > 0) {
+            a.notes_locked = true;
+            a.message("Notes", "{s}\nhas {d} lines that cannot be understood.\nSo that they are not lost, changes will not be saved.", .{ baseName(file), skipped });
+        }
+    }
+
+    /// Write the notes file, or remove it when there is nothing to keep.
+    fn saveNotes(a: *App) bool {
+        a.revision += 1;
+        var buf: [4200]u8 = undefined;
+        const file = a.notesPath(&buf) orelse return false;
+        if (a.notes_locked) {
+            a.note("not saved: see the message about the notes file", .{});
+            return false;
+        }
+        a.writeNotes(file) catch {
+            a.message("Notes", "{s}\ncannot be written. The notes are kept only\nuntil pview is closed.", .{baseName(file)});
+            return false;
+        };
+        return true;
+    }
+
+    fn writeNotes(a: *App, file: []const u8) !void {
+        const cwd = Io.Dir.cwd();
+        if (a.marks.items.len == 0) {
+            cwd.deleteFile(a.ctx.io, file) catch |e| if (e != error.FileNotFound) return e;
+            return;
+        }
+        var out: Io.Writer.Allocating = .init(a.ctx.gpa);
+        defer out.deinit();
+        try notes.write(&out.writer, a.marks.items);
+        var atomic = try cwd.createFileAtomic(a.ctx.io, file, .{ .replace = true });
+        defer atomic.deinit(a.ctx.io);
+        try atomic.file.writeStreamingAll(a.ctx.io, out.written());
+        try atomic.replace(a.ctx.io);
+    }
+
+    fn linesOf(a: *App, page: usize) []const notes.Line {
+        if (page >= a.line_cache.len) return &.{};
+        if (a.line_cache[page]) |l| return l;
+        const l = notes.pageLines(a.ctx.gpa, a.arena.allocator(), a.bytes, a.password.get(), page) catch return &.{};
+        a.line_cache[page] = l;
+        return l;
+    }
+
+    fn marksInPdf(a: *App, page: usize) []const notes.Mark {
+        if (page >= a.in_pdf.len) return &.{};
+        if (a.in_pdf[page]) |m| return m;
+        const m = notes.inDocument(a.ctx.gpa, a.arena.allocator(), a.bytes, a.password.get(), page, 1) catch return &.{};
+        a.in_pdf[page] = m;
+        return m;
+    }
+
+    /// Changes whenever the highlights or cursor of `page` do.
+    fn decorKey(a: *const App, page: usize) u64 {
+        var h = std.hash.Wyhash.init(a.revision);
+        if (a.select) |sel| if (sel.page == page) {
+            h.update(std.mem.asBytes(&sel.cursor));
+            const anchor = sel.anchor orelse sel.cursor;
+            h.update(std.mem.asBytes(&anchor));
+        };
+        return h.final();
+    }
+
+    fn hasDecor(a: *App, page: usize) bool {
+        for (a.marks.items) |m| if (m.page == page) return true;
+        if (a.select) |sel| if (sel.page == page) return true;
+        return a.marksInPdf(page).len > 0;
+    }
+
+    fn paintDecor(a: *App, rgba: []u8, width: u32, height: u32, page: usize) void {
+        const corner = [_]notes.Rect{.{ .x0 = 0.03, .y0 = 0.02, .x1 = 0.06, .y1 = 0.04 }};
+        for ([_][]const notes.Mark{ a.marksInPdf(page), a.marks.items }) |set| {
+            for (set) |m| {
+                if (m.page != page) continue;
+                const look: notes.Look = if (m.note.len > 0) .noted else .marked;
+                notes.paint(rgba, width, height, if (m.rects.len > 0) m.rects else &corner, look);
+            }
+        }
+        const sel = a.select orelse return;
+        if (sel.page != page) return;
+        const lines = a.linesOf(page);
+        const anchor = sel.anchor orelse sel.cursor;
+        for (@min(anchor, sel.cursor)..@max(anchor, sel.cursor) + 1) |i| {
+            if (i >= lines.len) break;
+            if (lines[i].rect) |r| notes.paint(rgba, width, height, &.{r}, .cursor);
+        }
+    }
+
+    /// The rows of its page that line `i` takes.
+    fn rowsOfLine(a: *App, page: usize, i: usize) [2]usize {
+        if (a.mode == .text) return .{ i, i };
+        const lines = a.linesOf(page);
+        const picture = a.slotFor(page).drawn orelse return .{ 0, 0 };
+        if (i >= lines.len) return .{ 0, 0 };
+        const r = lines[i].rect orelse return .{ 0, 0 };
+        const h: f32 = @floatFromInt(picture.height);
+        const y0: usize = @intFromFloat(r.y0 * h);
+        const y1: usize = @intFromFloat(r.y1 * h);
+        return .{ y0 / a.cell_height, (y1 -| 1) / a.cell_height };
+    }
+
+    /// Scroll, if need be, so that rows `first` to `last` of `page` show.
+    fn ensureVisible(a: *App, page: usize, first: usize, last: usize) void {
+        var buf: [max_slots]flow.Part = undefined;
+        for (flow.layout(a.pages(), a.position(), a.viewRows(), a.continuous, &buf)) |part| {
+            if (part.page == page and first >= part.first and last < part.first + part.rows) return;
+        }
+        a.page = page;
+        a.top = first -| a.viewRows() / 3;
+        if (!a.continuous) a.top = @min(a.top, a.pageRows(a.page) -| a.viewRows());
+    }
+
+    /// The first line with something on it, from `from` in the direction given.
+    fn lineFrom(a: *App, page: usize, from: usize, forward: bool) ?usize {
+        const lines = a.linesOf(page);
+        var i = from;
+        while (i < lines.len) {
+            if (lines[i].rect != null) return i;
+            if (forward) i += 1 else {
+                if (i == 0) break;
+                i -= 1;
+            }
+        }
+        return null;
+    }
+
+    /// Highlight, or note: the current match of a search, else choose lines.
+    fn beginMark(a: *App, with_note: bool) void {
+        if (a.doc == null or a.pageCount() == 0) return;
+        if (a.select != null) return a.finishSelection(with_note);
+        if (a.marking and a.match_line != null) return a.markMatch(with_note);
+        // The first line on screen.
+        for (a.parts[0..a.parts_len]) |part| {
+            const lines = a.linesOf(part.page);
+            for (lines, 0..) |l, i| {
+                if (l.rect == null) continue;
+                const rows = a.rowsOfLine(part.page, i);
+                if (rows[0] < part.first or rows[1] >= part.first + part.rows) continue;
+                a.select = .{ .page = part.page, .cursor = i, .intent = if (with_note) .note else .highlight };
+                return;
+            }
+        }
+        if (!with_note) return a.note("no text to highlight here; a makes a note on the page", .{});
+        a.askNote(.{ .page = @intCast(a.pageInView()), .rects = &.{} });
+    }
+
+    fn markMatch(a: *App, with_note: bool) void {
+        const gpa = a.ctx.gpa;
+        const line = a.match_line.?;
+        const spans = match_marks.locate(gpa, a.bytes, a.password.get(), a.match_page, a.query[0..a.query_len]) catch return;
+        defer gpa.free(spans);
+        const arena = a.marks_arena.allocator();
+        var rects: std.ArrayList(notes.Rect) = .empty;
+        for (spans) |sp| {
+            if (sp.line != line or rects.items.len == notes.max_rects) continue;
+            rects.append(arena, .{ .x0 = sp.x0, .y0 = sp.y0, .x1 = sp.x1, .y1 = sp.y1 }) catch return;
+        }
+        if (rects.items.len == 0) return a.note("the match has no place on the page", .{});
+        const quote = arena.dupe(u8, a.query[0..a.query_len]) catch return;
+        const mark: notes.Mark = .{ .page = @intCast(a.match_page), .rects = rects.items, .quote = quote };
+        if (with_note) a.askNote(mark) else a.addMark(mark);
+    }
+
+    fn finishSelection(a: *App, with_note: bool) void {
+        const sel = a.select orelse return;
+        a.select = null;
+        const lines = a.linesOf(sel.page);
+        const anchor = sel.anchor orelse sel.cursor;
+        const arena = a.marks_arena.allocator();
+        var rects: std.ArrayList(notes.Rect) = .empty;
+        var quote: std.ArrayList(u8) = .empty;
+        for (@min(anchor, sel.cursor)..@max(anchor, sel.cursor) + 1) |i| {
+            if (i >= lines.len or rects.items.len == notes.max_rects) break;
+            const r = lines[i].rect orelse continue;
+            rects.append(arena, r) catch return;
+            if (quote.items.len > 0) quote.append(arena, ' ') catch return;
+            if (quote.items.len + lines[i].text.len <= notes.max_text) quote.appendSlice(arena, lines[i].text) catch return;
+        }
+        if (rects.items.len == 0) return;
+        const mark: notes.Mark = .{ .page = @intCast(sel.page), .rects = rects.items, .quote = quote.items };
+        if (with_note) a.askNote(mark) else a.addMark(mark);
+    }
+
+    fn askNote(a: *App, mark: notes.Mark) void {
+        a.pending = mark;
+        a.editing = null;
+        a.startPrompt(.note);
+    }
+
+    fn addMark(a: *App, mark: notes.Mark) void {
+        if (a.marks.items.len >= notes.max_marks) return a.note("no room for more notes", .{});
+        a.marks.append(a.ctx.gpa, mark) catch return;
+        if (a.saveNotes()) a.note("{s} on page {d}", .{ if (mark.note.len > 0) "noted" else "highlighted", mark.page + 1 });
+    }
+
+    fn selectionKey(a: *App, key: keys.Key) bool {
+        var sel = a.select orelse return false;
+        const down = switch (key) {
+            .down => true,
+            .up => false,
+            .char => |c| switch (c) {
+                'j' => true,
+                'k' => false,
+                ' ' => {
+                    a.select.?.anchor = if (sel.anchor == null) sel.cursor else null;
+                    return true;
+                },
+                'h' => {
+                    a.finishSelection(false);
+                    return true;
+                },
+                'a' => {
+                    a.finishSelection(true);
+                    return true;
+                },
+                'q' => return false,
+                else => return true,
+            },
+            .enter => {
+                a.finishSelection(sel.intent == .note);
+                return true;
+            },
+            .escape => {
+                a.select = null;
+                return true;
+            },
+            else => return false,
+        };
+        const next = if (down) a.lineFrom(sel.page, sel.cursor + 1, true) else if (sel.cursor > 0) a.lineFrom(sel.page, sel.cursor - 1, false) else null;
+        if (next) |i| {
+            sel.cursor = i;
+        } else if (sel.anchor == null) {
+            // On to the neighbouring page; a mark stays on one page.
+            if (down and sel.page + 1 < a.pageCount()) {
+                if (a.lineFrom(sel.page + 1, 0, true)) |i| sel = .{ .page = sel.page + 1, .cursor = i, .intent = sel.intent };
+            } else if (!down and sel.page > 0) {
+                const count = a.linesOf(sel.page - 1).len;
+                if (count > 0) if (a.lineFrom(sel.page - 1, count - 1, false)) |i| {
+                    sel = .{ .page = sel.page - 1, .cursor = i, .intent = sel.intent };
+                };
+            }
+        }
+        a.select = sel;
+        const rows = a.rowsOfLine(sel.page, sel.cursor);
+        a.ensureVisible(sel.page, rows[0], rows[1]);
+        return true;
+    }
+
+    /// The line of text under a cell of the screen.
+    fn lineAt(a: *App, x: usize, y: usize) ?Selection {
+        if (y < 2) return null;
+        for (a.parts[0..a.parts_len]) |part| {
+            if (y - 2 < part.y or y - 2 >= part.y + part.rows) continue;
+            const row = part.first + (y - 2 - part.y);
+            const lines = a.linesOf(part.page);
+            if (a.mode == .text) {
+                return if (row < lines.len and lines[row].rect != null) .{ .page = part.page, .cursor = row } else null;
+            }
+            const area = a.pictureArea(part) orelse return null;
+            const picture = a.slotFor(part.page).drawn orelse return null;
+            // The middle of the cell, as fractions of the page.
+            const fx = (@as(f32, @floatFromInt(x -| area.x)) + 0.5) * @as(f32, @floatFromInt(a.cell_width)) / @as(f32, @floatFromInt(picture.width));
+            const fy = (@as(f32, @floatFromInt(row)) + 0.5) * @as(f32, @floatFromInt(a.cell_height)) / @as(f32, @floatFromInt(picture.height));
+            const reach = @as(f32, @floatFromInt(a.cell_height)) / @as(f32, @floatFromInt(picture.height));
+            var best: ?usize = null;
+            var least: f32 = std.math.floatMax(f32);
+            for (lines, 0..) |l, i| {
+                const r = l.rect orelse continue;
+                const dy = @max(0, r.y0 - fy, fy - r.y1);
+                if (dy > reach) continue;
+                // Sideways distance decides between columns.
+                const distance = dy * 4 + @max(0, r.x0 - fx, fx - r.x1);
+                if (distance < least) {
+                    least = distance;
+                    best = i;
+                }
+            }
+            return if (best) |i| .{ .page = part.page, .cursor = i } else null;
+        }
+        return null;
+    }
+
+    /// Dragging over lines chooses them.
+    fn drag(a: *App, x: usize, y: usize, released: bool) void {
+        const here = a.lineAt(x, y);
+        if (!released) {
+            a.pressed = here;
+            // A click moves the cursor of a choice already begun.
+            if (a.select != null) if (here) |h| {
+                a.select = .{ .page = h.page, .cursor = h.cursor, .intent = a.select.?.intent };
+            };
+            return;
+        }
+        const from = a.pressed orelse return;
+        a.pressed = null;
+        const to = here orelse return;
+        if (from.page != to.page or from.cursor == to.cursor) return;
+        const intent = if (a.select) |sel| sel.intent else .highlight;
+        a.select = .{ .page = to.page, .cursor = to.cursor, .anchor = from.cursor, .intent = intent };
+    }
+
+    fn openNotes(a: *App) void {
+        if (a.doc == null) return;
+        _ = a.list_arena.reset(.free_all);
+        const arena = a.list_arena.allocator();
+        a.list = &.{};
+        var list: std.ArrayList(Entry) = .empty;
+        a.busy("Reading notes...");
+        const theirs = notes.inDocument(a.ctx.gpa, arena, a.bytes, a.password.get(), 0, a.pageCount()) catch &.{};
+        for (a.marks.items, 0..) |m, i| list.append(arena, .{ .mark = m, .own = i }) catch return;
+        for (theirs) |m| list.append(arena, .{ .mark = m, .own = null }) catch return;
+        if (list.items.len == 0) return a.note("no highlights or notes yet: h highlights, a notes", .{});
+        std.mem.sort(Entry, list.items, {}, struct {
+            fn before(_: void, x: Entry, y: Entry) bool {
+                if (x.mark.page != y.mark.page) return x.mark.page < y.mark.page;
+                const xy: f32 = if (x.mark.rects.len > 0) x.mark.rects[0].y0 else 0;
+                const yy: f32 = if (y.mark.rects.len > 0) y.mark.rects[0].y0 else 0;
+                return xy < yy;
+            }
+        }.before);
+        a.list = list.items;
+        a.chosen_note = 0;
+        a.dialog = .notes;
+    }
+
+    fn notesKey(a: *App, key: keys.Key) void {
+        const d = a.notesBox();
+        const visible = d.h -| 3;
+        const last = a.list.len - 1;
+        switch (key) {
+            .escape => a.dialog = .none,
+            .up => a.chosen_note -|= 1,
+            .down => a.chosen_note = @min(a.chosen_note + 1, last),
+            .page_up => a.chosen_note -|= visible,
+            .page_down => a.chosen_note = @min(a.chosen_note + visible, last),
+            .home => a.chosen_note = 0,
+            .end => a.chosen_note = last,
+            .enter => a.showNote(a.chosen_note),
+            .delete => a.removeNote(a.chosen_note),
+            .char => |c| switch (c) {
+                'j' => a.chosen_note = @min(a.chosen_note + 1, last),
+                'k' => a.chosen_note -|= 1,
+                'd' => a.removeNote(a.chosen_note),
+                'e' => a.editNote(a.chosen_note),
+                'q' => a.dialog = .none,
+                else => {},
+            },
+            .mouse => |m| switch (m.kind) {
+                .wheel_up => a.chosen_note -|= 1,
+                .wheel_down => a.chosen_note = @min(a.chosen_note + 1, last),
+                .press => {
+                    const inside = m.x > d.x and m.x + 1 < d.x + d.w and m.y > d.y and m.y + 2 < d.y + d.h;
+                    if (!inside) {
+                        a.dialog = .none;
+                        return;
+                    }
+                    const i = a.chosen_note -| (visible -| 1) + (m.y - d.y - 1);
+                    if (i <= last) a.showNote(i);
+                },
+                else => {},
+            },
+            else => {},
+        }
+    }
+
+    /// Go to a mark, and show its note.
+    fn showNote(a: *App, i: usize) void {
+        const m = a.list[i].mark;
+        a.goToPage(m.page);
+        a.dialog = .none;
+        if (m.rects.len > 0 and a.mode != .text) {
+            if (a.slotFor(a.page).drawn) |picture| {
+                const y: usize = @intFromFloat(m.rects[0].y0 * @as(f32, @floatFromInt(picture.height)));
+                a.top = (y / a.cell_height) -| a.viewRows() / 3;
+            }
+        }
+        if (m.note.len > 0) a.message("Note", "{s}", .{clip(m.note, 400)});
+    }
+
+    fn removeNote(a: *App, i: usize) void {
+        const own = a.list[i].own orelse return a.note("that one is in the PDF; pview does not remove it", .{});
+        _ = a.marks.orderedRemove(own);
+        _ = a.saveNotes();
+        const at = i;
+        a.openNotes();
+        if (a.dialog == .notes) a.chosen_note = @min(at, a.list.len - 1) else if (a.list.len == 0) a.dialog = .none;
+    }
+
+    fn editNote(a: *App, i: usize) void {
+        const own = a.list[i].own orelse return a.note("that one is in the PDF; pview does not change it", .{});
+        a.editing = own;
+        a.pending = null;
+        a.startPrompt(.note);
+        const old = a.marks.items[own].note;
+        const n = @min(old.len, a.field.len);
+        @memcpy(a.field[0..n], old[0..n]);
+        for (a.field[0..n]) |*c| if (c.* == '\n') {
+            c.* = ' ';
+        };
+        a.field_len = n;
+    }
+
+    fn noteTyped(a: *App, value: []const u8) void {
+        const text = a.marks_arena.allocator().dupe(u8, value[0..@min(value.len, notes.max_text)]) catch return;
+        if (a.editing) |i| {
+            a.editing = null;
+            if (i < a.marks.items.len) {
+                a.marks.items[i].note = text;
+                _ = a.saveNotes();
+            }
+            return;
+        }
+        var mark = a.pending orelse return;
+        a.pending = null;
+        // A note on a page with nothing marked needs its words.
+        if (text.len == 0 and mark.rects.len == 0) return;
+        mark.note = text;
+        a.addMark(mark);
+    }
+
+    fn askSave(a: *App) void {
+        if (a.doc == null) return;
+        if (a.marks.items.len == 0) return a.note("there are no notes of yours to save into the PDF", .{});
+        a.dialog = .confirm_save;
+    }
+
+    /// Write our marks into the document as annotations. The file keeps its
+    /// bytes and gains them at its end; they then leave the notes file.
+    fn saveIntoPdf(a: *App) void {
+        a.dialog = .none;
+        const gpa = a.ctx.gpa;
+        const io = a.ctx.io;
+        const cwd = Io.Dir.cwd();
+        // Through a symbolic link, the file it names is the one to change.
+        var real_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+        const real = real_buf[0 .. cwd.realPathFile(io, a.path(), &real_buf) catch return a.message("Save", "the file is no longer there", .{})];
+        const stat = cwd.statFile(io, real, .{}) catch return a.message("Save", "the file is no longer there", .{});
+        const now = cwd.readFileAlloc(io, real, gpa, .limited(document.input.max_bytes)) catch return a.message("Save", "the file cannot be read", .{});
+        const same = std.mem.eql(u8, now, a.bytes);
+        gpa.free(now);
+        if (!same) return a.message("Save", "The file has changed since it was opened.\nOpen it again first.", .{});
+        a.busy("Saving...");
+        const saved = notes.addition(gpa, a.bytes, a.password.get(), a.marks.items) catch return a.message("Save", "out of memory", .{});
+        const added = switch (saved) {
+            .addition => |bytes| bytes,
+            .cannot_update => return a.message("Save", "This PDF cannot be added to (it is encrypted\nor damaged). Your notes stay in the notes file.", .{}),
+            .failed => return a.message("Save", "The notes could not be written into this PDF.\nThey stay in the notes file.", .{}),
+        };
+        defer gpa.free(added);
+        replaceFile(io, real, stat.permissions, a.bytes, added) catch
+            return a.message("Save", "The PDF cannot be written.\nYour notes stay in the notes file.", .{});
+        const count = a.marks.items.len;
+        a.marks.clearRetainingCapacity();
+        _ = a.saveNotes();
+        const page = a.page;
+        const top = a.top;
+        a.load();
+        a.page = page;
+        a.top = top;
+        a.note("{d} saved into the PDF", .{count});
+    }
+
     // ---- the pictures ----
 
     fn discard(a: *App, slot: *Slot) void {
@@ -410,14 +970,18 @@ const App = struct {
         const picture = slot.drawn orelse return;
         const key = a.markKey();
         const line: ?usize = if (a.marking and slot.page == a.match_page) a.match_line else null;
-        if (slot.held and slot.marked == key and std.meta.eql(slot.line, line)) return;
+        const decor = a.decorKey(slot.page);
+        if (slot.held and slot.marked == key and slot.decor == decor and std.meta.eql(slot.line, line)) return;
         const gpa = a.ctx.gpa;
         a.locateMarks(slot);
         var marked: ?[]u8 = null;
         defer if (marked) |m| gpa.free(m);
-        if (slot.spans.len > 0) {
+        if (slot.spans.len > 0 or a.hasDecor(slot.page)) {
             marked = gpa.dupe(u8, picture.rgba) catch null;
-            if (marked) |m| match_marks.paint(m, picture.width, picture.height, slot.spans, line);
+            if (marked) |m| {
+                a.paintDecor(m, picture.width, picture.height, slot.page);
+                match_marks.paint(m, picture.width, picture.height, slot.spans, line);
+            }
         }
         var prepared = transfer.Prepared.init(a.ctx.io, gpa, a.method.?, picture.width, picture.height, marked orelse picture.rgba);
         defer prepared.deinit(a.ctx.io, gpa);
@@ -430,6 +994,15 @@ const App = struct {
         var reply_buf: [1024]u8 = undefined;
         const reply = kg.exchange(a.session, out.written(), .{ .idle_timeout_ms = 3000 }, id, null, &reply_buf) catch return;
         if (reply) |r| if (!r.ok) return;
+        // The id may be one still waiting to be deleted: it holds the new
+        // picture now.
+        var kept: usize = 0;
+        for (a.stale[0..a.stale_len]) |old| {
+            if (old == id) continue;
+            a.stale[kept] = old;
+            kept += 1;
+        }
+        a.stale_len = kept;
         if (slot.held and slot.id != id and a.stale_len < a.stale.len) {
             a.stale[a.stale_len] = slot.id;
             a.stale_len += 1;
@@ -437,6 +1010,7 @@ const App = struct {
         slot.held = true;
         slot.id = id;
         slot.marked = key;
+        slot.decor = decor;
         slot.line = line;
     }
 
@@ -489,13 +1063,7 @@ const App = struct {
                 last = 0;
             }
         }
-        var buf: [max_slots]flow.Part = undefined;
-        for (flow.layout(a.pages(), a.position(), a.viewRows(), a.continuous, &buf)) |part| {
-            if (part.page == a.match_page and first >= part.first and last < part.first + part.rows) return;
-        }
-        a.page = a.match_page;
-        a.top = first -| a.viewRows() / 3;
-        if (!a.continuous) a.top = @min(a.top, a.pageRows(a.page) -| a.viewRows());
+        a.ensureVisible(a.match_page, first, last);
     }
 
     const Area = struct { x: usize, y: usize, cols: usize, rows: usize };
@@ -669,6 +1237,10 @@ const App = struct {
             .last_page => a.goToPage(std.math.maxInt(usize)),
             .go_to => a.startPrompt(.go_to),
             .show_keys => a.dialog = .{ .message = .{ .title = "Keys", .text = key_help } },
+            .highlight => a.beginMark(false),
+            .add_note => a.beginMark(true),
+            .list_notes => a.openNotes(),
+            .save_into_pdf => a.askSave(),
             .about => a.message("About", "pview (util-terminal) {s}\nPDF reading by pdf-zig.", .{root.version}),
         }
     }
@@ -686,12 +1258,20 @@ const App = struct {
                 return;
             },
             .bookmarks => return a.bookmarkKey(key),
+            .notes => return a.notesKey(key),
+            .confirm_save => {
+                if (key == .char and (key.char == 'y' or key.char == 'Y')) return a.saveIntoPdf();
+                if (key == .mouse and key.mouse.kind != .press) return;
+                a.dialog = .none;
+                return;
+            },
         }
         switch (a.bar.handle(key, a.cols)) {
             .consumed => return,
             .chosen => |action| return a.act(action),
             .ignored => {},
         }
+        if (a.selectionKey(key)) return;
         const page_step: isize = @intCast(@max(1, a.viewRows() -| 1));
         switch (key) {
             .up => a.scroll(-1),
@@ -724,6 +1304,9 @@ const App = struct {
                 'w' => a.act(.fit_width),
                 't' => a.act(.as_text),
                 'c' => a.act(.continuous),
+                'h' => a.act(.highlight),
+                'a' => a.act(.add_note),
+                'l' => a.act(.list_notes),
                 'j' => a.scroll(1),
                 'k' => a.scroll(-1),
                 else => {},
@@ -731,12 +1314,13 @@ const App = struct {
             .mouse => |m| switch (m.kind) {
                 .wheel_up => a.scroll(-3),
                 .wheel_down => a.scroll(3),
-                // The search controls on the status line.
-                .press => if (a.marking and m.y + 1 == a.rows) {
+                // The search controls on the status line, else choosing lines.
+                .press => if (a.marking and a.select == null and m.y + 1 == a.rows) {
                     if (within(m.x, previous_button)) a.act(.find_previous);
                     if (within(m.x, next_button)) a.act(.find_next);
                     if (within(m.x, done_button)) a.endSearch();
-                },
+                } else a.drag(m.x, m.y, false),
+                .release => a.drag(m.x, m.y, true),
                 else => {},
             },
             else => {},
@@ -792,6 +1376,7 @@ const App = struct {
                 a.match_line = null;
                 a.find(true);
             },
+            .note => a.noteTyped(value),
             .go_to => {
                 const n = std.fmt.parseInt(usize, value, 10) catch 0;
                 if (n >= 1 and a.doc != null and n <= a.doc.?.page_count) a.goToPage(n - 1) else a.note("no such page: {s}", .{value});
@@ -851,6 +1436,12 @@ const App = struct {
         return .{ .x = (a.cols - w) / 2, .y = (a.rows -| h) / 2, .w = w, .h = h };
     }
 
+    fn notesBox(a: *const App) Rect {
+        const w = @min(a.cols, 76);
+        const h = @max(4, @min(a.list.len + 3, a.rows -| 4));
+        return .{ .x = (a.cols - w) / 2, .y = (a.rows -| h) / 2, .w = w, .h = h };
+    }
+
     fn listTop(a: *const App, visible: usize) usize {
         return a.chosen_mark -| (visible -| 1);
     }
@@ -865,6 +1456,12 @@ const App = struct {
             .prompt => |p| a.drawPrompt(s, p),
             .message => |m| drawMessage(s, m.title, m.text),
             .bookmarks => a.drawBookmarks(s),
+            .notes => a.drawNotes(s),
+            .confirm_save => {
+                var buf: [300]u8 = undefined;
+                const text = std.fmt.bufPrint(&buf, "Write {d} highlights and notes into\n{s}?\nThe PDF file itself will be changed.\n\ny saves, any other key cancels", .{ a.marks.items.len, clip(baseName(a.path()), 60) }) catch "Save into the PDF? y saves";
+                drawMessage(s, "Save into the PDF", text);
+            },
         }
     }
 
@@ -897,6 +1494,34 @@ const App = struct {
         a.drawScrollBar(s);
     }
 
+    fn drawNotes(a: *App, s: *Screen) void {
+        const d = a.notesBox();
+        s.box(d.x, d.y, d.w, d.h, "Highlights and notes", .dialog);
+        const visible = d.h -| 3;
+        const top = a.chosen_note -| (visible -| 1);
+        for (0..visible) |row| {
+            const i = top + row;
+            if (i >= a.list.len) break;
+            const e = a.list[i];
+            const style: root.tui.screen.Style = if (i == a.chosen_note) .selected else .dialog;
+            s.fill(d.x + 1, d.y + 1 + row, d.w - 2, 1, ' ', style);
+            var buf: [600]u8 = undefined;
+            const words = if (e.mark.note.len > 0) e.mark.note else e.mark.quote;
+            const line = std.fmt.bufPrint(&buf, "{d:>4}  {s}{s}{s}", .{
+                e.mark.page + 1,
+                if (e.own == null) "[PDF] " else "",
+                if (e.mark.note.len == 0 and e.mark.quote.len == 0) "(highlight)" else "",
+                clip(words, 500),
+            }) catch "";
+            // One row for each, whatever the note holds.
+            for (buf[0..line.len]) |*c| if (c.* == '\n') {
+                c.* = ' ';
+            };
+            _ = s.text(d.x + 1, d.y + 1 + row, d.w -| 2, line, style, 0);
+        }
+        _ = s.text(d.x + 2, d.y + d.h -| 2, d.w -| 4, "Enter go to  e edit note  d delete  Esc close", .dialog, 0);
+    }
+
     fn drawText(a: *App, s: *Screen, part: flow.Part) void {
         a.needText(part.page, 1);
         const q: []const u8 = if (a.marking) a.query[0..a.query_len] else "";
@@ -907,6 +1532,10 @@ const App = struct {
             if (i >= part.first + part.rows) break;
             const row = part.y + i - part.first;
             _ = s.text(1, 2 + row, s.cols -| 3, line, .text, a.left);
+            if (a.textStyle(part.page, i)) |style| {
+                const used = @min(std.unicode.utf8CountCodepoints(line) catch line.len, s.cols -| 3);
+                for (0..used) |x| s.cells[(2 + row) * s.cols + 1 + x].style = style;
+            }
             // Mark the matches on screen.
             if (q.len == 0) continue;
             const current = part.page == a.match_page and a.match_line == i;
@@ -929,6 +1558,27 @@ const App = struct {
                 }
             }
         }
+    }
+
+    /// How line `i` of a page shows as text: chosen, highlighted or plain.
+    fn textStyle(a: *App, page: usize, i: usize) ?root.tui.screen.Style {
+        if (a.select) |sel| if (sel.page == page) {
+            const anchor = sel.anchor orelse sel.cursor;
+            if (i >= @min(anchor, sel.cursor) and i <= @max(anchor, sel.cursor)) return .selected;
+        };
+        var any = a.marksInPdf(page).len > 0;
+        for (a.marks.items) |m| any = any or m.page == page;
+        if (!any) return null;
+        const lines = a.linesOf(page);
+        if (i >= lines.len) return null;
+        const line = lines[i].rect orelse return null;
+        for ([_][]const notes.Mark{ a.marksInPdf(page), a.marks.items }) |set| {
+            for (set) |m| {
+                if (m.page != page) continue;
+                for (m.rects) |r| if (covers(r, line)) return .highlight;
+            }
+        }
+        return null;
     }
 
     /// The page with the most rows on screen, for the status line.
@@ -973,6 +1623,7 @@ const App = struct {
             left = std.fmt.bufPrint(&found, "{s}  {s}  {s}  page {d}: {s}", .{ previous_button.label, next_button.label, done_button.label, a.match_page + 1, a.query[0..a.query_len] }) catch left;
         }
         if (a.note_len > 0 and !a.marking) left = a.note_buf[0..a.note_len];
+        if (a.select != null) left = "Up/Down move  Space stretch  h highlight  a note  Esc cancel";
         _ = s.text(1, y, s.cols -| (right.len + 2), left, .status, 0);
         _ = s.text(s.cols -| right.len, y, right.len, right, .status, 0);
     }
@@ -984,6 +1635,7 @@ const App = struct {
             .find => .{ "Find", "Find text (case is ignored):" },
             .go_to => .{ "Go to page", "Page number:" },
             .password => .{ "Password", "This document is encrypted. Password:" },
+            .note => .{ "Note", "Note (Enter keeps it):" },
         };
         s.box(d.x, d.y, d.w, d.h, title, .dialog);
         _ = s.text(d.x + 2, d.y + 1, d.w -| 4, label, .dialog, 0);
@@ -1051,6 +1703,30 @@ const done_button: Button = .{ .label = "< Esc Done >", .x = 25 };
 
 fn within(x: usize, button: Button) bool {
     return x >= button.x and x < button.x + button.label.len;
+}
+
+/// Whether the middle of a line of text lies in a highlighted place.
+fn covers(mark: notes.Rect, line: notes.Rect) bool {
+    const middle = (line.y0 + line.y1) / 2;
+    return middle >= mark.y0 and middle <= mark.y1 and mark.x0 < line.x1 and mark.x1 > line.x0;
+}
+
+/// At most `max` bytes of `text`, not cutting a character in two.
+fn clip(text: []const u8, max: usize) []const u8 {
+    var n = @min(max, text.len);
+    while (n > 0 and n < text.len and text[n] & 0xc0 == 0x80) n -= 1;
+    return text[0..n];
+}
+
+/// Put `first` followed by `second` in the place of `path`, all or nothing.
+fn replaceFile(io: Io, path: []const u8, permissions: Io.File.Permissions, first: []const u8, second: []const u8) !void {
+    var atomic = try Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
+    defer atomic.deinit(io);
+    try atomic.file.writeStreamingAll(io, first);
+    try atomic.file.writeStreamingAll(io, second);
+    try atomic.file.setPermissions(io, permissions);
+    try atomic.file.sync(io);
+    try atomic.replace(io);
 }
 
 // ---- settings kept from one run to the next ----
@@ -1147,8 +1823,11 @@ pub fn main(ctx: cli.Context) u8 {
 
     const app = ctx.gpa.create(App) catch return 4;
     defer ctx.gpa.destroy(app);
-    app.* = .{ .ctx = ctx, .session = &session, .arena = .init(ctx.gpa) };
+    app.* = .{ .ctx = ctx, .session = &session, .arena = .init(ctx.gpa), .marks_arena = .init(ctx.gpa), .list_arena = .init(ctx.gpa) };
     defer app.arena.deinit();
+    defer app.marks_arena.deinit();
+    defer app.list_arena.deinit();
+    defer app.marks.deinit(ctx.gpa);
     defer app.forgetPicture();
     var fonts: std.heap.ArenaAllocator = .init(ctx.gpa);
     defer fonts.deinit();
