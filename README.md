@@ -10,7 +10,7 @@ Status: early. Working:
 - Image thumbnails and resizing: `ithumb` (the shared freedesktop thumbnail cache, reused by file managers) and `iresize` (PNG copies; the original is never changed).
 - Video and audio files: `vinfo`, `vgrep`, `vthumb` (need `ffprobe` and `ffmpeg` from FFmpeg).
 - Video browsing: `vview` (list, details and a frame strip for the selected video; Enter plays it).
-- Video playback: `vplay` (Kitty graphics, raw frames from ffmpeg, no sound yet; not through tmux).
+- Video playback: `vplay` (frames from ffmpeg, with Kitty graphics or made of characters; no sound yet).
 - Audio playback: `aplay` (WAV, FLAC and MP3 through vendored decoders in a child process, other formats through ffmpeg if installed; sound through miniaudio).
 - Audio files: `ainfo` reads WAV, FLAC, MP3 and Ogg tags and stream data in pure Zig, with no other program.
 - `awave` draws a waveform (a Kitty picture, or block characters; `--json` gives the peaks).

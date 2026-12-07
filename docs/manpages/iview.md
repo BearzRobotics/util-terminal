@@ -12,7 +12,7 @@ As part of the multicall binary: `util-terminal iview [OPTIONS] ...`. The standa
 
 # DESCRIPTION
 
-**iview** shows a list of images on the left. For the selected one it shows the format, size, file size, colour model, alpha, animation frames, colour profile, and, for photos, the camera and the date taken, and under them a preview (Kitty graphics). Enter shows the image as large as the terminal allows; there, space (or **n**, or the right arrow) goes to the next image and backspace (or **p**, or the left arrow) to the previous. Photos taken with the camera turned are shown upright.
+**iview** shows a list of images on the left. For the selected one it shows the format, size, file size, colour model, alpha, animation frames, colour profile, and, for photos, the camera and the date taken, and under them a preview (Kitty, iTerm2 or Sixel graphics, else made of characters, as also inside tmux and screen). Enter shows the image as large as the terminal allows; there, space (or **n**, or the right arrow) goes to the next image and backspace (or **p**, or the left arrow) to the previous. Photos taken with the camera turned are shown upright.
 
 The images come from the operands (files, or directories whose image files are listed; **-r** descends into subdirectories), or, with no operand, from standard input when it is not a terminal (one name per line, or NUL separated with **-0**; for example `igrep --min-width=2000 -r ~/Pictures | iview`), or from the current directory.
 
@@ -46,7 +46,6 @@ Everything is drawn on the terminal's alternate screen, which is restored on exi
 | 1 | Nothing to browse. |
 | 2 | Invalid usage. |
 | 4 | The terminal could not be opened or read, or standard input could not be read. |
-| 5 | The terminal has no Kitty graphics, or is behind tmux or screen. |
 
 # EXAMPLES
 
@@ -66,7 +65,7 @@ The file being looked at (at most 64 MiB) and its decoded pixels while decoding;
 
 # COMPATIBILITY
 
-Linux. Kitty graphics terminals. Not inside tmux or GNU screen. Command syntax and output are experimental.
+Linux. Command syntax and output are experimental.
 
 # LIMITATIONS
 

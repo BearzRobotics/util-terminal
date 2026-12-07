@@ -14,7 +14,7 @@ As part of the multicall binary: `util-terminal vview [OPTIONS] ...`. The standa
 
 # DESCRIPTION
 
-**vview** shows a list of videos on the left. For the selected one it shows the length, size, container, video and audio streams and title on the right, and under them a strip of six frames taken evenly through the video (Kitty graphics). Enter plays the video with the same player as vplay(1).
+**vview** shows a list of videos on the left. For the selected one it shows the length, size, container, video and audio streams and title on the right, and under them a strip of six frames taken evenly through the video (Kitty, iTerm2 or Sixel graphics, else made of characters, as also inside tmux and screen). Enter plays the video with the same player as vplay(1).
 
 The videos come from the operands (files, or directories whose video files are listed; **-r** descends into subdirectories), or, with no operand, from standard input when it is not a terminal (one name per line, or NUL separated with **-0**), or from the current directory. Piping works as with any list: `tvgrep --min-duration=600 -r ~/Videos | tvview`. With **--from-json**, standard input is the JSON that vinfo(1) or vgrep(1) wrote with **--json**; the details are then taken from it and nothing is probed until you press Enter.
 
@@ -55,7 +55,6 @@ Everything is drawn on the terminal's alternate screen, which is restored on exi
 | 2 | Invalid usage, or the JSON could not be read. |
 | 3 | ffmpeg or ffprobe is not installed (shown while browsing). |
 | 4 | The terminal could not be opened or read, or standard input could not be read. |
-| 5 | The terminal has no Kitty graphics, or is behind tmux or screen. |
 
 # EXAMPLES
 
@@ -77,7 +76,7 @@ One probe and one PNG of a few hundred KiB for each of at most about forty video
 
 # COMPATIBILITY
 
-Linux. Kitty graphics terminals. Not inside tmux or GNU screen. Command syntax and output are experimental.
+Linux. Command syntax and output are experimental.
 
 # LIMITATIONS
 

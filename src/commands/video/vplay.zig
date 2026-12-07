@@ -20,11 +20,12 @@ const Session = root.terminal.session.Session;
 const require = root.terminal.require;
 const frames_mod = root.media.video.frames;
 const transfer = root.terminal.transfer;
+const renderer = root.protocol.renderer;
 
 const help_text =
     \\Usage: vplay [OPTION]... FILE
-    \\Play a video in the terminal (Kitty graphics protocol; needs ffprobe and
-    \\ffmpeg from FFmpeg). There is no sound yet.
+    \\Play a video in the terminal: with Kitty graphics, else made of characters.
+    \\Needs ffprobe and ffmpeg from FFmpeg. There is no sound yet.
     \\
     \\  -w, --width=PX      widest frame sent, in pixels (default 640); larger
     \\                        frames look sharper and are slower to send
@@ -35,6 +36,7 @@ const help_text =
     \\      --medium=HOW    how frames travel: auto (default; shared memory if
     \\                        the terminal reads it, zlib over SSH, else
     \\                        inline), inline, zlib or shm
+    \\  -p, --protocol=NAME auto (default), kitty or ansi (characters)
     \\  -q, --quiet         do not print the summary at the end
     \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
     \\                        (1-60000, default 500)
@@ -45,7 +47,7 @@ const help_text =
     \\
     \\Exit status: 0 played to the end or quit with a key; 1 the video could not
     \\be played; 2 usage error; 3 ffmpeg or ffprobe is missing; 4 terminal I/O
-    \\error; 5 the terminal lacks Kitty graphics or refused a frame.
+    \\error; 5 the terminal lacks the protocol asked for, or refused a frame.
     \\
 ;
 
@@ -59,9 +61,11 @@ pub fn main(ctx: cli.Context) u8 {
     var loop = false;
     var quiet = false;
     var medium: transfer.Request = .auto;
+    var requested: ?renderer.Backend = null;
     var timeout_ms: i32 = 500;
 
-    var p = getopt.Parser.init(ctx, "w:r:s:lqt:", &.{
+    var p = getopt.Parser.init(ctx, "w:r:s:lqt:p:", &.{
+        .{ .name = "protocol", .arg = .required, .id = 'p' },
         .{ .name = "width", .arg = .required, .id = 'w' },
         .{ .name = "fps", .arg = .required, .id = 'r' },
         .{ .name = "start", .arg = .required, .id = 's' },
@@ -89,6 +93,10 @@ pub fn main(ctx: cli.Context) u8 {
             's' => start = frames_mod.parseTime(o.arg.?) orelse return badValue(ctx, o.arg.?),
             'l' => loop = true,
             'q' => quiet = true,
+            'p' => requested = if (std.mem.eql(u8, o.arg.?, "auto")) null else if (std.mem.eql(u8, o.arg.?, "kitty")) .kitty else if (std.mem.eql(u8, o.arg.?, "ansi")) .ansi else {
+                getopt.usageError(ctx, "invalid protocol: '{s}' (use auto, kitty or ansi)", .{o.arg.?});
+                return 2;
+            },
             1100 => medium = transfer.Request.parse(o.arg.?) orelse return badValue(ctx, o.arg.?),
             't' => {
                 timeout_ms = std.fmt.parseInt(i32, o.arg.?, 10) catch 0;
@@ -130,10 +138,6 @@ pub fn main(ctx: cli.Context) u8 {
 
     // What the terminal can do.
     const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
-    if (root.terminal.detect.passthroughFor(hints) != .none or hints.multiplexer != .none) {
-        cli.warn(ctx, "vplay does not work through tmux or screen yet (replies are not in order there)", .{});
-        return 5;
-    }
     const detected = root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms }) catch |e| switch (e) {
         error.Interrupted => return 130,
         else => {
@@ -141,7 +145,18 @@ pub fn main(ctx: cli.Context) u8 {
             return 4;
         },
     };
-    if (require.require(ctx, &detected, .kitty_graphics, .{})) |code| return code;
+    var display = renderer.Display.of(&detected);
+    // Sixel and iTerm2 pictures are too slow to be video.
+    if (display.backend != .kitty) display.backend = .ansi;
+    if (requested) |want| {
+        if (want == .kitty and hints.multiplexer != .none) {
+            cli.warn(ctx, "vplay cannot use Kitty graphics through tmux or screen", .{});
+            return 5;
+        }
+        if (want.protocol()) |proto| if (require.require(ctx, &detected, proto, .{ .allow_unknown = true })) |code| return code;
+        display.backend = want;
+    }
+    const characters = if (display.backend == .kitty) null else display.colors;
     const term = root.terminal.size.query(Io.File.stdout()) orelse root.terminal.size.Size{
         .cols = 80,
         .rows = 24,
@@ -149,7 +164,8 @@ pub fn main(ctx: cli.Context) u8 {
         .cell_height = root.terminal.size.default_cell_height,
         .cell_known = false,
     };
-    const lay = play.layout(video.width.?, video.height.?, .{ .cols = term.cols, .rows = term.rows, .cell_width = term.cell_width, .cell_height = term.cell_height, .cell_known = term.cell_known }, max_width);
+    var lay = play.layout(video.width.?, video.height.?, .{ .cols = term.cols, .rows = term.rows, .cell_width = term.cell_width, .cell_height = term.cell_height, .cell_known = term.cell_known }, max_width);
+    if (characters != null) lay = lay.inCharacters();
     const fps = play.chooseRate(fps_arg, video.fps, default_fps_limit);
 
     var session = Session.open(ctx.io) catch {
@@ -157,7 +173,7 @@ pub fn main(ctx: cli.Context) u8 {
         return 4;
     };
     var stats: Stats = .{};
-    const outcome = playLoop(ctx, &session, path, lay, fps, start, loop, timeout_ms, &stats, true, medium);
+    const outcome = playLoop(ctx, &session, path, lay, fps, start, loop, timeout_ms, &stats, true, medium, characters);
     session.close();
 
     if (!quiet) {
@@ -189,7 +205,7 @@ fn nowMs(io: Io, since: Io.Timestamp) f64 {
 /// Play `path` on `session`. With `alt_screen` the alternate screen is entered
 /// and left here; without it the caller owns the screen, which is cleared
 /// first and left cleared (only the picture is removed).
-pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play.Layout, fps: u32, start: f64, loop: bool, timeout_ms: i32, stats: *Stats, alt_screen: bool, medium: transfer.Request) Outcome {
+pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play.Layout, fps: u32, start: f64, loop: bool, timeout_ms: i32, stats: *Stats, alt_screen: bool, medium: transfer.Request, characters: ?renderer.ansi.Colors) Outcome {
     const o: kg.Options = .{ .mode = .none, .idle_timeout_ms = timeout_ms };
     // Differs from run to run, so two players (or a player and icat) never
     // replace each other's picture.
@@ -208,7 +224,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
     var reply_buf: [1024]u8 = undefined;
 
     const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
-    const method = (transfer.choose(session, ctx.gpa, medium, hints.ssh, true, timeout_ms) catch |e|
+    const method: transfer.Method = if (characters != null) .inline_data else (transfer.choose(session, ctx.gpa, medium, hints.ssh, true, timeout_ms) catch |e|
         return if (e == error.Interrupted) .interrupted else .io) orelse {
         cli.warn(ctx, "the terminal cannot take frames through the requested medium", .{});
         return .refused;
@@ -219,7 +235,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
     defer {
         var b: [128]u8 = undefined;
         var w = Io.Writer.fixed(&b);
-        kitty.writeDeleteImage(&w, picture_id, true, .none) catch {};
+        if (characters == null) kitty.writeDeleteImage(&w, picture_id, true, .none) catch {};
         session.write(w.buffered()) catch {};
         session.write(if (alt_screen) "\x1b[?25h\x1b[?1049l" else "\x1b[2J\x1b[H") catch {};
     }
@@ -310,6 +326,16 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
 
             req.clearRetainingCapacity();
             req.writer.writeAll("\x1b[H") catch return .failed;
+            if (characters) |colors| {
+                renderer.ansi.write(&req.writer, frame, lay.width, lay.height, colors, 0) catch return .failed;
+                session.write(req.written()) catch {
+                    outcome = .io;
+                    break :frame_loop;
+                };
+                stats.shown += 1;
+                n += 1;
+                continue;
+            }
             // Inline frames stay RGBA, as dkconsole's maintainers advised;
             // the other methods send RGB.
             var ready = transfer.Prepared.init(ctx.io, ctx.gpa, method, lay.width, lay.height, frame);

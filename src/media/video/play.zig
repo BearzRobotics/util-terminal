@@ -17,6 +17,15 @@ pub const Layout = struct {
     rows: u32,
     /// The box of `columns` by `rows` as the terminal is told it.
     side: size.Side = .{},
+
+    /// The same place on screen, with one pixel a column and two a row, for a
+    /// picture made of characters.
+    pub fn inCharacters(l: Layout) Layout {
+        var c = l;
+        c.width = l.columns;
+        c.height = l.rows * 2;
+        return c;
+    }
 };
 
 pub const Cells = struct { cols: u32, rows: u32, cell_width: u32, cell_height: u32, cell_known: bool = true };

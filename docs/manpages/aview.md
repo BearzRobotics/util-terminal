@@ -18,7 +18,7 @@ As part of the multicall binary: `util-terminal aview [OPTIONS] ...`. The standa
 
 **aview** shows a list of audio files on the left. For the selected file the right side shows its tags, stream data and cover picture. The bottom shows what is playing and how long it has been playing, and how many files are queued.
 
-Tags and stream data come from the same pure Zig reader as `ainfo`. The cover is the one `athumb` finds. It is drawn with Kitty graphics, and it is decoded in the image decoder's child process. Sound is decoded as `aplay` decodes it: WAV, FLAC and MP3 by the built-in decoders in a child process, anything else by ffmpeg if installed. It plays through miniaudio.
+Tags and stream data come from the same pure Zig reader as `ainfo`. The cover is the one `athumb` finds. It is drawn with Kitty, iTerm2 or Sixel graphics, else made of characters, and it is decoded in the image decoder's child process. Sound is decoded as `aplay` decodes it: WAV, FLAC and MP3 by the built-in decoders in a child process, anything else by ffmpeg if installed. It plays through miniaudio.
 
 Details and covers are read only for the file you stop on, after a short pause, and are kept for a while so going back is instant.
 
@@ -71,7 +71,7 @@ q, Esc
 : Play to a silent device that keeps real time. For testing; no sound is made.
 
 -t MS, --timeout=MS
-: Longest silence to wait for the terminal while detecting Kitty graphics (1-60000, default 500).
+: Longest silence to wait for the terminal while detecting how pictures can be drawn (1-60000, default 500).
 
 --help, --version
 : Print help or version to standard output and exit 0.
@@ -104,7 +104,7 @@ The list holds one small record per file. Details and covers of at most 24 files
 
 # COMPATIBILITY
 
-Linux. Covers need a terminal with Kitty graphics and are not drawn through tmux or GNU screen; everything else works there. While a file is being fed to the output, a slow decoder (ffmpeg starting) can delay a key press for a moment. There is no seeking, volume control or repeat yet. Keys and layout are experimental.
+Linux. Through tmux or GNU screen covers are made of characters. While a file is being fed to the output, a slow decoder (ffmpeg starting) can delay a key press for a moment. There is no seeking, volume control or repeat yet. Keys and layout are experimental.
 
 # SEE ALSO
 

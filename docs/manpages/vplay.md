@@ -12,13 +12,16 @@ As part of the multicall binary: `util-terminal vplay [OPTIONS] ...`. The standa
 
 # DESCRIPTION
 
-**vplay** shows a video in a terminal that supports the Kitty graphics protocol. ffprobe reads the size and frame rate, and **ffmpeg** (a child process, so the file is never parsed by this program) decodes, scales and converts the frames to raw RGBA on a pipe. Each frame is sent to the terminal as raw pixels under one image id, replacing the one before, and is followed by a question the terminal answers in order; the answer says the frame has been taken, so the player never runs ahead of the terminal. A frame that is a whole frame late when its turn comes is dropped, so the picture keeps its time. The video is shown on the alternate screen, which is restored when it ends.
+**vplay** shows a video in the terminal. In a terminal without the Kitty graphics protocol, and inside tmux or screen, each frame is made of characters, two pixels to a cell; what follows about sending and waiting applies to the Kitty protocol. ffprobe reads the size and frame rate, and **ffmpeg** (a child process, so the file is never parsed by this program) decodes, scales and converts the frames to raw RGBA on a pipe. Each frame is sent to the terminal as raw pixels under one image id, replacing the one before, and is followed by a question the terminal answers in order; the answer says the frame has been taken, so the player never runs ahead of the terminal. A frame that is a whole frame late when its turn comes is dropped, so the picture keeps its time. The video is shown on the alternate screen, which is restored when it ends.
 
 Raw pixels are used because they need no decoding in the terminal; PNG frames would make some terminals decode each frame in a separate process. The default frame width of 640 pixels is a compromise; **ttest bench** shows what your terminal can take, and **--width** changes it.
 
 There is **no sound** yet. The picture is shown at the size that fits the terminal, keeping the aspect ratio; the terminal scales the frames up to it.
 
 # OPTIONS
+
+-p, --protocol=NAME
+: `auto` (default), `kitty` or `ansi` (characters).
 
 -w PX, --width=PX
 : The widest frame sent, in pixels (16-7680, default 640). A larger frame is sharper and slower to send.
@@ -59,7 +62,7 @@ Keys: **q**, **Esc** or **Ctrl-C** quit; **space** pauses and resumes.
 | 2 | Invalid usage. |
 | 3 | ffmpeg or ffprobe is not installed. |
 | 4 | The terminal could not be opened or read. |
-| 5 | The terminal has no Kitty graphics, is behind tmux or screen, or refused a frame. |
+| 5 | The terminal lacks the protocol asked for, or refused a frame. |
 
 # EXAMPLES
 
@@ -79,7 +82,7 @@ One frame buffer (width x height x 4 bytes, 900 KiB at the default size) plus it
 
 # COMPATIBILITY
 
-Linux. Kitty graphics terminals that take raw RGBA frames (Kitty, Ghostty, WezTerm, Konsole). Not inside tmux or GNU screen yet. Command syntax and output are experimental.
+Linux. Kitty graphics frames need a terminal that takes raw RGBA (Kitty, Ghostty, WezTerm, Konsole). Character frames are not paced by the terminal, so over a slow connection they fall behind. Command syntax and output are experimental.
 
 # LIMITATIONS
 

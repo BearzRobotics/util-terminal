@@ -15,14 +15,14 @@ const browse = root.media.video.browse;
 const renderer = root.protocol.renderer;
 const size_mod = root.terminal.size;
 const Session = root.terminal.session.Session;
-const require = root.terminal.require;
 
 const help_text =
     \\Usage: iview [OPTION]... [FILE|DIRECTORY]...
-    \\Browse images: a list, the selected image's details and a preview (Kitty
-    \\graphics). Enter shows the image as large as the terminal allows. With no
-    \\operand, names are read from standard input, one per line, when it is not
-    \\a terminal; otherwise the current directory is used.
+    \\Browse images: a list, the selected image's details and a preview (Kitty,
+    \\iTerm2 or Sixel graphics, else characters). Enter shows the image as large
+    \\as the terminal allows. With no operand, names are read from standard
+    \\input, one per line, when it is not a terminal; otherwise the current
+    \\directory is used.
     \\
     \\  -r, --recursive     descend into directories
     \\  -0, --null          names on standard input end with NUL, not newline
@@ -38,8 +38,7 @@ const help_text =
     \\to go back.
     \\
     \\Exit status: 0 quit normally; 1 nothing to browse; 2 usage error; 4
-    \\terminal I/O error; 5 the terminal lacks Kitty graphics or is behind tmux
-    \\or screen.
+    \\terminal I/O error.
     \\
 ;
 
@@ -76,6 +75,7 @@ const Entry = struct {
 };
 
 const App = struct {
+    display: renderer.Display = .{},
     ctx: cli.Context,
     session: *Session,
     entries: []Entry,
@@ -275,7 +275,7 @@ const App = struct {
         var data: []const u8 = e.rgba;
         var small: ?[]u8 = null;
         defer if (small) |b| a.ctx.gpa.free(b);
-        if (a.term.cell_known) {
+        if (a.term.cell_known and a.display.backend == .kitty) {
             const box_w = cells.cols * a.term.cell_width;
             const box_h = cells.rows * a.term.cell_height;
             const fit = image.scale.fit(pw, ph, box_w, box_h);
@@ -290,13 +290,22 @@ const App = struct {
         }
         const side = size_mod.oneSide(e.width, e.height, .{ .cols = cells.cols, .rows = cells.rows }, a.term.cell_width, a.term.cell_height, a.term.cell_known);
         try w.print("\x1b[{d};{d}H", .{ row, x });
-        renderer.render(w, .kitty, .{ .rgba = .{ .width = pw, .height = ph, .data = data } }, .{ .columns = side.columns, .rows = side.rows, .keep_cursor = true }) catch {};
+        renderer.render(w, a.display.backend, .{ .rgba = .{ .width = pw, .height = ph, .data = data } }, .{
+            .columns = side.columns,
+            .rows = side.rows,
+            .keep_cursor = true,
+            .gpa = a.ctx.gpa,
+            .cell_width = a.term.cell_width,
+            .cell_height = a.term.cell_height,
+            .colors = a.display.colors,
+            .column = x - 1,
+        }) catch {};
     }
 
     fn redraw(a: *App, full: bool) void {
         var w: Io.Writer.Allocating = .init(a.ctx.gpa);
         defer w.deinit();
-        renderer.clear(&w.writer, .kitty, .none) catch {};
+        renderer.clear(&w.writer, a.display.backend, .none) catch {};
         if (full) w.writer.writeAll("\x1b[2J") catch {};
         a.drawList(&w.writer) catch return;
         a.drawStatus(&w.writer, "j/k move  / filter  Enter view  q quit") catch return;
@@ -313,7 +322,7 @@ const App = struct {
             a.load(e);
             var w: Io.Writer.Allocating = .init(a.ctx.gpa);
             defer w.deinit();
-            renderer.clear(&w.writer, .kitty, .none) catch {};
+            renderer.clear(&w.writer, a.display.backend, .none) catch {};
             w.writer.writeAll("\x1b[2J") catch {};
             if (e.ok) a.drawPicture(&w.writer, e, 1, 1, a.term.cols, a.term.rows -| 2) catch {};
             var title: [300]u8 = undefined;
@@ -459,10 +468,6 @@ pub fn main(ctx: cli.Context) u8 {
     }.less);
 
     const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
-    if (root.terminal.detect.passthroughFor(hints) != .none or hints.multiplexer != .none) {
-        cli.warn(ctx, "iview does not work through tmux or screen yet", .{});
-        return 5;
-    }
     const detected = root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms }) catch |e| switch (e) {
         error.Interrupted => return 130,
         else => {
@@ -470,14 +475,13 @@ pub fn main(ctx: cli.Context) u8 {
             return 4;
         },
     };
-    if (require.require(ctx, &detected, .kitty_graphics, .{})) |code| return code;
 
     var session = Session.open(ctx.io) catch {
         cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
     };
     defer session.close();
-    var app: App = .{ .ctx = ctx, .session = &session, .entries = list.items };
+    var app: App = .{ .ctx = ctx, .session = &session, .entries = list.items, .display = renderer.Display.of(&detected) };
     defer app.visible.deinit(ctx.gpa);
     defer for (app.entries) |*e| {
         if (e.arena) |*ar| ar.deinit();

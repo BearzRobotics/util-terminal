@@ -87,6 +87,19 @@ pub fn select(c: *const caps.Capabilities, requested: ?Backend) Selection {
     unreachable;
 }
 
+/// How a full-screen program draws: it places pictures itself and does not
+/// wrap them for a multiplexer.
+pub const Display = struct {
+    backend: Backend = .kitty,
+    colors: ansi.Colors = .palette,
+
+    pub fn of(c: *const caps.Capabilities) Display {
+        var b = select(c, null).backend;
+        if (b == .kitty and c.hints.multiplexer != .none) b = .ansi;
+        return .{ .backend = b, .colors = colorsFor(c.hints) };
+    }
+};
+
 /// The colours characters are drawn in: all of them where the environment
 /// says the terminal has them, else the 256-colour palette.
 pub fn colorsFor(hints: caps.Hints) ansi.Colors {

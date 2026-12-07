@@ -19,14 +19,13 @@ const format = root.media.image.format;
 const renderer = root.protocol.renderer;
 const size_mod = root.terminal.size;
 const Session = root.terminal.session.Session;
-const require = root.terminal.require;
 const vplay = @import("vplay.zig");
 
 const help_text =
     \\Usage: vview [OPTION]... [FILE|DIRECTORY]...
     \\       vview [OPTION]... --from-json
     \\Browse videos: a list, the selected video's details and a strip of frames
-    \\from it (Kitty graphics; needs ffprobe and ffmpeg from FFmpeg). Enter plays
+    \\from it (needs ffprobe and ffmpeg from FFmpeg). Enter plays
     \\the video. With no operand, names are read from standard input, one per
     \\line, when it is not a terminal; otherwise the current directory is used.
     \\
@@ -45,8 +44,7 @@ const help_text =
     \\q or Esc quit. While playing: q or Esc stop, space pauses.
     \\
     \\Exit status: 0 quit normally; 1 nothing to browse; 2 usage error; 3 ffmpeg
-    \\or ffprobe is missing; 4 terminal I/O error; 5 the terminal lacks Kitty
-    \\graphics or is behind tmux or screen.
+    \\or ffprobe is missing; 4 terminal I/O error.
     \\
 ;
 
@@ -76,6 +74,7 @@ const Entry = struct {
 };
 
 const App = struct {
+    display: renderer.Display = .{},
     ctx: cli.Context,
     session: *Session,
     entries: []Entry,
@@ -289,7 +288,23 @@ const App = struct {
         const cells = browse.previewCells(sz.width, sz.height, a.term.cell_width, a.term.cell_height, @intCast(pane_w), free_rows);
         const side = size_mod.oneSide(sz.width, sz.height, .{ .cols = cells.cols, .rows = cells.rows }, a.term.cell_width, a.term.cell_height, a.term.cell_known);
         try w.print("\x1b[{d};{d}H", .{ row, x });
-        renderer.render(w, .kitty, .{ .file = .{ .data = png, .format = .png } }, .{ .columns = side.columns, .rows = side.rows, .keep_cursor = true }) catch {};
+        const options: renderer.Options = .{
+            .columns = side.columns,
+            .rows = side.rows,
+            .keep_cursor = true,
+            .gpa = a.ctx.gpa,
+            .cell_width = a.term.cell_width,
+            .cell_height = a.term.cell_height,
+            .colors = a.display.colors,
+            .column = x - 1,
+        };
+        renderer.render(w, a.display.backend, .{ .file = .{ .data = png, .format = .png } }, options) catch |e| {
+            // Only Kitty and iTerm2 read PNG themselves.
+            if (e != error.UnsupportedFormat) return;
+            const loaded = root.media.image.load.fromBytes(a.ctx.gpa, png) catch return;
+            defer loaded.pixels.deinit(a.ctx.gpa);
+            renderer.render(w, a.display.backend, .{ .rgba = .{ .width = @intCast(loaded.pixels.width), .height = @intCast(loaded.pixels.height), .data = loaded.pixels.rgba } }, options) catch {};
+        };
     }
 
     fn flush(a: *App, w: *Io.Writer.Allocating) void {
@@ -301,7 +316,7 @@ const App = struct {
     fn redraw(a: *App, full: bool) void {
         var w: Io.Writer.Allocating = .init(a.ctx.gpa);
         defer w.deinit();
-        renderer.clear(&w.writer, .kitty, .none) catch {};
+        renderer.clear(&w.writer, a.display.backend, .none) catch {};
         a.drawFrame(&w.writer, full) catch return;
         a.flush(&w);
     }
@@ -317,10 +332,12 @@ const App = struct {
             a.setMessage("{s}: has no video to play", .{std.fs.path.basename(e.path)});
             return .failed;
         };
-        const lay = play.layout(v.width.?, v.height.?, .{ .cols = a.term.cols, .rows = a.term.rows, .cell_width = a.term.cell_width, .cell_height = a.term.cell_height, .cell_known = a.term.cell_known }, a.max_width);
+        var lay = play.layout(v.width.?, v.height.?, .{ .cols = a.term.cols, .rows = a.term.rows, .cell_width = a.term.cell_width, .cell_height = a.term.cell_height, .cell_known = a.term.cell_known }, a.max_width);
         const fps = play.chooseRate(null, v.fps, 30);
         var stats: vplay.Stats = .{};
-        const out = vplay.playLoop(a.ctx, a.session, e.path, lay, fps, 0, false, a.timeout_ms, &stats, false, .auto);
+        const characters = if (a.display.backend == .kitty) null else a.display.colors;
+        if (characters != null) lay = lay.inCharacters();
+        const out = vplay.playLoop(a.ctx, a.session, e.path, lay, fps, 0, false, a.timeout_ms, &stats, false, .auto, characters);
         switch (out) {
             .refused => a.setMessage("the terminal refused a frame", .{}),
             .no_ffmpeg => a.setMessage("ffmpeg not found", .{}),
@@ -433,10 +450,6 @@ pub fn main(ctx: cli.Context) u8 {
 
     // The terminal.
     const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
-    if (root.terminal.detect.passthroughFor(hints) != .none or hints.multiplexer != .none) {
-        cli.warn(ctx, "vview does not work through tmux or screen yet", .{});
-        return 5;
-    }
     const detected = root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms }) catch |e| switch (e) {
         error.Interrupted => return 130,
         else => {
@@ -444,14 +457,13 @@ pub fn main(ctx: cli.Context) u8 {
             return 4;
         },
     };
-    if (require.require(ctx, &detected, .kitty_graphics, .{})) |code| return code;
 
     var session = Session.open(ctx.io) catch {
         cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
     };
     defer session.close();
-    var app: App = .{ .ctx = ctx, .session = &session, .entries = list.items, .max_width = max_width, .timeout_ms = timeout_ms };
+    var app: App = .{ .ctx = ctx, .session = &session, .entries = list.items, .display = renderer.Display.of(&detected), .max_width = max_width, .timeout_ms = timeout_ms };
     defer app.visible.deinit(ctx.gpa);
     defer for (app.entries) |*e| {
         if (e.arena) |*ar| ar.deinit();

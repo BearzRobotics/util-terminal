@@ -21,7 +21,6 @@ const browse = root.media.video.browse;
 const renderer = root.protocol.renderer;
 const size_mod = root.terminal.size;
 const Session = root.terminal.session.Session;
-const require = root.terminal.require;
 
 const help_text =
     \\Usage: aview [OPTION]... [FILE|DIRECTORY]...
@@ -50,8 +49,8 @@ const help_text =
     \\the queue, c clears the queue; space or p pauses, n plays the next in the
     \\queue, s stops; q or Esc quits.
     \\
-    \\Cover pictures need a terminal with Kitty graphics and are not drawn
-    \\through tmux or screen; everything else works there.
+    \\Cover pictures are drawn with Kitty, iTerm2 or Sixel graphics, else made of
+    \\characters.
     \\
     \\Exit status: 0 quit normally; 1 nothing to browse; 2 usage error; 4
     \\terminal I/O error.
@@ -148,6 +147,7 @@ const App = struct {
     message_len: usize = 0,
     cached: usize = 0,
     covers: bool,
+    display: renderer.Display = .{},
     null_device: bool,
     term: size_mod.Size = undefined,
     player: ?Player = null,
@@ -506,7 +506,16 @@ const App = struct {
         const cells = browse.previewCells(c.w, c.h, a.term.cell_width, a.term.cell_height, @intCast(pane_w), @min(free_rows, 18));
         const side = size_mod.oneSide(c.w, c.h, .{ .cols = cells.cols, .rows = cells.rows }, a.term.cell_width, a.term.cell_height, a.term.cell_known);
         try w.print("\x1b[{d};{d}H", .{ row, x });
-        renderer.render(w, .kitty, .{ .rgba = .{ .width = c.w, .height = c.h, .data = c.rgba } }, .{ .columns = side.columns, .rows = side.rows, .keep_cursor = true }) catch {};
+        renderer.render(w, a.display.backend, .{ .rgba = .{ .width = c.w, .height = c.h, .data = c.rgba } }, .{
+            .columns = side.columns,
+            .rows = side.rows,
+            .keep_cursor = true,
+            .gpa = a.ctx.gpa,
+            .cell_width = a.term.cell_width,
+            .cell_height = a.term.cell_height,
+            .colors = a.display.colors,
+            .column = x - 1,
+        }) catch {};
     }
 
     fn flush(a: *App, w: *Io.Writer.Allocating) void {
@@ -518,7 +527,7 @@ const App = struct {
     fn redraw(a: *App, full: bool) void {
         var w: Io.Writer.Allocating = .init(a.ctx.gpa);
         defer w.deinit();
-        if (a.covers) renderer.clear(&w.writer, .kitty, .none) catch {};
+        if (a.covers) renderer.clear(&w.writer, a.display.backend, .none) catch {};
         a.drawFrame(&w.writer, full) catch return;
         a.flush(&w);
     }
@@ -626,19 +635,13 @@ pub fn main(ctx: cli.Context) u8 {
         }
     }.less);
 
-    // Covers need Kitty graphics, outside a multiplexer; the rest does not.
-    var covers = !no_cover;
-    var note: ?[]const u8 = null;
+    // Cover pictures are drawn however the terminal can.
+    var display: renderer.Display = .{};
+    const covers = !no_cover;
     if (covers) {
         const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
-        if (root.terminal.detect.passthroughFor(hints) != .none or hints.multiplexer != .none) {
-            covers = false;
-            note = "no cover pictures: not drawn through tmux or screen";
-        } else if (root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms })) |detected| {
-            if (!require.allowed(&detected, .kitty_graphics, .{})) {
-                covers = false;
-                note = "no cover pictures: the terminal lacks Kitty graphics";
-            }
+        if (root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms })) |detected| {
+            display = renderer.Display.of(&detected);
         } else |e| switch (e) {
             error.Interrupted => return 130,
             else => {
@@ -653,14 +656,13 @@ pub fn main(ctx: cli.Context) u8 {
         return 4;
     };
     defer session.close();
-    var app: App = .{ .ctx = ctx, .session = &session, .entries = list.items, .covers = covers, .null_device = null_device };
+    var app: App = .{ .ctx = ctx, .session = &session, .entries = list.items, .covers = covers, .display = display, .null_device = null_device };
     defer app.visible.deinit(ctx.gpa);
     defer app.queue.items.deinit(ctx.gpa);
     defer app.stop();
     defer for (app.entries) |*e| {
         if (e.arena) |*ar| ar.deinit();
     };
-    if (note) |n| app.setMessage("{s}", .{n});
     app.refilter();
     app.readSize();
 
