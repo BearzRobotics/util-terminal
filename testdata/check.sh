@@ -45,5 +45,8 @@ $bin/tathumb -o "$work/c.png" testdata/audio/cover.mp3 && cmp -s "$work/c.png" t
 thumb=$(XDG_CACHE_HOME="$work/cache" $bin/tithumb -s normal testdata/image/big.png 2>&1)
 want "ithumb size" "$($bin/tiinfo "$thumb" 2>&1)" "size: +128 x 96"
 want "ithumb in cache" "$thumb" "$work/cache/thumbnails/normal/[0-9a-f]{32}\\.png"
+want "unicode inspect" "$($bin/tunicode U+2192 2>&1)" "RIGHTWARDS ARROW$"
+want "unicode search" "$($bin/tunicode euro sign 2>&1)" "^U\+20AC"
+printf '\033' | $bin/tunicode 2>&1 | LC_ALL=C grep -q "$(printf '\033')" && { echo "FAIL unicode wrote a control character"; fail=1; }
 [ $fail = 0 ] && echo "all test files read as expected"
 exit $fail

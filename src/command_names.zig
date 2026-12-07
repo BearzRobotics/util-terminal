@@ -32,6 +32,7 @@ pub const entries = [_]Entry{
     .{ .name = "pview", .exe = "tpview" },
     .{ .name = "pcat", .exe = "tpcat" },
     .{ .name = "pconvert", .exe = "tpconvert" },
+    .{ .name = "unicode", .exe = "tunicode" },
     .{ .name = "detect", .exe = "tdetect" },
     .{ .name = "test", .exe = "ttest" },
 };

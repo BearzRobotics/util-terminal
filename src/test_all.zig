@@ -52,6 +52,7 @@ test {
     _ = @import("terminal/require.zig");
     _ = @import("terminal/size.zig");
     _ = @import("commands/image/icat.zig");
+    _ = @import("commands/terminal/unicode.zig");
     _ = @import("commands/terminal/detect.zig");
     _ = @import("commands/terminal/test.zig");
     _ = @import("terminal/verify/kitty_graphics.zig");
@@ -73,6 +74,7 @@ test {
     _ = @import("media/document/from_images.zig");
     _ = @import("media/child_limit.zig");
     _ = @import("tui/flow.zig");
+    _ = @import("unicode/names.zig");
     _ = @import("protocol/graphics/ansi.zig");
     _ = @import("protocol/graphics/sixel.zig");
     _ = @import("protocol/graphics/iterm2.zig");

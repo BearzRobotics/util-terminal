@@ -38,6 +38,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "pdfrender", .module = pdfrender.module("pdfrender") },
         .{ .name = "canvas", .module = pdfrender.module("canvas") },
         .{ .name = "imgcodec", .module = pdfrender.module("imgcodec") },
+        .{ .name = "unicode_names", .module = b.createModule(.{ .root_source_file = b.path("third_party/unicode/names.tsv.gz") }) },
     }) catch @panic("OOM");
 
     // The audio C code (decoders and output), built once and linked into every executable.
@@ -72,6 +73,7 @@ pub fn build(b: *std.Build) void {
     lib.addImport("pdfrender", pdfrender.module("pdfrender"));
     lib.addImport("canvas", pdfrender.module("canvas"));
     lib.addImport("imgcodec", pdfrender.module("imgcodec"));
+    lib.addAnonymousImport("unicode_names", .{ .root_source_file = b.path("third_party/unicode/names.tsv.gz") });
 
     // Individual executables.
     if (mode != .multicall) for (selected) |name| {

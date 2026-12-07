@@ -38,6 +38,10 @@ pub const terminal = struct {
 
 /// Media decoding and inspection, independent of any terminal protocol.
 /// Pieces of full-screen interfaces.
+pub const unicode = struct {
+    pub const names = @import("unicode/names.zig");
+};
+
 pub const tui = struct {
     pub const input = @import("tui/input.zig");
     pub const screen = @import("tui/screen.zig");
