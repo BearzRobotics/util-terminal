@@ -351,10 +351,11 @@ pub fn addition(gpa: Allocator, bytes: []const u8, password: []const u8, marks: 
 
 // ---- painting ----
 
-pub const Look = enum { marked, noted, cursor };
+pub const Look = enum { marked, noted, cursor, tab };
 
 /// Paint `rects` onto a picture of the page. A noted mark also gets a tab in
-/// the left margin; the cursor is blue.
+/// the left margin; the cursor is blue. `tab` is the margin tab alone, for
+/// annotations in the PDF: the renderer has drawn those already.
 pub fn paint(rgba: []u8, width: u32, height: u32, rects: []const Rect, look: Look) void {
     std.debug.assert(rgba.len == @as(usize, width) * height * 4);
     const tint: [3]u8 = if (look == .cursor) .{ 150, 190, 255 } else .{ 255, 240, 90 };
@@ -368,12 +369,12 @@ pub fn paint(rgba: []u8, width: u32, height: u32, rects: []const Rect, look: Loo
         var y = y0;
         while (y < y1) : (y += 1) {
             var x = x0;
-            while (x < x1) : (x += 1) {
+            while (look != .tab and x < x1) : (x += 1) {
                 const px = rgba[(y * width + x) * 4 ..][0..3];
                 for (px, tint) |*c, t| c.* = @intCast(@as(u16, c.*) * t / 255);
                 if (look == .cursor and y + 2 >= y1) px.* = .{ 30, 90, 220 };
             }
-            if (look == .noted and n == 0) {
+            if ((look == .noted or look == .tab) and n == 0) {
                 var m: usize = x0 -| 8;
                 while (m < x0 -| 3) : (m += 1) rgba[(y * width + m) * 4 ..][0..3].* = .{ 230, 120, 0 };
             }

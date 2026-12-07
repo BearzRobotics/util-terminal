@@ -511,12 +511,16 @@ const App = struct {
 
     fn paintDecor(a: *App, rgba: []u8, width: u32, height: u32, page: usize) void {
         const corner = [_]notes.Rect{.{ .x0 = 0.03, .y0 = 0.02, .x1 = 0.06, .y1 = 0.04 }};
-        for ([_][]const notes.Mark{ a.marksInPdf(page), a.marks.items }) |set| {
-            for (set) |m| {
-                if (m.page != page) continue;
-                const look: notes.Look = if (m.note.len > 0) .noted else .marked;
-                notes.paint(rgba, width, height, if (m.rects.len > 0) m.rects else &corner, look);
-            }
+        // Annotations in the PDF are part of the drawn page: only point out
+        // those that carry a note.
+        for (a.marksInPdf(page)) |m| {
+            if (m.page != page or m.note.len == 0) continue;
+            notes.paint(rgba, width, height, if (m.rects.len > 0) m.rects else &corner, .tab);
+        }
+        for (a.marks.items) |m| {
+            if (m.page != page) continue;
+            const look: notes.Look = if (m.note.len > 0) .noted else .marked;
+            notes.paint(rgba, width, height, if (m.rects.len > 0) m.rects else &corner, look);
         }
         const sel = a.select orelse return;
         if (sel.page != page) return;
