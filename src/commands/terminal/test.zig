@@ -18,8 +18,8 @@ const Session = @import("../../terminal/session.zig").Session;
 const SessionError = @import("../../terminal/session.zig").Error;
 const root = @import("../../root.zig");
 
+/// Printed after the usage line, which names the program as it was run.
 const help_text =
-    \\Usage: test [OPTION]... [graphics]
     \\Exercise terminal features and report whether each one works.
     \\
     \\Unlike detect, which asks what the terminal claims to support, test makes
@@ -28,6 +28,7 @@ const help_text =
     \\
     \\  graphics            Kitty graphics protocol features
     \\  keyboard            Kitty keyboard protocol and input modes
+    \\  mouse               mouse reporting modes (1000, 1002, 1003, 1006)
     \\  screen              cursor movement, tabs, wrapping, scroll regions,
     \\                        alternate screen (checked by asking for the cursor)
     \\  charset             how many cells characters take (wide, combining, emoji)
@@ -35,8 +36,10 @@ const help_text =
     \\  bench               sends raw video-style frames at four sizes and reports
     \\                        how many frames per second the terminal takes
     \\
-    \\With no group, graphics, keyboard, screen and charset run; visual needs a person and bench
-    \\takes some seconds and draws; both only run when named.
+    \\Several groups may be named; each runs once and all share one report.
+    \\With no group, graphics, keyboard, mouse, screen and charset run; visual
+    \\needs a person and bench takes some seconds and draws, so both only run
+    \\when named.
     \\
     \\  -j, --json          write a JSON array of {"name","result","message"}
     \\  -t, --timeout=MS    wait at most MS milliseconds of silence for a reply
@@ -62,8 +65,9 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
-            getopt.version_id => return if (cli.writeStdout(ctx.io, "test (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
+            getopt.help_id => return if (cli.writeStdout(ctx.io, "Usage: ") and cli.writeStdout(ctx.io, ctx.name) and
+                cli.writeStdout(ctx.io, " [OPTION]... [GROUP]...\n") and cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.version_id => return if (cli.writeStdout(ctx.io, ctx.name) and cli.writeStdout(ctx.io, " (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'j' => as_json = true,
             't' => {
                 const ms = std.fmt.parseInt(i32, o.arg.?, 10) catch 0;
@@ -76,29 +80,14 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    const operands = p.operands.items;
-    if (operands.len > 1) {
-        getopt.usageError(ctx, "extra operand '{s}'", .{operands[1]});
-        return 2;
-    }
-    var want_graphics = true;
-    var want_keyboard = true;
-    var want_visual = false;
-    var want_bench = false;
-    var want_screen = true;
-    var want_charset = true;
-    if (operands.len == 1) {
-        want_graphics = std.mem.eql(u8, operands[0], "graphics");
-        want_keyboard = std.mem.eql(u8, operands[0], "keyboard");
-        want_screen = std.mem.eql(u8, operands[0], "screen");
-        want_charset = std.mem.eql(u8, operands[0], "charset");
-        want_visual = std.mem.eql(u8, operands[0], "visual");
-        want_bench = std.mem.eql(u8, operands[0], "bench");
-        if (!want_graphics and !want_keyboard and !want_visual and !want_bench and !want_screen and !want_charset) {
-            getopt.usageError(ctx, "unknown test group '{s}' (known: graphics, keyboard, screen, charset, visual, bench)", .{operands[0]});
+    var groups: Groups = .{};
+    for (p.operands.items) |operand| {
+        if (!groups.add(operand)) {
+            getopt.usageError(ctx, "unknown test group '{s}' (known: graphics, keyboard, mouse, screen, charset, visual, bench)", .{operand});
             return 2;
         }
     }
+    if (p.operands.items.len == 0) groups = Groups.default;
 
     const hints = caps.Hints.fromEnv(ctx, cli.getenv);
     var session = Session.open(ctx.io) catch |e| {
@@ -114,7 +103,7 @@ pub fn main(ctx: cli.Context) u8 {
     var rw = Io.Writer.fixed(&report);
     var rep: Report = .{ .w = &rw, .json = as_json };
     if (as_json) rw.writeByte('[') catch return 1;
-    const status = runGroups(ctx.gpa, &session, hints, timeout_ms, &rep, want_graphics, want_keyboard, want_screen, want_charset, want_visual, want_bench);
+    const status = runGroups(ctx.gpa, &session, hints, timeout_ms, &rep, groups);
     session.close();
     const result = status catch {
         cli.warn(ctx, "terminal I/O failed", .{});
@@ -128,29 +117,58 @@ pub fn main(ctx: cli.Context) u8 {
 
 const Status = enum { all_passed, some_failed, interrupted };
 
-fn runGroups(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report, graphics: bool, keyboard: bool, screen: bool, charset: bool, visual: bool, bench_group: bool) SessionError!Status {
+/// The test groups to run. They run in the order of the fields.
+const Groups = struct {
+    graphics: bool = false,
+    keyboard: bool = false,
+    mouse: bool = false,
+    screen: bool = false,
+    charset: bool = false,
+    visual: bool = false,
+    bench: bool = false,
+
+    const default: Groups = .{ .graphics = true, .keyboard = true, .mouse = true, .screen = true, .charset = true };
+
+    /// Select the group called `name`; false if there is none.
+    fn add(g: *Groups, name: []const u8) bool {
+        inline for (.{ "graphics", "keyboard", "mouse", "screen", "charset", "visual", "bench" }) |known| {
+            if (std.mem.eql(u8, name, known)) {
+                @field(g, known) = true;
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+fn runGroups(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report, g: Groups) SessionError!Status {
     var all = true;
-    if (graphics) switch (try runGraphics(session, hints, timeout_ms, out)) {
+    if (g.graphics) switch (try runGraphics(session, hints, timeout_ms, out)) {
         .all_passed => {},
         .some_failed => all = false,
         .interrupted => return .interrupted,
     };
-    if (keyboard) switch (try runKeyboard(session, timeout_ms, out)) {
+    if (g.keyboard) switch (try runKeyboard(session, timeout_ms, out)) {
         .all_passed => {},
         .some_failed => all = false,
         .interrupted => return .interrupted,
     };
-    if (screen or charset) switch (try runScreen(session, timeout_ms, out, screen, charset)) {
+    if (g.mouse) switch (try runMouse(session, timeout_ms, out)) {
         .all_passed => {},
         .some_failed => all = false,
         .interrupted => return .interrupted,
     };
-    if (visual) switch (try runVisual(session, hints, timeout_ms, out)) {
+    if (g.screen or g.charset) switch (try runScreen(session, timeout_ms, out, g.screen, g.charset)) {
         .all_passed => {},
         .some_failed => all = false,
         .interrupted => return .interrupted,
     };
-    if (bench_group) switch (try runBench(gpa, session, hints, timeout_ms, out)) {
+    if (g.visual) switch (try runVisual(session, hints, timeout_ms, out)) {
+        .all_passed => {},
+        .some_failed => all = false,
+        .interrupted => return .interrupted,
+    };
+    if (g.bench) switch (try runBench(gpa, session, hints, timeout_ms, out)) {
         .all_passed => {},
         .some_failed => all = false,
         .interrupted => return .interrupted,
@@ -305,6 +323,34 @@ fn runKeyboard(session: *Session, timeout_ms: i32, out: *Report) SessionError!St
     return if (all) .all_passed else .some_failed;
 }
 
+/// Set and reset each mouse reporting mode, reading it back with DECRQM.
+fn runMouse(session: *Session, timeout_ms: i32, out: *Report) SessionError!Status {
+    var buf: [1024]u8 = undefined;
+    var all = true;
+    const Mode = struct { number: u32, name: []const u8 };
+    const modes = [_]Mode{
+        .{ .number = 1000, .name = "mouse button events (1000) set/reset" },
+        .{ .number = 1002, .name = "mouse drag events (1002) set/reset" },
+        .{ .number = 1003, .name = "mouse all-motion events (1003) set/reset" },
+        .{ .number = 1006, .name = "mouse SGR coordinates (1006) set/reset" },
+    };
+    // 1000, 1002 and 1003 replace one another, so a check of one can switch
+    // off another that was on. Note what was on, and put it back at the end.
+    var was_on: [modes.len]bool = undefined;
+    inline for (modes, 0..) |m, i| {
+        was_on[i] = keyboard_checks.modeIsSet(session, timeout_ms, &buf, m.number) catch |e| return keyError(e);
+    }
+    inline for (modes) |m| {
+        const r = keyboard_checks.modeSetReset(session, timeout_ms, &buf, m.number) catch |e| return keyError(e);
+        out.add(m.name, r) catch return error.WriteFailed;
+        if (r.outcome != .pass) all = false;
+    }
+    inline for (modes, 0..) |m, i| {
+        if (was_on[i]) session.write(std.fmt.comptimePrint("\x1b[?{d}h", .{m.number})) catch |e| return keyError(e);
+    }
+    return if (all) .all_passed else .some_failed;
+}
+
 fn keyError(e: SessionError) SessionError!Status {
     return if (e == error.Interrupted) .interrupted else e;
 }
@@ -337,6 +383,7 @@ fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Repo
     const dependent = [_]Dependent{
         .{ .name = "kitty placement (a=p, 1x1 cells)", .run = &kitty_checks.place },
         .{ .name = "kitty placement with crop (x,y,w,h)", .run = &kitty_checks.placeCropped },
+        .{ .name = "kitty a second image leaves the first", .run = &kitty_checks.secondKeepsFirst },
         .{ .name = "kitty two images at once, delete one", .run = &kitty_checks.multipleImages },
         .{ .name = "kitty delete by id (a=d,d=I)", .run = &kitty_checks.deleteThenPlace },
     };
@@ -413,4 +460,14 @@ test "json report: one object per check, escaped, comma separated" {
     try rep.add("a", .{ .outcome = .pass, .message = "OK" });
     try rep.add("b\"", .{ .outcome = .no_reply });
     try t.expectEqualStrings("{\"name\":\"a\",\"result\":\"pass\",\"message\":\"OK\"},{\"name\":\"b\\\"\",\"result\":\"no_reply\",\"message\":\"\"}", w.buffered());
+}
+
+test "Groups: names add up, repeats are harmless, unknown names are refused" {
+    const t = std.testing;
+    var g: Groups = .{};
+    try t.expect(g.add("mouse") and g.add("graphics") and g.add("mouse"));
+    try t.expectEqual(Groups{ .graphics = true, .mouse = true }, g);
+    try t.expect(!g.add("clipboard"));
+    try t.expect(!g.add(""));
+    try t.expect(!g.add("default"));
 }

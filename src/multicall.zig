@@ -24,7 +24,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     const invoked = baseName(args[0]);
     if (commands.findByExe(enabled, invoked)) |found| {
-        ctx.name = found.name;
+        ctx.name = invoked;
         return cli.finish(ctx, found.run(ctx));
     }
 

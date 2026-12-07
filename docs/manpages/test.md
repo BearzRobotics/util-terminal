@@ -4,7 +4,7 @@ test - exercise terminal features and report whether each one works
 
 # SYNOPSIS
 
-    test [-j | --json] [-t MS | --timeout=MS] [graphics | keyboard | screen | charset | visual | bench]
+    test [-j | --json] [-t MS | --timeout=MS] [graphics | keyboard | mouse | screen | charset | visual | bench]...
 
     test --help | --version
 
@@ -33,7 +33,7 @@ Whatever a check created is deleted again. Placement checks show a one-cell imag
 ## Test groups
 
 graphics
-: Kitty graphics protocol features. Part of the default run. Checks: transmission of a PNG (`a=t`), placement of the stored image (`a=p`), placement with a crop (`x,y,w,h`), rejection of an unknown image id (a control), two images stored at once with one deleted, deletion by id (`a=d,d=I`).
+: Kitty graphics protocol features. Part of the default run. Checks: transmission of a PNG (`a=t`), placement of the stored image (`a=p`), placement with a crop (`x,y,w,h`), rejection of an unknown image id (a control), a second image that leaves the first in place, two images stored at once with one deleted, deletion by id (`a=d,d=I`).
 
 The terminal sends no reply to a delete, so the deletion check deletes the image and then tries to place it: the terminal must now answer with an error. The control check shows that the terminal does reject placements of images it does not have; a terminal that answers `OK` to everything fails the control.
 
@@ -52,7 +52,10 @@ bench
 keyboard
 : Kitty keyboard protocol and input modes. Checks: push and pop of the keyboard flags (`CSI > 1 u`, `CSI < u`, read back with `CSI ? u`), and set/reset of bracketed paste (mode 2004) and focus events (mode 1004), each read back with DECRQM. Every setting is put back as it was found.
 
-With no group, graphics, keyboard, screen and charset run; visual and bench only when named.
+mouse
+: Mouse reporting modes: set/reset of button events (mode 1000), drag events (1002), all-motion events (1003) and SGR coordinates (1006), each read back with DECRQM. Modes that were on are switched on again. No mouse input is needed or checked.
+
+Several groups may be named in one run: each runs once, in a fixed order, and all share one report (one JSON array with `--json`). With no group, graphics, keyboard, mouse, screen and charset run; visual and bench only when named.
 
 # OPTIONS
 
@@ -81,7 +84,7 @@ Each line starts with a result: `PASS`, `FAIL` (the terminal answered, but not a
 - **`screen`: tab stops or repeat character fail.** The terminal does not implement those sequences as xterm does (GNU screen). Programs that use them show wrong columns or missing text.
 - **`screen`: autowrap fails.** Long lines wrap early or late, or the last column cannot be used. Scroll regions that fail make editors and pagers redraw badly.
 - **`charset`: width failures.** The terminal and the application disagree about how many cells a character takes, so columns drift out of line. A failing emoji family means grapheme clustering (mode 2027) is off or unsupported: `detect` shows it. Wide characters failing is the serious case; accents, combining marks and zero-width characters failing show an older width table.
-- **Inside tmux or GNU screen.** The multiplexer answers the cursor and mode queries, so `screen`, `charset` and `keyboard` describe the multiplexer, not the terminal outside it. Run `test` outside it to test the terminal. Graphics checks go through to the terminal only with passthrough on (`set -g allow-passthrough on` in tmux).
+- **Inside tmux or GNU screen.** The multiplexer answers the cursor and mode queries, so `screen`, `charset`, `keyboard` and `mouse` describe the multiplexer, not the terminal outside it. Run `test` outside it to test the terminal. Graphics checks go through to the terminal only with passthrough on (`set -g allow-passthrough on` in tmux).
 - **`bench`.** Compare the sizes with the rate you need: a player that wants 30 frames a second must have a frame time under 33 ms. The paced lines count the frames dropped for being late.
 
 # EXIT STATUS
@@ -97,6 +100,7 @@ Each line starts with a result: `PASS`, `FAIL` (the terminal answered, but not a
 # EXAMPLES
 
     test graphics
+    ttest -j graphics keyboard mouse
 
 # SECURITY CONSIDERATIONS
 
@@ -113,6 +117,7 @@ Linux (tested). Tested terminals are listed in `docs/protocols/graphics.md`. Com
 # LIMITATIONS
 
 - The keyboard checks use a DA1 query to end each wait. Inside tmux or screen they talk to the multiplexer, not the terminal outside.
+- The check that a second image leaves the first shows that the terminal still holds both, not that the first placement stays on screen: the protocol has no way to ask. Two separate runs look the same to the terminal as one, apart from the ids chosen; reusing an id replaces the picture, as the protocol requires.
 - Placement, crop and transmission are checked by the terminal's `OK` reply only; whether the picture appears correctly is not verified by the `graphics` group; the `visual` group asks a person.
 - Outside a multiplexer a final DA1 query ends the wait as soon as the terminal has answered. Inside tmux the wrapped command may be answered later or never (needs `allow-passthrough on`), so the whole idle timeout is waited. Inside GNU screen the checks report NONE.
 

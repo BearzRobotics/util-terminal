@@ -70,6 +70,14 @@ pub fn kittyKeyboardPushPop(session: *Session, idle_timeout_ms: i32, buf: []u8) 
     return .{ .outcome = .pass };
 }
 
+/// Whether DEC private mode `mode` is on now; false if the terminal does not
+/// say.
+pub fn modeIsSet(session: *Session, idle_timeout_ms: i32, buf: []u8, comptime mode: u32) SessionError!bool {
+    const answer = (try ask(session, idle_timeout_ms, buf, comptime queries.decrqm(mode))) orelse return false;
+    const state = modeIn(answer, mode) orelse return false;
+    return state == .set or state == .permanently_set;
+}
+
 /// DEC private mode `mode`: set it, require DECRQM to say set, reset it,
 /// require DECRQM to say reset, then restore the original state.
 pub fn modeSetReset(session: *Session, idle_timeout_ms: i32, buf: []u8, comptime mode: u32) SessionError!Result {

@@ -161,6 +161,27 @@ pub fn placeUnknown(session: *Session, o: Options, buf: []u8) SessionError!Resul
 /// Second image id, for the multiple-images check.
 pub const second_id: u32 = 7003;
 
+/// Storing and placing a second image under its own id must not remove the
+/// first: both are placed, then each is placed again. Needs the first image
+/// stored by `transmit`. A reply only shows that the terminal still holds the
+/// image, not that its earlier placement is still on the screen.
+pub fn secondKeepsFirst(session: *Session, o: Options, buf: []u8) SessionError!Result {
+    const stored = try transmitId(session, o, buf, second_id);
+    if (stored.outcome != .pass) return stored;
+    defer deleteId(session, o, second_id) catch {};
+    const steps = [_]struct { image: u32, placement: u32 }{
+        .{ .image = check_id, .placement = place_id },
+        .{ .image = second_id, .placement = place_id },
+        .{ .image = check_id, .placement = crop_id },
+        .{ .image = second_id, .placement = crop_id },
+    };
+    for (steps) |st| {
+        const r = try placeWith(session, o, buf, st.image, .{ .placement_id = st.placement, .columns = 1, .rows = 1, .quiet = false }, st.placement);
+        if (r.outcome != .pass) return r;
+    }
+    return .{ .outcome = .pass };
+}
+
 /// Two images stored at once: store a second image, place both, delete the
 /// second, and require the first to still be placeable (deleting one image
 /// must not disturb another). Needs the first image stored by `transmit`.
