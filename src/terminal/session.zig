@@ -10,14 +10,46 @@
 //! would otherwise show up at the shell prompt.
 //!
 //! std.Io has no terminal-mode or poll facility in Zig 0.17.1 (checked in
-//! `lib/std/Io/File.zig`), so this file uses std.posix for tcgetattr,
-//! tcsetattr, poll and read, in the same spirit as util-core's sys.zig.
-//! POSIX only: other platforms get `error.Unsupported` from `open`.
+//! `lib/std/Io/File.zig`), so this file uses std.posix for poll and read, in
+//! the same spirit as util-core's sys.zig. POSIX only: other platforms get
+//! `error.Unsupported` from `open`.
+//!
+//! On Linux the terminal settings are read and written with the kernel's
+//! ioctls, not `std.posix.tcgetattr`. When libc is linked (it is, for audio),
+//! Zig 0.17.1 passes glibc the kernel's 44 byte `termios`, and glibc writes
+//! its own 60 byte one: 16 bytes past the end, over whatever the caller had on
+//! the stack. The kernel's ioctl matches the struct.
 
 const std = @import("std");
 const builtin = @import("builtin");
 const Io = std.Io;
 const posix = std.posix;
+const linux = std.os.linux;
+
+fn getAttr(fd: posix.fd_t, out: *posix.termios) bool {
+    if (builtin.os.tag != .linux) {
+        out.* = posix.tcgetattr(fd) catch return false;
+        return true;
+    }
+    while (true) switch (linux.errno(linux.tcgetattr(fd, out))) {
+        .SUCCESS => return true,
+        .INTR => continue,
+        else => return false,
+    };
+}
+
+/// Apply `settings` after output has drained, discarding unread input.
+fn setAttr(fd: posix.fd_t, settings: posix.termios) bool {
+    if (builtin.os.tag != .linux) {
+        posix.tcsetattr(fd, .FLUSH, settings) catch return false;
+        return true;
+    }
+    while (true) switch (linux.errno(linux.tcsetattr(fd, .FLUSH, &settings))) {
+        .SUCCESS => return true,
+        .INTR => continue,
+        else => return false,
+    };
+}
 
 pub const Error = error{
     /// No controlling terminal, or this platform is not supported.
@@ -38,20 +70,21 @@ pub const Session = struct {
         if (comptime builtin.os.tag == .windows or builtin.os.tag == .wasi) return error.Unsupported;
         const file = Io.Dir.openFileAbsolute(io, "/dev/tty", .{ .mode = .read_write }) catch return error.NoTerminal;
         errdefer file.close(io);
-        const saved = posix.tcgetattr(file.handle) catch return error.NoTerminal;
+        var saved: posix.termios = undefined;
+        if (!getAttr(file.handle, &saved)) return error.NoTerminal;
         var raw = saved;
         raw.lflag.ICANON = false;
         raw.lflag.ECHO = false;
         raw.lflag.ISIG = false;
         raw.cc[@backingInt(posix.V.MIN)] = 0;
         raw.cc[@backingInt(posix.V.TIME)] = 0;
-        posix.tcsetattr(file.handle, .FLUSH, raw) catch return error.NoTerminal;
+        if (!setAttr(file.handle, raw)) return error.NoTerminal;
         return .{ .file = file, .io = io, .saved = saved };
     }
 
     /// Restore the terminal and close it. Always call, typically via `defer`.
     pub fn close(s: *Session) void {
-        posix.tcsetattr(s.file.handle, .FLUSH, s.saved) catch {};
+        _ = setAttr(s.file.handle, s.saved);
         s.file.close(s.io);
     }
 
@@ -70,3 +103,16 @@ pub const Session = struct {
         return n;
     }
 };
+
+// This does not catch the overflow described at the top, which happens inside
+// std.posix.tcgetattr's own frame; that shows in ReleaseSafe builds, which
+// abort with "buffer overflow detected" when they open the terminal.
+test "terminal settings can be read and written back" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const t = std.testing;
+    const pty = Io.Dir.openFileAbsolute(t.io, "/dev/ptmx", .{ .mode = .read_write }) catch return error.SkipZigTest;
+    defer pty.close(t.io);
+    var settings: posix.termios = undefined;
+    try t.expect(getAttr(pty.handle, &settings));
+    try t.expect(setAttr(pty.handle, settings));
+}
