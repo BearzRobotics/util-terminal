@@ -14,14 +14,14 @@ As part of the multicall binary: `util-terminal icat FILE...`.
 
 # DESCRIPTION
 
-**icat** shows image files inside a terminal that supports a graphics protocol. It probes the terminal first (see detect(1)), chooses a protocol from what the terminal reports, and fails with a clear message if none can be used.
+**icat** shows image files inside a terminal. It probes the terminal first (see detect(1)) and uses the best way the terminal has: Kitty graphics, iTerm2 inline images, Sixel, or a picture made of characters, which any terminal with 256 colours can show.
 
-Current state: only the **Kitty graphics protocol** is implemented. PNG files are sent to the terminal undecoded (the protocol accepts them) when they are at most 8 megapixels and no larger than the terminal would show them; larger ones are decoded, shrunk and sent as raw pixels, because some terminals refuse big PNGs and a smaller picture is faster to send. JPEG, GIF (first frame only), BMP, QOI, TIFF, TGA, PCX and netpbm files are decoded first and sent as raw pixels. WebP is recognised but not supported. Sixel, iTerm2 inline images and the ANSI/Unicode fallback can be named but are not implemented.
+With the Kitty protocol, PNG files are sent to the terminal undecoded (the protocol accepts them) when they are at most 8 megapixels and no larger than the terminal would show them; larger ones are decoded, shrunk and sent as raw pixels, because some terminals refuse big PNGs and a smaller picture is faster to send. JPEG, GIF (first frame only), BMP, QOI, TIFF, TGA, PCX and netpbm files are decoded first and sent as raw pixels. WebP is recognised but not supported. The other ways scale the picture in icat itself (except that iTerm2 is given PNG, JPEG and GIF files as they are). Character pictures show two pixels a cell, in 24-bit colour when the environment says the terminal has it. Sixel is not chosen automatically inside tmux or screen, which claim it whether or not the terminal behind them has it; iTerm2 cannot be asked about and is chosen only when TERM_PROGRAM names iTerm2 or WezTerm.
 
 # OPTIONS
 
 -p NAME, --protocol=NAME
-: `auto` (default), `kitty`, `sixel`, `iterm2` or `ansi`. An explicit choice is never replaced by another protocol: if the terminal says it lacks that protocol, or the protocol is not implemented, icat stops with exit status 5. If the terminal merely gave no answer to the probe, an explicit choice is tried anyway; `auto` is not.
+: `auto` (default), `kitty`, `iterm2`, `sixel` or `ansi` (characters). An explicit choice is never replaced by another: if the terminal says it lacks that protocol, icat stops with exit status 5. If the terminal merely gave no answer to the probe, an explicit choice is tried anyway.
 
 -n, --natural
 : Do not shrink large images. By default an image larger than the terminal (rows minus one, by columns) is scaled down to fit, keeping its aspect ratio; smaller images keep their own size and are never enlarged. The terminal size and cell size come from the terminal (TIOCGWINSZ); if it reports no pixel size, a cell of 9x18 pixels is assumed, so the fit is approximate. If the size cannot be read at all, nothing is scaled.
@@ -67,7 +67,7 @@ Graphics escape codes go to standard output, followed by a newline per image. If
 | 1 | At least one file could not be read, was not a recognised or displayable image, or was damaged. The other files are still shown. |
 | 2 | Invalid command-line usage. |
 | 4 | Terminal or output I/O error, or standard output is not a terminal. |
-| 5 | The required graphics protocol is unavailable (the terminal lacks it, did not answer, or it is not implemented). Nothing is written to standard output. |
+| 5 | The protocol or medium asked for is unavailable. Nothing is written to standard output. |
 | 130 | Interrupted with Ctrl-C while probing. |
 
 # ENVIRONMENT
@@ -83,13 +83,13 @@ TERM, TERM_PROGRAM, COLORTERM, TMUX, STY, SSH_CONNECTION, SSH_TTY
 
     curl -s https://example.org/x.png | icat -
 
-    icat --protocol kitty image.png     # skip the "terminal did not answer" refusal
+    icat --protocol kitty image.png     # use Kitty even if the terminal did not answer
 
 # TMUX AND SCREEN
 
-Inside **tmux**, icat wraps every graphics command in tmux's passthrough envelope so it reaches the terminal outside tmux. tmux must allow this: add `set -g allow-passthrough on` to `tmux.conf`. Without it, `icat` refuses (the terminal outside is "unknown"); `-p kitty` forces the attempt but tmux discards the output. Because tmux does not know how tall an image is, icat gives the image an exact size in cells and moves the cursor past it itself. Very large images (several megabytes) have been seen drawn one row too high through tmux; see LIMITATIONS.
+Inside **tmux**, icat wraps every graphics command in tmux's passthrough envelope so it reaches the terminal outside tmux. tmux must allow this: add `set -g allow-passthrough on` to `tmux.conf`. Without it, `icat` draws with characters; `-p kitty` forces the attempt but tmux discards the output. Because tmux does not know how tall an image is, icat gives the image an exact size in cells and moves the cursor past it itself. Very large images (several megabytes) have been seen drawn one row too high through tmux; see LIMITATIONS.
 
-Inside **GNU screen**, graphics do not work: screen answers the capability queries itself and drops the graphics commands, so `icat` refuses (exit 5) and says it is running inside screen.
+Inside **GNU screen**, graphics protocols do not work, so `icat` draws with characters.
 
 # SECURITY CONSIDERATIONS
 
@@ -104,11 +104,10 @@ The whole input is held in memory (at most 64 MiB), plus a 4 KiB base64 chunk bu
 - A refusal by the terminal (for example a picture it cannot decode) is reported ("the terminal refused the picture", exit status 1) only when the terminal answers queries, is not behind tmux, and standard output is the terminal; elsewhere the picture may silently not appear. Each picture then costs one short round trip to the terminal.
 - No more than 8 megapixels are sent for one picture, even with `--natural`.
 - Through tmux, a 5 MB, 10000x5333 PNG was drawn one text row too high (small images were exact). Cause unknown; shrinking large images before sending is not implemented.
-- Sixel, iTerm2, the ANSI fallback, animation and WebP are not implemented.
+- Animation and WebP are not implemented. Sixel was checked in xterm and WezTerm, iTerm2 images in WezTerm only.
 - BMP: the decoder reads only 24-bit files with a V4 or V5 header and 32-bit bitfield files; the common 40-byte-header BMP is refused with "unsupported variant".
 - Pictures over 100 megapixels are refused.
 - Non-PNG formats are decoded in a forked child process on Linux so a decoder crash cannot end icat; on other systems, or where fork is forbidden, decoding runs in-process (docs/decisions/0003-image-decoding.md).
-- Not yet verified on a real terminal; see `docs/protocols/graphics.md`.
 
 # SEE ALSO
 

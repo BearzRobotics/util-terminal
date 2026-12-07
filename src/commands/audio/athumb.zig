@@ -12,14 +12,13 @@ const cover_mod = root.media.audio.cover;
 const browse = root.media.video.browse;
 const renderer = root.protocol.renderer;
 const size_mod = root.terminal.size;
-const require = root.terminal.require;
 
 const help_text =
     \\Usage: athumb [OPTION]... FILE
     \\Show the cover picture stored in an audio file's tags (FLAC, MP3, Ogg
-    \\Vorbis and Opus). On a terminal that supports Kitty graphics the picture
-    \\is drawn; otherwise (standard output redirected) its bytes are written
-    \\as they are in the file.
+    \\Vorbis and Opus). On a terminal the picture is drawn, with Kitty, iTerm2 or
+    \\Sixel graphics, else made of characters; otherwise (standard output
+    \\redirected) its bytes are written as they are in the file.
     \\
     \\  -o, --output=FILE   write the picture's bytes to FILE ('-' for standard
     \\                        output, which must not be a terminal)
@@ -33,7 +32,7 @@ const help_text =
     \\      --version       output version information and exit
     \\
     \\Exit status: 0 success; 1 no picture in the file, or it cannot be read or
-    \\decoded; 2 usage error; 4 output error; 5 the terminal lacks Kitty graphics.
+    \\decoded; 2 usage error; 4 output error.
     \\
 ;
 
@@ -137,10 +136,6 @@ pub fn main(ctx: cli.Context) u8 {
         return 1;
     }
     const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
-    if (root.terminal.detect.passthroughFor(hints) != .none or hints.multiplexer != .none) {
-        cli.warn(ctx, "athumb does not draw through tmux or screen; use --output FILE", .{});
-        return 5;
-    }
     const detected = root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms }) catch |e| switch (e) {
         error.Interrupted => return 130,
         else => {
@@ -148,7 +143,9 @@ pub fn main(ctx: cli.Context) u8 {
             return 4;
         },
     };
-    if (require.require(ctx, &detected, .kitty_graphics, .{})) |code| return code;
+    var backend = renderer.select(&detected, null).backend;
+    // athumb does not wrap graphics for a multiplexer.
+    if (backend == .kitty and hints.multiplexer != .none) backend = .ansi;
 
     const loaded = image.load.fromBytes(ctx.gpa, c.data) catch |e| {
         cli.warn(ctx, "{s}: the cover cannot be shown: {s}", .{ path, image.load.describe(e) });
@@ -164,7 +161,7 @@ pub fn main(ctx: cli.Context) u8 {
     var send: []const u8 = loaded.pixels.rgba;
     var small: ?[]u8 = null;
     defer if (small) |b| ctx.gpa.free(b);
-    if (term.cell_known) {
+    if (term.cell_known and backend == .kitty) {
         const fit = image.scale.fit(pw, ph, cells.cols * term.cell_width, cells.rows * term.cell_height);
         if (fit.width < pw and fit.width > 0 and fit.height > 0) {
             if (image.scale.shrink(ctx.gpa, loaded.pixels.rgba, pw, ph, fit.width, fit.height)) |b| {
@@ -176,7 +173,14 @@ pub fn main(ctx: cli.Context) u8 {
         }
     }
     const side = size_mod.oneSide(pw, ph, .{ .cols = cells.cols, .rows = cells.rows }, term.cell_width, term.cell_height, term.cell_known);
-    renderer.render(w, .kitty, .{ .rgba = .{ .width = send_w, .height = send_h, .data = send } }, .{ .columns = side.columns, .rows = side.rows }) catch return 4;
+    renderer.render(w, backend, .{ .rgba = .{ .width = send_w, .height = send_h, .data = send } }, .{
+        .columns = side.columns,
+        .rows = side.rows,
+        .gpa = ctx.gpa,
+        .cell_width = term.cell_width,
+        .cell_height = term.cell_height,
+        .colors = renderer.colorsFor(hints),
+    }) catch return 4;
     w.writeAll("\n") catch return 4;
     w.flush() catch return 4;
     return 0;

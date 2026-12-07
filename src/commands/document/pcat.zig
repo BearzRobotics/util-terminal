@@ -18,16 +18,17 @@ const size = root.terminal.size;
 
 const help_text =
     \\Usage: pcat [OPTION]... FILE...
-    \\Print the pages of PDF files: as pictures on a terminal with Kitty graphics,
-    \\otherwise (also in a pipe) as text. FILE '-' reads standard input.
+    \\Print the pages of PDF files: as pictures on a terminal with Kitty, iTerm2
+    \\or Sixel graphics, otherwise (also in a pipe) as text. FILE '-' reads
+    \\standard input.
     \\
     \\  -p, --pages=RANGE     only these pages: N, N-M, N- or -M
     \\  -t, --text            print text even where pictures could be shown
     \\  -f, --fit-width       make each page as wide as the terminal
     \\                          (default: the whole page fits on the screen)
     \\  -w, --width=COLS      make each page COLS columns wide
-    \\      --protocol=NAME   auto (default), kitty, sixel, iterm2 or ansi. Only
-    \\                          kitty is implemented. Naming one also writes
+    \\      --protocol=NAME   auto (default), kitty, iterm2, sixel or ansi (pictures
+    \\                          made of characters). Naming one also writes
     \\                          pictures into a pipe or file.
     \\      --medium=NAME     how picture data is sent: auto (default), inline,
     \\                          zlib or shm
@@ -43,12 +44,14 @@ const help_text =
     \\
     \\Exit status: 0 success; 1 a file or page could not be shown; 2 usage
     \\error; 4 terminal or output I/O error; 5 the protocol asked for is
-    \\unavailable or not implemented.
+    \\unavailable.
     \\
 ;
 
 /// How pictures are laid out and sent.
 const Pictures = struct {
+    backend: renderer.Backend = .kitty,
+    colors: renderer.ansi.Colors = .palette,
     passthrough: root.protocol.passthrough.Mode,
     method: transfer.Method,
     /// Whether the terminal's replies can be read.
@@ -78,7 +81,9 @@ const Pictures = struct {
     /// The size on screen of a page drawn as `width` by `height` pixels. One
     /// side is given, so that the terminal keeps the proportions.
     fn options(s: Pictures, width: u32, height: u32) struct { renderer.Options, u32 } {
-        var o: renderer.Options = .{ .passthrough = s.passthrough };
+        var o: renderer.Options = .{ .passthrough = s.passthrough, .colors = s.colors, .cell_width = s.term.cell_width, .cell_height = s.term.cell_height };
+        // These two show the page at the size it was drawn.
+        if (s.backend == .sixel or s.backend == .ansi) return .{ o, 1 };
         const box = s.bounds();
         const tall = box.height > 0 and @as(u64, height) * box.width > @as(u64, width) * box.height;
         if (tall) o.rows = s.rows() else o.columns = s.columns();
@@ -160,9 +165,17 @@ const Run = struct {
         const id = s.id + (s.shown % root.terminal.picture_id.span_per_run);
         s.shown +%= 1;
         if (s.watch) options.reply_id = id;
+        options.gpa = gpa;
         var ready = transfer.Prepared.init(r.ctx.io, gpa, s.method, page.width, page.height, page.rgba);
         defer ready.deinit(r.ctx.io, gpa);
-        renderer.render(r.w, .kitty, ready.image(), options) catch return error.Output;
+        renderer.render(r.w, s.backend, ready.image(), options) catch |e| switch (e) {
+            error.OutOfMemory => {
+                cli.warn(r.ctx, "{s}: page {d}: out of memory", .{ path, index + 1 });
+                r.trouble = true;
+                return;
+            },
+            else => return error.Output,
+        };
         r.w.flush() catch return error.Output;
         if (s.watch) {
             // A shared memory object must stay until the terminal has read it.
@@ -273,23 +286,19 @@ pub fn main(ctx: cli.Context) u8 {
                 return 4;
             },
         };
-        const usable = switch (renderer.select(&detected, requested)) {
-            .backend => true,
-            // Without a request there is always the text to fall back on.
-            .unavailable => |proto| blk: {
-                if (requested != null) if (require.require(ctx, &detected, proto, .{ .allow_unknown = true })) |code| return code;
-                break :blk false;
-            },
-            .not_implemented => |b| blk: {
-                if (requested == null) break :blk false;
-                cli.warn(ctx, "the {s} backend is not implemented yet (only kitty is)", .{b.name()});
-                return require.exit_unsupported_protocol;
+        const backend = switch (renderer.select(&detected, requested)) {
+            .backend => |b| b,
+            .unavailable => |proto| {
+                if (require.require(ctx, &detected, proto, .{ .allow_unknown = true })) |code| return code;
+                unreachable;
             },
         };
+        // Unasked, text reads better than a page made of characters.
+        const usable = requested != null or backend != .ansi;
         if (usable) {
-            const mode = root.terminal.detect.passthroughFor(detected.hints);
-            const watch = stdout_tty and detected.answered and mode == .none and detected.hints.multiplexer == .none;
-            const method = transfer.chooseOnTerminal(ctx.io, ctx.gpa, medium, detected.hints.ssh, watch, timeout_ms) catch |e| switch (e) {
+            const mode = if (backend == .kitty) root.terminal.detect.passthroughFor(detected.hints) else .none;
+            const watch = backend == .kitty and stdout_tty and detected.answered and mode == .none and detected.hints.multiplexer == .none;
+            const method: transfer.Method = if (backend != .kitty) .inline_data else transfer.chooseOnTerminal(ctx.io, ctx.gpa, medium, detected.hints.ssh, watch, timeout_ms) catch |e| switch (e) {
                 error.Interrupted => return 130,
                 else => {
                     cli.warn(ctx, "terminal I/O failed while trying the transfer medium", .{});
@@ -308,6 +317,8 @@ pub fn main(ctx: cli.Context) u8 {
                 } else |_| {}
             }
             pictures = .{
+                .backend = backend,
+                .colors = renderer.colorsFor(detected.hints),
                 .passthrough = mode,
                 .method = sent_as,
                 .watch = watch,

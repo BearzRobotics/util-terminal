@@ -18,7 +18,7 @@ As part of the multicall binary: `util-terminal athumb [OPTIONS] ...`. The stand
 
 **athumb** finds the cover picture stored in an audio file's tags and shows it. It reads FLAC picture blocks, ID3v2 `APIC` frames (MP3; versions 2.2, 2.3 and 2.4, including unsynchronised tags) and `METADATA_BLOCK_PICTURE` comments (Ogg Vorbis and Opus). If the file holds several pictures, the front cover is used, otherwise the first.
 
-On a terminal with Kitty graphics the picture is decoded (in the usual child process), turned upright if needed, shrunk to the size it will be drawn at, and drawn at most **--cols** by **--rows** cells in size, keeping its shape. When standard output is not a terminal, or with **--output**, the picture's bytes are written exactly as stored in the file (JPEG or PNG), so `athumb song.flac > cover.jpg` extracts it without changing it. **--info** describes the picture and shows nothing.
+On a terminal the picture is decoded (in the usual child process), turned upright if needed, shrunk to the size it will be drawn at, and drawn at most **--cols** by **--rows** cells in size, keeping its shape. It is drawn with Kitty, iTerm2 or Sixel graphics, whichever the terminal has, else made of characters (also inside tmux and screen). When standard output is not a terminal, or with **--output**, the picture's bytes are written exactly as stored in the file (JPEG or PNG), so `athumb song.flac > cover.jpg` extracts it without changing it. **--info** describes the picture and shows nothing.
 
 # OPTIONS
 
@@ -52,7 +52,6 @@ The picture on the terminal, or its bytes on standard output, or the description
 | 1 | The file has no picture, cannot be read, or the picture cannot be decoded. |
 | 2 | Invalid usage. |
 | 4 | Output failed, or the terminal could not be opened. |
-| 5 | The terminal has no Kitty graphics, or is behind tmux or screen (use `--output`). |
 
 # EXAMPLES
 
@@ -72,7 +71,7 @@ The file, plus for Ogg a decoded copy of the picture (base64 is a third larger),
 
 # COMPATIBILITY
 
-Linux. Drawing needs a Kitty graphics terminal and not tmux or screen. Pictures in WAV, M4A, WMA and other tag formats are not read. A picture that is not PNG, JPEG, GIF, BMP, WebP, QOI, TIFF, TGA, PCX or netpbm can be extracted but not drawn.
+Linux. Pictures in WAV, M4A, WMA and other tag formats are not read. A picture that is not PNG, JPEG, GIF, BMP, WebP, QOI, TIFF, TGA, PCX or netpbm can be extracted but not drawn.
 
 # SEE ALSO
 

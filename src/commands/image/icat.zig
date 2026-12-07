@@ -24,9 +24,9 @@ const help_text =
     \\Supported files: PNG, JPEG, GIF (first frame), BMP, QOI and netpbm. PNG is sent
     \\to the terminal as is; the others are decoded first.
     \\
-    \\  -p, --protocol=NAME   auto (default), kitty, sixel, iterm2 or ansi. Only
-    \\                          kitty is implemented. An explicit choice is never
-    \\                          replaced by another protocol.
+    \\  -p, --protocol=NAME   auto (default), kitty, iterm2, sixel or ansi
+    \\                          (characters). auto takes the best the terminal
+    \\                          has; an explicit choice is never replaced.
     \\  -w, --width=COLS      display width in terminal columns
     \\  -H, --height=ROWS     display height in terminal rows
     \\                          (one of the two keeps the aspect ratio)
@@ -56,8 +56,7 @@ const help_text =
     \\      --version         output version information and exit
     \\
     \\Exit status: 0 success; 1 a file could not be shown; 2 usage error;
-    \\4 terminal or output I/O error; 5 the required protocol is unavailable
-    \\or not implemented.
+    \\4 terminal or output I/O error; 5 the protocol asked for is unavailable.
     \\
 ;
 
@@ -205,25 +204,15 @@ pub fn main(ctx: cli.Context) u8 {
     const backend: renderer.Backend = switch (renderer.select(&detected, requested)) {
         .backend => |b| b,
         .unavailable => |proto| {
-            if (requested == null and !detected.answered) {
-                cli.warn(ctx, "the terminal did not answer capability queries, so no graphics protocol could be confirmed; use --protocol kitty to try anyway", .{});
-                return require.exit_unsupported_protocol;
-            }
-            if (require.require(ctx, &detected, proto, .{ .allow_unknown = requested != null })) |code| return code;
+            if (require.require(ctx, &detected, proto, .{ .allow_unknown = true })) |code| return code;
             unreachable;
-        },
-        .not_implemented => |b| {
-            if (requested != null)
-                cli.warn(ctx, "the {s} backend is not implemented yet (only kitty is)", .{b.name()})
-            else
-                cli.warn(ctx, "this terminal supports {s}, but icat only implements kitty graphics so far", .{b.name()});
-            return require.exit_unsupported_protocol;
         },
     };
     // Inside tmux every graphics command is wrapped so it reaches the real
     // terminal (needs `set -g allow-passthrough on`). screen is not supported.
-    options.passthrough = root.terminal.detect.passthroughFor(detected.hints);
-    if (detected.hints.multiplexer == .screen)
+    // The other protocols cannot be wrapped; characters need no wrapping.
+    options.passthrough = if (backend == .kitty) root.terminal.detect.passthroughFor(detected.hints) else .none;
+    if (backend == .kitty and detected.hints.multiplexer == .screen)
         cli.warn(ctx, "warning: inside GNU screen, which does not pass graphics through; the image will probably not appear", .{});
 
     var buf: [8192]u8 = undefined;
@@ -239,7 +228,7 @@ pub fn main(ctx: cli.Context) u8 {
     // Whether the terminal's replies can be read: it must answer, in order
     // (not through a multiplexer), and be our own output.
     const watch = stdout_tty and detected.answered and options.passthrough == .none and detected.hints.multiplexer == .none and backend == .kitty;
-    const method = transfer.chooseOnTerminal(ctx.io, ctx.gpa, medium, detected.hints.ssh, watch, timeout_ms) catch |e| switch (e) {
+    const method: transfer.Method = if (backend != .kitty) .inline_data else transfer.chooseOnTerminal(ctx.io, ctx.gpa, medium, detected.hints.ssh, watch, timeout_ms) catch |e| switch (e) {
         error.Interrupted => return 130,
         else => {
             cli.warn(ctx, "terminal I/O failed while trying the transfer medium", .{});
@@ -252,6 +241,12 @@ pub fn main(ctx: cli.Context) u8 {
 
     // Fit large images to the terminal unless the user chose a size or opted out.
     const term_size = root.terminal.size.query(Io.File.stdout());
+    options.gpa = ctx.gpa;
+    options.colors = renderer.colorsFor(detected.hints);
+    if (term_size) |t| {
+        options.cell_width = t.cell_width;
+        options.cell_height = t.cell_height;
+    }
     var fitter: Fitter = .{
         .base = options,
         .term = if (natural or options.columns != null or options.rows != null) null else term_size,
@@ -293,7 +288,8 @@ pub fn main(ctx: cli.Context) u8 {
         // big PNGs (dkconsole: over 40 megapixels), and decoding a large one
         // is the terminal's work. Raw pixels are not decoded by the terminal.
         // A terminal that said it cannot take PNG data gets raw pixels.
-        const as_file = !force_raw and detected.graphics.kitty_png != .unsupported and if (png_size) |sz| pngFitsAsFile(fitter, sz) else true;
+        const as_file = !force_raw and (backend != .kitty or detected.graphics.kitty_png != .unsupported) and
+            if (png_size) |sz| pngFitsAsFile(fitter, sz) else true;
         // Holds a compressed copy or a shared memory object until the
         // terminal has answered.
         var held: ?transfer.Prepared = null;
@@ -318,6 +314,11 @@ pub fn main(ctx: cli.Context) u8 {
             error.InvalidOptions => {
                 cli.warn(ctx, "invalid display options", .{});
                 return 2;
+            },
+            error.OutOfMemory => {
+                cli.warn(ctx, "{s}: out of memory", .{path});
+                status = 1;
+                continue;
             },
             error.WriteFailed => return 4,
         };

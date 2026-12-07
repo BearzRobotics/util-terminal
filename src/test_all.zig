@@ -72,6 +72,9 @@ test {
     _ = @import("commands/document/pconvert.zig");
     _ = @import("media/document/from_images.zig");
     _ = @import("media/child_limit.zig");
+    _ = @import("protocol/graphics/ansi.zig");
+    _ = @import("protocol/graphics/sixel.zig");
+    _ = @import("protocol/graphics/iterm2.zig");
     _ = @import("media/document/print.zig");
     _ = @import("media/document/marks.zig");
     _ = @import("media/document/pages.zig");

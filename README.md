@@ -5,7 +5,7 @@ Library-first terminal utilities and protocol implementations in Zig. See `ai/SP
 Status: early. Working:
 
 - Terminal: `detect`, `test` (Kitty graphics and keyboard checks, and `test visual` for checks you confirm by eye).
-- Images: `icat` (Kitty graphics, tmux passthrough, `--grid` contact sheets), `iinfo` (headers, EXIF, density, ICC, frames), `igrep` (filters, `--sort`, `--format-string`, `--duplicates`, JSON in and out).
+- Images: `icat` (Kitty, iTerm2 or Sixel graphics, else characters; tmux passthrough, `--grid` contact sheets), `iinfo` (headers, EXIF, density, ICC, frames), `igrep` (filters, `--sort`, `--format-string`, `--duplicates`, JSON in and out).
 - Image browsing: `iview` (list, details and a preview; Enter for a large view, space for the next).
 - Image thumbnails and resizing: `ithumb` (the shared freedesktop thumbnail cache, reused by file managers) and `iresize` (PNG copies; the original is never changed).
 - Video and audio files: `vinfo`, `vgrep`, `vthumb` (need `ffprobe` and `ffmpeg` from FFmpeg).
@@ -18,7 +18,7 @@ Status: early. Working:
 - `athumb` shows or extracts the cover picture of FLAC, MP3, Ogg and Opus files.
 - `agrep` filters audio by tags, duration, sample rate, codec and more; `--json` and `--from-json` pair it with `ainfo`.
 - PDF documents: `pinfo` (pages, metadata, bookmarks, signatures counted but not verified) and `pgrep` (search page text, recursive, JSON). They use pdf-zig, parsing each file in a child process.
-- PDF printing: `pcat`, pages as pictures with Kitty graphics, else as text.
+- PDF printing: `pcat`, pages as pictures with Kitty, iTerm2 or Sixel graphics, else as text.
 - PDF conversion: `pconvert`, pages to text or PNG files, and images to a PDF.
 - PDF reading: `pview`, a full-screen viewer in the manner of MS-DOS Edit (menus, dialogs, mouse); pages as pictures with Kitty graphics, else as text.
 

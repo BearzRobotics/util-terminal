@@ -14,7 +14,7 @@ As part of the multicall binary: `util-terminal pcat [OPTIONS] ...`. The standal
 
 **pcat** prints the pages of each FILE in order and exits. FILE `-` is standard input.
 
-On a terminal with Kitty graphics, pages are drawn as pictures, each fitting on the screen unless **--fit-width** or **--width** is given. Anywhere else, including a pipe or a file, their text is printed in reading order. In text, pages are separated by a blank line on a terminal; otherwise each page ends with a form feed.
+On a terminal with Kitty, iTerm2 or Sixel graphics, pages are drawn as pictures, each fitting on the screen unless **--fit-width** or **--width** is given. Anywhere else, including a pipe or a file, their text is printed in reading order. In text, pages are separated by a blank line on a terminal; otherwise each page ends with a form feed.
 
 Each file is parsed, and each page drawn, in a child process (decision 0009).
 
@@ -33,7 +33,7 @@ Each file is parsed, and each page drawn, in a child process (decision 0009).
 : Make each page COLS columns wide.
 
 --protocol=NAME
-: `auto` (default), `kitty`, `sixel`, `iterm2` or `ansi`; only `kitty` is implemented. Naming one also writes pictures into a pipe or file. A named protocol is never replaced by text.
+: `auto` (default), `kitty`, `iterm2`, `sixel` or `ansi` (pictures made of characters, which `auto` does not use: the text reads better). Naming one also writes pictures into a pipe or file. A named protocol is never replaced by text.
 
 --medium=NAME
 : How picture data is sent: `auto` (default), `inline`, `zlib` or `shm` (see icat(1)). Unlike icat, `auto` compresses whenever shared memory is not available.
@@ -58,7 +58,7 @@ Each file is parsed, and each page drawn, in a child process (decision 0009).
 | 1 | A file or page could not be shown, or there is no such page. |
 | 2 | Invalid usage. |
 | 4 | Terminal or output I/O error. |
-| 5 | The protocol or medium asked for is unavailable or not implemented. |
+| 5 | The protocol or medium asked for is unavailable. |
 
 # EXAMPLES
 
