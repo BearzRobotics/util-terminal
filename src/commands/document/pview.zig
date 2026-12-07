@@ -10,6 +10,7 @@ const cli = core.cli;
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const document = root.media.document;
+const match_marks = document.marks;
 const keys = root.tui.input;
 const Screen = root.tui.screen.Screen;
 const size_mod = root.terminal.size;
@@ -80,6 +81,7 @@ const key_help =
     \\Home, End         first, last page
     \\Ctrl-G            go to a page
     \\Ctrl-F or /       find        n, N  next, previous
+    \\Esc               remove the search marks
     \\p  w  t           whole page, page width, text
     \\b                 bookmarks
     \\Ctrl-O            open        q     quit
@@ -110,10 +112,19 @@ const Shown = struct {
     height: u32 = 0,
     /// False when the page could not be drawn.
     ok: bool = false,
+    /// What is marked on it: a hash of the text searched for (0 for none) and
+    /// the line of the current match.
+    marked: u64 = 0,
+    line: ?usize = null,
 
-    fn sameRequest(a: Shown, b: Shown) bool {
+    /// Whether the page drawn for `a` is the one `b` needs.
+    fn sameDrawing(a: Shown, b: Shown) bool {
         return a.page == b.page and a.mode == b.mode and a.cols == b.cols and a.rows == b.rows and
             a.cell_width == b.cell_width and a.cell_height == b.cell_height;
+    }
+
+    fn sameRequest(a: Shown, b: Shown) bool {
+        return a.sameDrawing(b) and a.marked == b.marked and std.meta.eql(a.line, b.line);
     }
 };
 
@@ -131,6 +142,13 @@ const App = struct {
     image_id: u32 = 2,
     stale_id: ?u32 = null,
     shown: ?Shown = null,
+    /// The page as drawn, without marks, so that moving between matches does
+    /// not draw it again.
+    drawn: ?document.raster.Picture = null,
+    /// The places of the text searched for on one page.
+    spans: []match_marks.Span = &.{},
+    spans_page: usize = 0,
+    spans_key: u64 = 0,
     /// The file as read, for drawing pages.
     bytes: []const u8 = "",
     /// Owns the open document.
@@ -155,6 +173,10 @@ const App = struct {
     query_len: usize = 0,
     /// The line of the current match, on the current page.
     match_line: ?usize = null,
+    /// Whether matches are marked on the page.
+    marking: bool = false,
+    /// Set to scroll the picture to the current match once it is drawn.
+    reveal: bool = false,
 
     message_buf: [512]u8 = undefined,
     note_buf: [200]u8 = undefined,
@@ -204,11 +226,12 @@ const App = struct {
                 a.arena = arena;
                 a.doc = d;
                 a.bytes = bytes;
-                a.shown = null;
+                a.forgetPicture();
                 a.page = 0;
                 a.top = 0;
                 a.left = 0;
                 a.match_line = null;
+                a.marking = false;
                 a.dialog = .none;
             },
             .needs_password => {
@@ -248,20 +271,57 @@ const App = struct {
 
     // ---- the picture ----
 
-    /// Draw the current page and give it to the terminal, if what it holds
-    /// is not already that.
+    fn forgetPicture(a: *App) void {
+        if (a.drawn) |d| d.deinit(a.ctx.gpa);
+        a.drawn = null;
+        a.ctx.gpa.free(a.spans);
+        a.spans = &.{};
+        a.spans_key = 0;
+        a.shown = null;
+    }
+
+    /// What is to be marked now: 0 for nothing.
+    fn markKey(a: *const App) u64 {
+        if (!a.marking or a.query_len == 0) return 0;
+        return std.hash.Wyhash.hash(0, a.query[0..a.query_len]) | 1;
+    }
+
+    /// Find the places to mark on the current page, if not already known.
+    fn locateMarks(a: *App) void {
+        const key = a.markKey();
+        if (key == a.spans_key and a.page == a.spans_page) return;
+        a.ctx.gpa.free(a.spans);
+        a.spans = &.{};
+        a.spans_key = key;
+        a.spans_page = a.page;
+        if (key != 0) a.spans = match_marks.locate(a.ctx.gpa, a.bytes, a.password.get(), a.page, a.query[0..a.query_len]) catch &.{};
+    }
+
+    /// Draw the current page, mark it and give it to the terminal, if what it
+    /// holds is not already that.
     fn preparePicture(a: *App) void {
         if (a.mode == .text or a.doc == null) return;
-        const want: Shown = .{ .page = a.page, .mode = a.mode, .cols = a.cols, .rows = a.rows, .cell_width = a.cell_width, .cell_height = a.cell_height };
+        const want: Shown = .{ .page = a.page, .mode = a.mode, .cols = a.cols, .rows = a.rows, .cell_width = a.cell_width, .cell_height = a.cell_height, .marked = a.markKey(), .line = if (a.marking) a.match_line else null };
         if (a.shown) |s| if (s.sameRequest(want)) return;
-        a.shown = want;
         const gpa = a.ctx.gpa;
-        const area_width: u32 = @intCast((a.cols -| 2) * a.cell_width);
-        const area_height: u32 = @intCast(a.viewRows() * a.cell_height);
-        const bounds: document.raster.Bounds = .{ .width = area_width, .height = if (a.mode == .page) area_height else 0 };
-        const picture = (document.raster.page(gpa, a.bytes, a.password.get(), a.page, bounds) catch null) orelse return;
-        defer picture.deinit(gpa);
-        var prepared = transfer.Prepared.init(a.ctx.io, gpa, a.method.?, picture.width, picture.height, picture.rgba);
+        const redraw = a.drawn == null or a.shown == null or !a.shown.?.sameDrawing(want);
+        a.shown = want;
+        if (redraw) {
+            if (a.drawn) |d| d.deinit(gpa);
+            const area_width: u32 = @intCast((a.cols -| 2) * a.cell_width);
+            const area_height: u32 = @intCast(a.viewRows() * a.cell_height);
+            const bounds: document.raster.Bounds = .{ .width = area_width, .height = if (a.mode == .page) area_height else 0 };
+            a.drawn = document.raster.page(gpa, a.bytes, a.password.get(), a.page, bounds) catch null;
+        }
+        const picture = a.drawn orelse return;
+        a.locateMarks();
+        var marked: ?[]u8 = null;
+        defer if (marked) |m| gpa.free(m);
+        if (a.spans.len > 0) {
+            marked = gpa.dupe(u8, picture.rgba) catch null;
+            if (marked) |m| match_marks.paint(m, picture.width, picture.height, a.spans, want.line);
+        }
+        var prepared = transfer.Prepared.init(a.ctx.io, gpa, a.method.?, picture.width, picture.height, marked orelse picture.rgba);
         defer prepared.deinit(a.ctx.io, gpa);
         var out: Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
@@ -277,6 +337,28 @@ const App = struct {
         a.shown.?.height = picture.height;
         a.shown.?.ok = true;
         a.top = @min(a.top, a.contentRows() -| a.viewRows());
+    }
+
+    /// Scroll the picture so that the current match is on screen. If its
+    /// place is not known, quote its line instead.
+    fn revealMatch(a: *App) void {
+        if (!a.reveal) return;
+        a.reveal = false;
+        const line = a.match_line orelse return;
+        const s = a.shown orelse return;
+        if (a.mode == .text or !s.ok) return;
+        for (a.spans) |span| {
+            if (span.line != line) continue;
+            const r = match_marks.pixels(span, s.width, s.height);
+            const first = r.y0 / s.cell_height;
+            const last = (r.y1 -| 1) / s.cell_height;
+            if (first < a.top or last >= a.top + a.viewRows())
+                a.top = @min(first -| a.viewRows() / 3, a.contentRows() -| a.viewRows());
+            return;
+        }
+        var lines = std.mem.splitScalar(u8, a.pageText(), '\n');
+        var i: usize = 0;
+        while (lines.next()) |l| : (i += 1) if (i == line) return a.note("page {d}: {s}", .{ a.page + 1, l[0..@min(l.len, 150)] });
     }
 
     const Area = struct { x: usize, y: usize, cols: usize, rows: usize };
@@ -325,6 +407,10 @@ const App = struct {
         a.mode = mode;
         a.top = 0;
         a.left = 0;
+        // Keep the current match in view.
+        if (a.match_line) |line| {
+            if (mode == .text) a.top = line -| a.viewRows() / 3 else a.reveal = true;
+        }
     }
 
     fn goToPage(a: *App, n: usize) void {
@@ -361,9 +447,12 @@ const App = struct {
         const d = a.doc orelse return;
         const q = a.query[0..a.query_len];
         if (q.len == 0 or d.pages.len == 0) return a.startPrompt(.find);
-        // Where to start: just past the current match, else the top line.
+        a.marking = true;
+        // Where to start: just past the current match, else the top line of
+        // text, or the whole page when it is a picture.
         var page = a.page;
-        var line: isize = if (a.match_line) |m| @as(isize, @intCast(m)) + @as(isize, if (forward) 1 else -1) else @intCast(a.top);
+        const unmatched: isize = if (a.mode == .text) @intCast(a.top) else if (forward) 0 else std.math.maxInt(isize);
+        var line: isize = if (a.match_line) |m| @as(isize, @intCast(m)) + @as(isize, if (forward) 1 else -1) else unmatched;
         var visited: usize = 0;
         while (visited <= d.pages.len) : (visited += 1) {
             const text = d.pages[page];
@@ -379,17 +468,16 @@ const App = struct {
                 if (!forward and i <= line) best = i;
             }
             if (best) |b| {
-                a.page = page;
-                a.match_line = @intCast(b);
                 const found: usize = @intCast(b);
-                if (found < a.top or found >= a.top + a.viewRows() or visited > 0) a.top = found -| a.viewRows() / 3;
-                a.left = 0;
-                if (a.mode != .text) {
-                    // Words cannot be marked on the picture yet: quote the line.
-                    var quoted = std.mem.splitScalar(u8, text, '\n');
-                    var j: usize = 0;
-                    while (quoted.next()) |l| : (j += 1) if (j == found) return a.note("page {d}: {s}", .{ page + 1, l[0..@min(l.len, 150)] });
+                if (a.mode == .text) {
+                    if (found < a.top or found >= a.top + a.viewRows() or visited > 0) a.top = found -| a.viewRows() / 3;
+                } else {
+                    if (page != a.page) a.top = 0;
+                    a.reveal = true;
                 }
+                a.page = page;
+                a.match_line = found;
+                a.left = 0;
                 return;
             }
             page = if (forward) (page + 1) % d.pages.len else (page + d.pages.len - 1) % d.pages.len;
@@ -459,6 +547,10 @@ const App = struct {
             .end => a.act(.last_page),
             .f1 => a.act(.show_keys),
             .f3 => a.act(.find_next),
+            .escape => {
+                a.marking = false;
+                a.match_line = null;
+            },
             .ctrl => |c| switch (c) {
                 'o' => a.act(.open),
                 'f' => a.act(.find),
@@ -633,7 +725,7 @@ const App = struct {
             a.drawScrollBar(s);
             return;
         }
-        const q = a.query[0..a.query_len];
+        const q: []const u8 = if (a.marking) a.query[0..a.query_len] else "";
         var lines = std.mem.splitScalar(u8, a.pageText(), '\n');
         var i: usize = 0;
         while (lines.next()) |line| : (i += 1) {
@@ -818,6 +910,7 @@ pub fn main(ctx: cli.Context) u8 {
     defer ctx.gpa.destroy(app);
     app.* = .{ .ctx = ctx, .session = &session, .arena = .init(ctx.gpa) };
     defer app.arena.deinit();
+    defer app.forgetPicture();
     var fonts: std.heap.ArenaAllocator = .init(ctx.gpa);
     defer fonts.deinit();
     if (graphics) {
@@ -885,6 +978,7 @@ pub fn main(ctx: cli.Context) u8 {
         }
         if (dirty) {
             app.preparePicture();
+            app.revealMatch();
             app.draw(&screen);
             out.clearRetainingCapacity();
             // Synchronized output (mode 2026), ignored where unknown.

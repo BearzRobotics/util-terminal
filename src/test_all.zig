@@ -70,6 +70,7 @@ test {
     _ = @import("commands/document/pview.zig");
     _ = @import("commands/document/pcat.zig");
     _ = @import("media/document/print.zig");
+    _ = @import("media/document/marks.zig");
     _ = @import("media/document/pages.zig");
     _ = @import("media/document/raster.zig");
     _ = @import("tui/input.zig");

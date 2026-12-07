@@ -16,7 +16,7 @@ As part of the multicall binary: `util-terminal pview [OPTIONS] ...`. The standa
 
 In a terminal with Kitty graphics, pages are shown as pictures (the whole page, or its full width with scrolling); otherwise, with **--text**, or inside tmux or screen, as text. Menus and dialogs lie over the picture.
 
-The document is parsed once, in a child process (decision 0009). Search ignores the case of ASCII letters and wraps round at the end.
+The document is parsed once, in a child process (decision 0009). Search ignores the case of ASCII letters and wraps round at the end. Matches are marked on the page, in pictures and in text: those on the current line of the match strongly, the others lightly. A phrase broken over two lines is not found.
 
 # OPTIONS
 
@@ -42,6 +42,7 @@ The document is parsed once, in a child process (decision 0009). Search ignores 
 | Ctrl-G | go to a page |
 | Ctrl-F, / | find |
 | n or F3, N | next, previous match |
+| Esc | remove the search marks |
 | b | bookmarks |
 | p, w, t | whole page, page width, text |
 | Ctrl-O | open another file |
@@ -74,7 +75,6 @@ As for pinfo(1). Control characters in the document are shown as `?`, so a file 
 
 # LIMITATIONS
 
-- Search matches are not marked on page pictures; the matching line is quoted in the status line.
 - Pictures of text with no embedded font need the Liberation fonts.
 - A page is drawn when turned to; a complex one takes a moment.
 - Alt keys need a terminal that sends them as an escape prefix.

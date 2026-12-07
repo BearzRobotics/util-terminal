@@ -23,6 +23,8 @@ The document tools need a PDF reader. pdf-zig (the maintainer's library, LGPL-2.
 
 `pview` draws one page at a time to RGBA (at most 12 megapixels) and sends it with the methods of 0008. Pictures lie under the cell backgrounds, so menus and dialogs cover them. Text with no embedded font uses the Liberation fonts if installed. Faults in drawing are reported to pdfrender-zig, not patched here.
 
+Search matches are painted onto a copy of the drawn page, at the places pdf-zig's text layout gives (found in a child, like everything else), so moving between matches does not draw the page again.
+
 ## Open
 
-`pconvert` is not written. Search matches are not marked on page pictures.
+`pconvert` is not written.
