@@ -46,6 +46,11 @@ pub const themes = struct {
     pub const theme = @import("themes/theme.zig");
 };
 
+pub const fonts = struct {
+    pub const sfnt = @import("fonts/sfnt.zig");
+    pub const sample = @import("fonts/sample.zig");
+};
+
 pub const unicode = struct {
     pub const names = @import("unicode/names.zig");
 };

@@ -37,6 +37,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "pdf", .module = pdf_mod },
         .{ .name = "pdfrender", .module = pdfrender.module("pdfrender") },
         .{ .name = "canvas", .module = pdfrender.module("canvas") },
+        .{ .name = "truetype", .module = pdfrender.module("truetype") },
         .{ .name = "imgcodec", .module = pdfrender.module("imgcodec") },
         .{ .name = "unicode_names", .module = b.createModule(.{ .root_source_file = b.path("third_party/unicode/names.tsv.gz") }) },
     }) catch @panic("OOM");
@@ -72,6 +73,7 @@ pub fn build(b: *std.Build) void {
     lib.addImport("pdf", pdf_mod);
     lib.addImport("pdfrender", pdfrender.module("pdfrender"));
     lib.addImport("canvas", pdfrender.module("canvas"));
+    lib.addImport("truetype", pdfrender.module("truetype"));
     lib.addImport("imgcodec", pdfrender.module("imgcodec"));
     lib.addAnonymousImport("unicode_names", .{ .root_source_file = b.path("third_party/unicode/names.tsv.gz") });
 

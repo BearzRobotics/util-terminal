@@ -36,6 +36,7 @@ pub const entries = [_]Entry{
     .{ .name = "clipboard", .exe = "tclipboard" },
     .{ .name = "hints", .exe = "thints" },
     .{ .name = "themes", .exe = "tthemes" },
+    .{ .name = "fonts", .exe = "tfonts" },
     .{ .name = "detect", .exe = "tdetect" },
     .{ .name = "test", .exe = "ttest" },
 };
