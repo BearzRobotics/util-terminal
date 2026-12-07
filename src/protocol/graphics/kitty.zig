@@ -224,6 +224,9 @@ pub fn packRgb(out: []u8, rgba: []const u8) []u8 {
 
 pub const Crop = struct { x: u32, y: u32, width: u32, height: u32 };
 
+/// A `z` that puts a picture under text and coloured cell backgrounds.
+pub const under_background: i32 = std.math.minInt(i32) / 2 - 1;
+
 pub const Placement = struct {
     /// Placement id, to address this placement later. Null: anonymous.
     placement_id: ?u32 = null,
@@ -231,6 +234,9 @@ pub const Placement = struct {
     rows: ?u32 = null,
     /// Source rectangle in pixels; the rest of the image is not shown.
     crop: ?Crop = null,
+    /// Stacking order (`z=`). Below `under_background` the picture also lies
+    /// under cells that have a background colour of their own.
+    z: ?i32 = null,
     keep_cursor: bool = true,
     /// Ask the terminal not to reply.
     quiet: bool = true,
@@ -245,6 +251,7 @@ pub fn writePlace(w: *Io.Writer, id: u32, p: Placement, mode: passthrough.Mode) 
     if (p.columns) |c| sw.print(",c={d}", .{c}) catch unreachable;
     if (p.rows) |r| sw.print(",r={d}", .{r}) catch unreachable;
     if (p.crop) |c| sw.print(",x={d},y={d},w={d},h={d}", .{ c.x, c.y, c.width, c.height }) catch unreachable;
+    if (p.z) |z| sw.print(",z={d}", .{z}) catch unreachable;
     if (p.keep_cursor) sw.writeAll(",C=1") catch unreachable;
     if (p.quiet) sw.writeAll(",q=2") catch unreachable;
     sw.writeAll(esc.ST) catch unreachable;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! pview: read PDF documents in a full-screen interface in the manner of
 //! MS-DOS Edit: a menu bar, drop-down menus, dialogs, mouse and keys. Pages are
-//! shown as text (pictures of pages come with a renderer).
+//! shown as pictures where the terminal has Kitty graphics, else as text.
 
 const std = @import("std");
 const Io = std.Io;
@@ -14,11 +14,17 @@ const keys = root.tui.input;
 const Screen = root.tui.screen.Screen;
 const size_mod = root.terminal.size;
 const Session = root.terminal.session.Session;
+const kitty = root.protocol.kitty_graphics;
+const renderer = root.protocol.renderer;
+const transfer = root.terminal.transfer;
+const kg = root.terminal.verify.kitty_graphics;
 
 const help_text =
     \\Usage: pview [OPTION]... [FILE]
-    \\Read a PDF document in the terminal. Pages are shown as text.
+    \\Read a PDF document in the terminal. Pages are shown as pictures if the
+    \\terminal has Kitty graphics, otherwise as text.
     \\
+    \\  -t, --text              show pages as text
     \\      --password-file=F   read the password from the first line of F
     \\                            (otherwise it is asked for)
     \\      --help              display this help and exit
@@ -32,7 +38,7 @@ const help_text =
     \\
 ;
 
-const Action = enum { open, info, quit, bookmarks, find, find_next, find_previous, next_page, previous_page, first_page, last_page, go_to, show_keys, about };
+const Action = enum { open, info, quit, fit_page, fit_width, as_text, bookmarks, find, find_next, find_previous, next_page, previous_page, first_page, last_page, go_to, show_keys, about };
 const Menus = root.tui.menu.Bar(Action);
 
 const menus = [_]Menus.Menu{
@@ -42,6 +48,9 @@ const menus = [_]Menus.Menu{
         .{ .label = "Exit", .hint = "q", .action = .quit },
     } },
     .{ .title = "View", .items = &.{
+        .{ .label = "Page", .hint = "p", .action = .fit_page },
+        .{ .label = "Width", .hint = "w", .action = .fit_width },
+        .{ .label = "Text", .hint = "t", .action = .as_text },
         .{ .label = "Bookmarks...", .hint = "b", .action = .bookmarks },
     } },
     .{ .title = "Search", .items = &.{
@@ -71,6 +80,7 @@ const key_help =
     \\Home, End         first, last page
     \\Ctrl-G            go to a page
     \\Ctrl-F or /       find        n, N  next, previous
+    \\p  w  t           whole page, page width, text
     \\b                 bookmarks
     \\Ctrl-O            open        q     quit
 ;
@@ -86,8 +96,43 @@ const Dialog = union(enum) {
     const Purpose = enum { open, find, go_to, password };
 };
 
+const Mode = enum { page, width, text };
+
+/// The picture the terminal holds, and what it was made for.
+const Shown = struct {
+    page: usize,
+    mode: Mode,
+    cols: usize,
+    rows: usize,
+    cell_width: u32,
+    cell_height: u32,
+    width: u32 = 0,
+    height: u32 = 0,
+    /// False when the page could not be drawn.
+    ok: bool = false,
+
+    fn sameRequest(a: Shown, b: Shown) bool {
+        return a.page == b.page and a.mode == b.mode and a.cols == b.cols and a.rows == b.rows and
+            a.cell_width == b.cell_width and a.cell_height == b.cell_height;
+    }
+};
+
 const App = struct {
     ctx: cli.Context,
+    session: *Session,
+    /// How pictures are sent; null when the terminal shows none.
+    method: ?transfer.Method = null,
+    mode: Mode = .text,
+    cell_width: u32 = size_mod.default_cell_width,
+    cell_height: u32 = size_mod.default_cell_height,
+    cell_known: bool = false,
+    /// The id of the picture held. A new one goes under the other id of the
+    /// pair, while the old stays on screen, so a page turn does not flash.
+    image_id: u32 = 2,
+    stale_id: ?u32 = null,
+    shown: ?Shown = null,
+    /// The file as read, for drawing pages.
+    bytes: []const u8 = "",
     /// Owns the open document.
     arena: std.heap.ArenaAllocator,
     doc: ?document.pages.Loaded = null,
@@ -144,11 +189,11 @@ const App = struct {
 
     fn load(a: *App) void {
         const gpa = a.ctx.gpa;
-        const bytes = Io.Dir.cwd().readFileAlloc(a.ctx.io, a.path(), gpa, .limited(document.input.max_bytes)) catch |e| {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        const bytes = Io.Dir.cwd().readFileAlloc(a.ctx.io, a.path(), arena.allocator(), .limited(document.input.max_bytes)) catch |e| {
+            arena.deinit();
             return a.message("Open", "{s}\n{s}", .{ baseName(a.path()), if (e == error.FileNotFound) "no such file" else "cannot be read" });
         };
-        defer gpa.free(bytes);
-        var arena: std.heap.ArenaAllocator = .init(gpa);
         const outcome = document.pages.load(gpa, arena.allocator(), bytes, a.password.get()) catch {
             arena.deinit();
             return a.message("Open", "out of memory", .{});
@@ -158,6 +203,8 @@ const App = struct {
                 a.arena.deinit();
                 a.arena = arena;
                 a.doc = d;
+                a.bytes = bytes;
+                a.shown = null;
                 a.page = 0;
                 a.top = 0;
                 a.left = 0;
@@ -191,6 +238,95 @@ const App = struct {
         return a.rows -| 3;
     }
 
+    /// Lines of the page as text, or rows its picture takes.
+    fn contentRows(a: *const App) usize {
+        if (a.mode == .text) return lineCount(a.pageText());
+        const s = a.shown orelse return 0;
+        if (!s.ok or s.page != a.page or s.mode != a.mode) return 0;
+        return (s.height + s.cell_height - 1) / s.cell_height;
+    }
+
+    // ---- the picture ----
+
+    /// Draw the current page and give it to the terminal, if what it holds
+    /// is not already that.
+    fn preparePicture(a: *App) void {
+        if (a.mode == .text or a.doc == null) return;
+        const want: Shown = .{ .page = a.page, .mode = a.mode, .cols = a.cols, .rows = a.rows, .cell_width = a.cell_width, .cell_height = a.cell_height };
+        if (a.shown) |s| if (s.sameRequest(want)) return;
+        a.shown = want;
+        const gpa = a.ctx.gpa;
+        const area_width: u32 = @intCast((a.cols -| 2) * a.cell_width);
+        const area_height: u32 = @intCast(a.viewRows() * a.cell_height);
+        const bounds: document.raster.Bounds = .{ .width = area_width, .height = if (a.mode == .page) area_height else 0 };
+        const picture = (document.raster.page(gpa, a.bytes, a.password.get(), a.page, bounds) catch null) orelse return;
+        defer picture.deinit(gpa);
+        var prepared = transfer.Prepared.init(a.ctx.io, gpa, a.method.?, picture.width, picture.height, picture.rgba);
+        defer prepared.deinit(a.ctx.io, gpa);
+        var out: Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        const id = a.image_id ^ 1;
+        renderer.render(&out.writer, .kitty, prepared.image(), .{ .store = id, .reply_id = id }) catch return;
+        // The reply also says the shared memory object has been read.
+        var reply_buf: [1024]u8 = undefined;
+        const reply = kg.exchange(a.session, out.written(), .{ .idle_timeout_ms = 3000 }, id, null, &reply_buf) catch return;
+        if (reply) |r| if (!r.ok) return;
+        a.stale_id = a.image_id;
+        a.image_id = id;
+        a.shown.?.width = picture.width;
+        a.shown.?.height = picture.height;
+        a.shown.?.ok = true;
+        a.top = @min(a.top, a.contentRows() -| a.viewRows());
+    }
+
+    const Area = struct { x: usize, y: usize, cols: usize, rows: usize };
+
+    /// The cells the picture covers.
+    fn pictureArea(a: *const App) ?Area {
+        if (a.mode == .text) return null;
+        const s = a.shown orelse return null;
+        if (!s.ok) return null;
+        const cols = @min((s.width + s.cell_width - 1) / s.cell_width, a.cols);
+        const rows = @min(a.contentRows() -| a.top, a.viewRows());
+        if (cols == 0 or rows == 0) return null;
+        return .{ .x = (a.cols - cols) / 2, .y = 2, .cols = cols, .rows = rows };
+    }
+
+    /// Show the held picture where the cells were left for it, or take it off
+    /// the screen. Without colour, overlays cannot cover it, so it goes while
+    /// one is open.
+    fn placePicture(a: *App, w: *Io.Writer, colour: bool) Io.Writer.Error!void {
+        if (a.method == null) return;
+        // The picture shown before goes once the new one is in place.
+        defer if (a.stale_id) |old| {
+            kitty.writeDeleteImage(w, old, true, .none) catch {};
+            a.stale_id = null;
+        };
+        const covered = !colour and (a.dialog != .none or a.bar.open != null);
+        // Delete the placement but keep the picture (d=i).
+        try w.print("\x1b_Ga=d,d=i,i={d},q=2\x1b\\", .{a.image_id});
+        if (covered) return;
+        const r = a.pictureArea() orelse return;
+        const s = a.shown.?;
+        const y: u32 = @intCast(a.top * s.cell_height);
+        const height = @min(s.height - y, @as(u32, @intCast(a.viewRows())) * s.cell_height);
+        try w.print("\x1b[{d};{d}H", .{ r.y + 1, r.x + 1 });
+        try kitty.writePlace(w, a.image_id, .{
+            .crop = .{ .x = 0, .y = y, .width = s.width, .height = height },
+            // With a guessed cell size, let the terminal scale to the cells.
+            .columns = if (a.cell_known) null else @intCast(r.cols),
+            .rows = if (a.cell_known) null else @intCast(r.rows),
+            .z = kitty.under_background,
+        }, .none);
+    }
+
+    fn setMode(a: *App, mode: Mode) void {
+        if (mode != .text and a.method == null) return a.note("this terminal shows no pictures", .{});
+        a.mode = mode;
+        a.top = 0;
+        a.left = 0;
+    }
+
     fn goToPage(a: *App, n: usize) void {
         const d = a.doc orelse return;
         if (d.pages.len == 0) return;
@@ -202,7 +338,7 @@ const App = struct {
 
     fn scroll(a: *App, by: isize) void {
         const d = a.doc orelse return;
-        const lines = lineCount(a.pageText());
+        const lines = a.contentRows();
         const last_top = lines -| a.viewRows();
         if (by > 0) {
             if (a.top >= last_top) {
@@ -212,7 +348,9 @@ const App = struct {
             if (a.top == 0) {
                 if (a.page > 0) {
                     a.goToPage(a.page - 1);
-                    a.top = lineCount(a.pageText()) -| a.viewRows();
+                    // A picture's height is known once drawn, which
+                    // brings this back into range.
+                    a.top = if (a.mode == .text) lineCount(a.pageText()) -| a.viewRows() else std.math.maxInt(u32);
                 }
             } else a.top -|= @intCast(-by);
         }
@@ -246,6 +384,12 @@ const App = struct {
                 const found: usize = @intCast(b);
                 if (found < a.top or found >= a.top + a.viewRows() or visited > 0) a.top = found -| a.viewRows() / 3;
                 a.left = 0;
+                if (a.mode != .text) {
+                    // Words cannot be marked on the picture yet: quote the line.
+                    var quoted = std.mem.splitScalar(u8, text, '\n');
+                    var j: usize = 0;
+                    while (quoted.next()) |l| : (j += 1) if (j == found) return a.note("page {d}: {s}", .{ page + 1, l[0..@min(l.len, 150)] });
+                }
                 return;
             }
             page = if (forward) (page + 1) % d.pages.len else (page + d.pages.len - 1) % d.pages.len;
@@ -263,6 +407,9 @@ const App = struct {
         switch (action) {
             .open => a.startPrompt(.open),
             .quit => a.quit = true,
+            .fit_page => a.setMode(.page),
+            .fit_width => a.setMode(.width),
+            .as_text => a.setMode(.text),
             .info => if (a.doc) |d| a.message("Document", "{s}\n\npages:      {d}\nbookmarks:  {d}\n\npinfo(1) shows more.", .{ baseName(a.path()), d.pages.len, d.bookmarks.len }),
             .bookmarks => if (a.doc != null and a.doc.?.bookmarks.len > 0) {
                 a.chosen_mark = 0;
@@ -327,6 +474,9 @@ const App = struct {
                 'n' => a.act(.find_next),
                 'N' => a.act(.find_previous),
                 'b' => a.act(.bookmarks),
+                'p' => a.act(.fit_page),
+                'w' => a.act(.fit_width),
+                't' => a.act(.as_text),
                 'j' => a.scroll(1),
                 'k' => a.scroll(-1),
                 else => {},
@@ -476,6 +626,13 @@ const App = struct {
             _ = s.text(2, 3, s.cols -| 4, "Press Ctrl-O to open a PDF, F10 for the menus.", .text, 0);
             return;
         }
+        if (a.mode != .text) {
+            if (a.pictureArea()) |r| {
+                s.fill(r.x, r.y, r.cols, r.rows, ' ', .page);
+            } else _ = s.text(2, 3, s.cols -| 4, "(this page cannot be drawn; press t for its text)", .text, 0);
+            a.drawScrollBar(s);
+            return;
+        }
         const q = a.query[0..a.query_len];
         var lines = std.mem.splitScalar(u8, a.pageText(), '\n');
         var i: usize = 0;
@@ -505,8 +662,11 @@ const App = struct {
                 }
             }
         }
-        // Scroll bar.
-        const total = lineCount(a.pageText());
+        a.drawScrollBar(s);
+    }
+
+    fn drawScrollBar(a: *App, s: *Screen) void {
+        const total = a.contentRows();
         const view = a.viewRows();
         if (total > view and view > 2) {
             s.fill(s.cols - 1, 2, 1, view, '░', .bar);
@@ -597,13 +757,28 @@ fn baseName(path: []const u8) []const u8 {
     return std.fs.path.basename(path);
 }
 
+/// Added to the picture's id for the id of the anchor.
+const anchor_offset = 0x20_0000;
+
+/// Keep one transparent pixel placed for as long as pview runs, under the
+/// menu bar. Kitty 0.45 was seen not to draw a picture placed under the cell
+/// backgrounds after the screen had been left with none, until something else
+/// changed.
+fn writeAnchor(w: *Io.Writer, id: u32) !void {
+    try kitty.writeImage(w, &.{ 0, 0, 0, 0 }, .{ .format = .rgba, .width = 1, .height = 1, .id = id, .action = .transmit });
+    try w.writeAll("\x1b[1;1H");
+    try kitty.writePlace(w, id, .{ .z = kitty.under_background }, .none);
+}
+
 const enter_screen = "\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h";
 const leave_screen = "\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[?1049l";
 
 pub fn main(ctx: cli.Context) u8 {
     var password: document.input.Password = .{};
     var password_file: ?[]const u8 = null;
-    var p = getopt.Parser.init(ctx, "", &.{
+    var text_only = false;
+    var p = getopt.Parser.init(ctx, "t", &.{
+        .{ .name = "text", .id = 't' },
         .{ .name = "password-file", .arg = .required, .id = 1100 },
     });
     defer p.deinit();
@@ -614,6 +789,7 @@ pub fn main(ctx: cli.Context) u8 {
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "pview (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             1100 => password_file = o.arg.?,
+            't' => text_only = true,
             else => unreachable,
         },
     };
@@ -623,6 +799,15 @@ pub fn main(ctx: cli.Context) u8 {
     }
     if (password_file) |f| if (!password.fromFile(ctx, f)) return 2;
 
+    // Pictures need Kitty graphics, and ordered replies (no multiplexer).
+    var graphics = false;
+    const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
+    if (!text_only and hints.multiplexer == .none and root.terminal.detect.passthroughFor(hints) == .none) {
+        if (root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = 1000 })) |detected| {
+            graphics = root.terminal.require.allowed(&detected, .kitty_graphics, .{});
+        } else |e| if (e == error.Interrupted) return 130;
+    }
+
     var session = Session.open(ctx.io) catch {
         cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
@@ -631,8 +816,18 @@ pub fn main(ctx: cli.Context) u8 {
 
     const app = ctx.gpa.create(App) catch return 4;
     defer ctx.gpa.destroy(app);
-    app.* = .{ .ctx = ctx, .arena = .init(ctx.gpa) };
+    app.* = .{ .ctx = ctx, .session = &session, .arena = .init(ctx.gpa) };
     defer app.arena.deinit();
+    var fonts: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer fonts.deinit();
+    if (graphics) {
+        app.method = transfer.choose(&session, ctx.gpa, .auto, cli.getenv(ctx, "SSH_CONNECTION") != null, true, 1000) catch |e|
+            return if (e == error.Interrupted) 130 else 4;
+        app.mode = .page;
+        document.raster.loadFonts(ctx.io, fonts.allocator());
+        // An id of this run's own, so other pictures are left alone.
+        app.image_id = 0x50_0000 + ((@as(u32, @intCast(std.os.linux.getpid())) & 0x7_ffff) << 1);
+    }
     // `password.text` points into `password.buf`, which outlives the app.
     app.password.text = password.text;
 
@@ -652,6 +847,21 @@ pub fn main(ctx: cli.Context) u8 {
 
     session.write(enter_screen) catch return 4;
     defer session.write(leave_screen) catch {};
+    if (app.method != null) {
+        var buf: [256]u8 = undefined;
+        var w: Io.Writer = .fixed(&buf);
+        writeAnchor(&w, app.image_id + anchor_offset) catch return 4;
+        session.write(w.buffered()) catch return 4;
+    }
+    const anchor = app.image_id + anchor_offset;
+    defer if (app.method != null) {
+        var buf: [128]u8 = undefined;
+        var w: Io.Writer = .fixed(&buf);
+        kitty.writeDeleteImage(&w, app.image_id, true, .none) catch {};
+        kitty.writeDeleteImage(&w, app.image_id ^ 1, true, .none) catch {};
+        kitty.writeDeleteImage(&w, anchor, true, .none) catch {};
+        session.write(w.buffered()) catch {};
+    };
 
     var dirty = true;
     var inbuf: [1024]u8 = undefined;
@@ -659,6 +869,14 @@ pub fn main(ctx: cli.Context) u8 {
         const term = size_mod.query(session.file);
         const cols: usize = if (term) |t| t.cols else 80;
         const rows: usize = if (term) |t| t.rows else 24;
+        const cell_width = if (term) |t| t.cell_width else size_mod.default_cell_width;
+        const cell_height = if (term) |t| t.cell_height else size_mod.default_cell_height;
+        app.cell_known = if (term) |t| t.cell_known else false;
+        if (cell_width != app.cell_width or cell_height != app.cell_height) {
+            app.cell_width = cell_width;
+            app.cell_height = cell_height;
+            dirty = true;
+        }
         if (cols != screen.cols or rows != screen.rows) {
             screen.resize(ctx.gpa, cols, rows) catch return 4;
             app.cols = cols;
@@ -666,11 +884,13 @@ pub fn main(ctx: cli.Context) u8 {
             dirty = true;
         }
         if (dirty) {
+            app.preparePicture();
             app.draw(&screen);
             out.clearRetainingCapacity();
             // Synchronized output (mode 2026), ignored where unknown.
             out.writer.writeAll("\x1b[?2026h") catch return 4;
             screen.write(&out.writer, colour) catch return 4;
+            app.placePicture(&out.writer, colour) catch return 4;
             out.writer.writeAll("\x1b[?2026l") catch return 4;
             session.write(out.written()) catch return 4;
             dirty = false;

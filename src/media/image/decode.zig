@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Image decoding to 8-bit RGBA, on the vendored zigimg (third_party/zigimg).
+//! Image decoding to 8-bit RGBA, on the patched zigimg of the pdfrender-zig package.
 //! Knows nothing about terminals (ai/SPEC.md §9).
 //!
 //! Safety measures, taken over from dkde's `src/imgcodec` (same author and

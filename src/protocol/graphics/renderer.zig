@@ -108,6 +108,8 @@ pub const Options = struct {
     /// Give the picture this id and have the terminal report a refusal; the
     /// caller reads the reply (see `terminal/verify/kitty_graphics.zig`).
     reply_id: ?u32 = null,
+    /// Keep the picture under this id for later placement; show nothing.
+    store: ?u32 = null,
     /// Wrap output for a multiplexer (see protocol/common/passthrough.zig).
     passthrough: passthrough.Mode = .none,
 };
@@ -139,7 +141,12 @@ pub fn render(w: *Io.Writer, backend: Backend, img: Image, options: Options) Ren
                 },
                 .prepared => |p| .{ .{ .format = if (p.opaque_rgb) .rgb else .rgba, .zlib = p.zlib, .medium = if (p.shared_memory) .shared_memory else .direct, .width = p.width, .height = p.height, .columns = options.columns, .rows = options.rows, .keep_cursor = options.keep_cursor, .id = options.reply_id, .report_errors = options.reply_id != null, .passthrough = options.passthrough }, p.data },
             };
-            kitty.writeImage(w, bytes, t) catch |e| switch (e) {
+            var send = t;
+            if (options.store) |id| {
+                send.action = .transmit;
+                send.id = id;
+            }
+            kitty.writeImage(w, bytes, send) catch |e| switch (e) {
                 error.InvalidTransmit => return error.InvalidOptions,
                 error.WriteFailed => return error.WriteFailed,
             };

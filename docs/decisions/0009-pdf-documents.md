@@ -1,6 +1,6 @@
 # 0009: PDF reading with pdf-zig, in a child process
 
-Date: 2026-12-06. Status: accepted for `pinfo` and `pgrep`.
+Date: 2026-12-06. Status: accepted.
 
 ## Context
 
@@ -8,7 +8,8 @@ The document tools need a PDF reader. pdf-zig (the maintainer's library, LGPL-2.
 
 ## Decision
 
-- Depend on the sibling checkout `../pdf-zig`, as for util-core (0002). Pin a release URL and hash before releasing.
+- Pin the pdf-zig 0.11.0 release by URL and hash: the one pdfrender-zig uses, so a program holds one copy.
+- Draw pages with pdfrender-zig 0.1.1 (the renderer split out of dkde; z2d rasterizer, no Cairo), in the same kind of child process.
 - Read the file in the parent and parse it in a forked child (`media/document/isolate.zig`), with RLIMIT_CPU (60 s) and RLIMIT_AS (4 GiB). The child sends its finished output back through a pipe, bounded at 64 MiB.
 - `pinfo` and `pgrep` need no drawing: text extraction runs with graphics off.
 
@@ -18,6 +19,10 @@ The document tools need a PDF reader. pdf-zig (the maintainer's library, LGPL-2.
 - Parsing in-process: one bad file would end a recursive search.
 - A seccomp or Landlock sandbox: worth adding; the fork gives crash containment only.
 
+## Page pictures
+
+`pview` draws one page at a time to RGBA (at most 12 megapixels) and sends it with the methods of 0008. Pictures lie under the cell backgrounds, so menus and dialogs cover them. Text with no embedded font uses the Liberation fonts if installed. Faults in drawing are reported to pdfrender-zig, not patched here.
+
 ## Open
 
-pdf-zig produces a display list and draws nothing. `pcat` (as pictures) and `pview` need a rasterizer. dkde has one (`src/pdfrender`, over Cairo or z2d); whether to share it, vendor it or write one is not decided.
+`pcat` and `pconvert` are not written. Search matches are not marked on page pictures.

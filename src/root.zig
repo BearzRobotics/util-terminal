@@ -50,6 +50,7 @@ pub const media = struct {
         pub const info = @import("media/document/info.zig");
         pub const search = @import("media/document/search.zig");
         pub const pages = @import("media/document/pages.zig");
+        pub const raster = @import("media/document/raster.zig");
         pub const text = @import("media/document/text.zig");
     };
     pub const audio = struct {

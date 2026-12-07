@@ -7,28 +7,33 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 
-pub const Style = enum { text, bar, bar_key, selected, dialog, field, highlight, status, dim };
+/// `page` has the terminal's default background, so that a picture placed
+/// under the text shows through it.
+pub const Style = enum { text, bar, bar_key, selected, dialog, field, highlight, status, dim, page };
 
 /// SGR parameters of each style: with colour, and without (`NO_COLOR`).
 fn sgr(style: Style, colour: bool) []const u8 {
     if (!colour) return switch (style) {
-        .text, .dialog => "0",
+        .text, .dialog, .page => "0",
         .bar, .status, .selected, .highlight => "0;7",
         .bar_key => "0;7;4",
         .field => "0;4",
         .dim => "0;2",
     };
-    // The look of MS-DOS Edit: grey bars, a blue page.
+    // The look of MS-DOS Edit: grey bars, a blue page. The near-black is not
+    // plain black, which a terminal with a black background treats as no
+    // background, letting a picture underneath show through.
     return switch (style) {
         .text => "0;37;44",
         .bar => "0;30;47",
         .bar_key => "0;31;47",
-        .selected => "0;37;40",
+        .selected => "0;37;48;5;232",
         .dialog => "0;30;47",
-        .field => "0;37;40",
+        .field => "0;37;48;5;232",
         .highlight => "0;30;43",
         .status => "0;30;46",
         .dim => "0;36;44",
+        .page => "0",
     };
 }
 

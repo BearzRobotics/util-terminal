@@ -7,10 +7,18 @@
         // Sibling checkout while util-core is developed alongside this project.
         // Switch to a release URL + hash once a tagged util-core is pinned.
         .util_core = .{ .path = "../util-core" },
-        // Vendored from dkde (patched against hostile files); see its PROVENANCE file.
-        .zigimg = .{ .path = "third_party/zigimg" },
-        // Sibling checkout, as util-core (decision 0009).
-        .pdf = .{ .path = "../pdf-zig" },
+        // The release pdfrender-zig uses, so that there is one copy
+        // (decision 0009).
+        .pdf = .{
+            .url = "https://github.com/BearzRobotics/pdf-zig/releases/download/v0.11.0/pdf-0.11.0.tar.gz",
+            .hash = "pdf-0.11.0-H1tZ4pXYQACgP0zH2KegVD_h1TAlo1tmc3jIHiyzyVUa",
+        },
+        // PDF page renderer, which also carries the patched zigimg used for
+        // images (decisions 0003 and 0009).
+        .pdfrender = .{
+            .url = "https://github.com/BearzRobotics/pdfrender-zig/releases/download/v0.1.1/pdfrender-0.1.1.tar.gz",
+            .hash = "pdfrender-0.1.1-TqPhU9iLFwAu8hJB1V86wMnlgPrCImbbwE7pSJsYmVuK",
+        },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "third_party", "LICENSE", "README.md", "docs/manpages" },
 }

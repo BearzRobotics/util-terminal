@@ -14,9 +14,14 @@ As part of the multicall binary: `util-terminal pview [OPTIONS] ...`. The standa
 
 **pview** is a full-screen PDF reader in the manner of MS-DOS Edit: a menu bar (File, View, Search, Go, Help), drop-down menus, dialogs and a status line, worked by keyboard or mouse. It does not change documents.
 
+In a terminal with Kitty graphics, pages are shown as pictures (the whole page, or its full width with scrolling); otherwise, with **--text**, or inside tmux or screen, as text. Menus and dialogs lie over the picture.
+
 The document is parsed once, in a child process (decision 0009). Search ignores the case of ASCII letters and wraps round at the end.
 
 # OPTIONS
+
+-t, --text
+: Show pages as text.
 
 --password-file=F
 : Read the password from the first line of F. Without it, pview asks.
@@ -38,6 +43,7 @@ The document is parsed once, in a child process (decision 0009). Search ignores 
 | Ctrl-F, / | find |
 | n or F3, N | next, previous match |
 | b | bookmarks |
+| p, w, t | whole page, page width, text |
 | Ctrl-O | open another file |
 | F1 | list the keys |
 | q, Ctrl-C | quit |
@@ -68,6 +74,9 @@ As for pinfo(1). Control characters in the document are shown as `?`, so a file 
 
 # LIMITATIONS
 
+- Search matches are not marked on page pictures; the matching line is quoted in the status line.
+- Pictures of text with no embedded font need the Liberation fonts.
+- A page is drawn when turned to; a complex one takes a moment.
 - Alt keys need a terminal that sends them as an escape prefix.
 - Character widths come from a short table, so some scripts may not line up.
 - No selecting or copying within pview; use Shift with the mouse, as in most terminals.

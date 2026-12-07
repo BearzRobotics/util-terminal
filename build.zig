@@ -28,12 +28,16 @@ pub fn build(b: *std.Build) void {
     const selected = selectCommands(b);
 
     const core_mod = b.dependency("util_core", .{ .target = target, .optimize = optimize }).module("util_core");
-    const zigimg_mod = b.dependency("zigimg", .{ .target = target, .optimize = optimize }).module("zigimg");
+    const pdfrender = b.dependency("pdfrender", .{ .target = target, .optimize = optimize });
+    const zigimg_mod = pdfrender.module("zigimg");
     const pdf_mod = b.dependency("pdf", .{ .target = target, .optimize = optimize }).module("pdf");
     const imports = b.allocator.dupe(std.Build.Module.Import, &.{
         .{ .name = "util_core", .module = core_mod },
         .{ .name = "zigimg", .module = zigimg_mod },
         .{ .name = "pdf", .module = pdf_mod },
+        .{ .name = "pdfrender", .module = pdfrender.module("pdfrender") },
+        .{ .name = "canvas", .module = pdfrender.module("canvas") },
+        .{ .name = "imgcodec", .module = pdfrender.module("imgcodec") },
     }) catch @panic("OOM");
 
     // The audio C code (decoders and output), built once and linked into every executable.
@@ -65,6 +69,9 @@ pub fn build(b: *std.Build) void {
     lib.addImport("util_core", core_mod);
     lib.addImport("zigimg", zigimg_mod);
     lib.addImport("pdf", pdf_mod);
+    lib.addImport("pdfrender", pdfrender.module("pdfrender"));
+    lib.addImport("canvas", pdfrender.module("canvas"));
+    lib.addImport("imgcodec", pdfrender.module("imgcodec"));
 
     // Individual executables.
     if (mode != .multicall) for (selected) |name| {
