@@ -86,6 +86,11 @@ size_t ua_out_write(ua_out *o, const int16_t *frames, size_t count) {
 
 uint64_t ua_out_played(ua_out *o) { return o->played; }
 
+void ua_out_pause(ua_out *o, int paused) {
+    if (paused) { if (ma_device_is_started(&o->dev)) ma_device_stop(&o->dev); }
+    else if (!ma_device_is_started(&o->dev)) ma_device_start(&o->dev);
+}
+
 void ua_out_drain(ua_out *o) {
     while (ma_pcm_rb_available_read(&o->rb) > 0) nap(10);
     /* One more device period so the last frames leave the speakers. */

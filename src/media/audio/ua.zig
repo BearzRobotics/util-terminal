@@ -12,4 +12,5 @@ pub extern fn ua_out_open(rate: u32, channels: u32, use_null: c_int) ?*Out;
 pub extern fn ua_out_write(o: *Out, frames: [*]const i16, count: usize) usize;
 pub extern fn ua_out_played(o: *Out) u64;
 pub extern fn ua_out_drain(o: *Out) void;
+pub extern fn ua_out_pause(o: *Out, paused: c_int) void;
 pub extern fn ua_out_close(o: *Out) void;

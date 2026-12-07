@@ -29,6 +29,8 @@ size_t ua_out_write(ua_out *o, const int16_t *frames, size_t count);
 uint64_t ua_out_played(ua_out *o);
 /* Wait until everything queued has been played. */
 void ua_out_drain(ua_out *o);
+/* Stop (1) or resume (0) the device; written frames stay queued. */
+void ua_out_pause(ua_out *o, int paused);
 void ua_out_close(ua_out *o);
 
 #endif

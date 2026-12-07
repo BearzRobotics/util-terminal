@@ -14,10 +14,11 @@ Status: early. Working:
 - Audio playback: `aplay` (WAV, FLAC and MP3 through vendored decoders in a child process, other formats through ffmpeg if installed; sound through miniaudio).
 - Audio files: `ainfo` reads WAV, FLAC, MP3 and Ogg tags and stream data in pure Zig, with no other program.
 - `awave` draws a waveform (a Kitty picture, or block characters; `--json` gives the peaks).
+- `aview` browses audio (list, tags, cover picture, queue and playback).
 - `athumb` shows or extracts the cover picture of FLAC, MP3, Ogg and Opus files.
 - `agrep` filters audio by tags, duration, sample rate, codec and more; `--json` and `--from-json` pair it with `ainfo`.
 
-Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `tainfo`, `tagrep`, `tathumb`, `tawave`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tdetect`, `ttest` (decision 0001).
+Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `tainfo`, `tagrep`, `tathumb`, `tawave`, `taview`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tdetect`, `ttest` (decision 0001).
 
 Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
 
