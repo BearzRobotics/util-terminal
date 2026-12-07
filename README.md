@@ -6,6 +6,7 @@ Status: early. Working:
 
 - Terminal: `detect`, `test` (Kitty graphics and keyboard checks, and `test visual` for checks you confirm by eye).
 - `clipboard` copies and pastes through the terminal (OSC 52 and Kitty's protocol), also over SSH.
+- `hints` puts labels on the URLs, paths and hashes in terminal output, to pick one by typing.
 - `unicode` searches characters by name and says what characters are.
 - Images: `icat` (Kitty, iTerm2 or Sixel graphics, else characters; tmux passthrough, `--grid` contact sheets), `iinfo` (headers, EXIF, density, ICC, frames), `igrep` (filters, `--sort`, `--format-string`, `--duplicates`, JSON in and out).
 - Image browsing: `iview` (list, details and a preview; Enter for a large view, space for the next).
@@ -24,7 +25,7 @@ Status: early. Working:
 - PDF conversion: `pconvert`, pages to text or PNG files, and images to a PDF.
 - PDF reading: `pview`, a full-screen viewer in the manner of MS-DOS Edit (menus, dialogs, mouse); pages as pictures with Kitty graphics, else as text.
 
-Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `tpinfo`, `tpgrep`, `tpview`, `tpcat`, `tpconvert`, `tainfo`, `tagrep`, `tathumb`, `tawave`, `taview`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tunicode`, `tclipboard`, `tdetect`, `ttest` (decision 0001).
+Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `tpinfo`, `tpgrep`, `tpview`, `tpcat`, `tpconvert`, `tainfo`, `tagrep`, `tathumb`, `tawave`, `taview`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tunicode`, `tclipboard`, `thints`, `tdetect`, `ttest` (decision 0001).
 
 Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
 

@@ -34,6 +34,7 @@ pub const entries = [_]Entry{
     .{ .name = "pconvert", .exe = "tpconvert" },
     .{ .name = "unicode", .exe = "tunicode" },
     .{ .name = "clipboard", .exe = "tclipboard" },
+    .{ .name = "hints", .exe = "thints" },
     .{ .name = "detect", .exe = "tdetect" },
     .{ .name = "test", .exe = "ttest" },
 };

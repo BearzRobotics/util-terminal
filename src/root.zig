@@ -38,6 +38,10 @@ pub const terminal = struct {
 };
 
 /// Media decoding and inspection, independent of any terminal protocol.
+pub const hints = struct {
+    pub const find = @import("hints/find.zig");
+};
+
 pub const unicode = struct {
     pub const names = @import("unicode/names.zig");
 };

@@ -49,5 +49,6 @@ want "unicode inspect" "$($bin/tunicode U+2192 2>&1)" "RIGHTWARDS ARROW$"
 want "unicode search" "$($bin/tunicode euro sign 2>&1)" "^U\+20AC"
 printf '\033' | $bin/tunicode 2>&1 | LC_ALL=C grep -q "$(printf '\033')" && { echo "FAIL unicode wrote a control character"; fail=1; }
 $bin/tclipboard frobnicate >/dev/null 2>&1; [ $? = 2 ] || { echo "FAIL clipboard accepted an unknown action"; fail=1; }
+want "hints list" "$(printf 'see \033[1msrc/main.zig:3\033[0m now\n' | $bin/thints -l 2>&1)" "^src/main.zig:3$"
 [ $fail = 0 ] && echo "all test files read as expected"
 exit $fail
