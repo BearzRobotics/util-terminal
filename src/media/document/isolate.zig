@@ -13,10 +13,11 @@ const builtin = @import("builtin");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const linux = std.os.linux;
+const child_limit = @import("../child_limit.zig");
 
 /// Longest a child may use the CPU (the kernel then kills it).
 const cpu_seconds = 60;
-/// Largest address space of a child.
+/// Most a child may map beyond what it starts with.
 const address_space: u64 = 4 << 30;
 /// Most output taken from one child.
 pub const max_output: usize = 64 << 20;
@@ -50,7 +51,7 @@ pub fn run(gpa: Allocator, arg: anytype, comptime work: fn (@TypeOf(arg), Alloca
     if (forked == 0) {
         _ = linux.close(fds[0]);
         _ = linux.setrlimit(.CPU, &.{ .cur = cpu_seconds, .max = cpu_seconds });
-        _ = linux.setrlimit(.AS, &.{ .cur = address_space, .max = address_space });
+        child_limit.allow(address_space);
         // A panic's trace is not shown; the parent reports what happened.
         _ = linux.close(2);
         var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
@@ -139,6 +140,25 @@ test "more output than a pipe holds" {
     const r = try run(t.allocator, @as([]const u8, big), echo);
     defer t.allocator.free(r.output);
     try t.expectEqual(big.len, r.output.len);
+}
+
+fn allocate(_: void, arena: Allocator, w: *Io.Writer) u8 {
+    const some = arena.alloc(u8, 1 << 20) catch return 1;
+    w.writeByte(@intCast(some.len >> 20)) catch return 2;
+    return 0;
+}
+
+test "what the parent has mapped does not count against a child" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const t = std.testing;
+    // Address space only, more than a child is allowed to add.
+    const len: usize = std.math.cast(usize, address_space + (1 << 30)) orelse return error.SkipZigTest;
+    const m = linux.mmap(null, len, .{}, .{ .TYPE = .PRIVATE, .ANONYMOUS = true, .NORESERVE = true }, -1, 0);
+    if (linux.errno(m) != .SUCCESS) return error.SkipZigTest;
+    defer _ = linux.munmap(@ptrFromInt(m), len);
+    const r = try run(t.allocator, {}, allocate);
+    defer t.allocator.free(r.output);
+    try t.expectEqual(Status{ .exited = 0 }, r.status);
 }
 
 test "a child that panics is reported and its output dropped" {

@@ -10,6 +10,7 @@
 //! Linux only for the native source.
 
 const std = @import("std");
+const child_limit = @import("../child_limit.zig");
 const builtin = @import("builtin");
 const Io = std.Io;
 const linux = std.os.linux;
@@ -186,7 +187,7 @@ fn writeAll(fd: i32, bytes: []const u8) bool {
 /// Body of the decoder child. Exits the process.
 fn childMain(path: [*:0]const u8, out_fd: i32) noreturn {
     _ = linux.setrlimit(.CPU, &.{ .cur = child_cpu_seconds, .max = child_cpu_seconds });
-    _ = linux.setrlimit(.AS, &.{ .cur = child_memory_bytes, .max = child_memory_bytes });
+    child_limit.allow(child_memory_bytes);
     _ = linux.close(2);
     var h: Header = .{ .rate = 0, .channels = 0, .total_frames = 0 };
     var rate: u32 = 0;
