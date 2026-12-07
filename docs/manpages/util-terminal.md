@@ -16,17 +16,107 @@ util-terminal - terminal-aware utilities in one multicall executable
 
 # COMMANDS
 
+Each is documented in its own page, NAME(1). The standalone executable of NAME is `tNAME`.
+
+## Images
+
+icat
+: Show images in the terminal.
+
 iinfo
-: Display image metadata. See iinfo(1).
+: Display image metadata.
 
 igrep
-: List the images that match criteria. See igrep(1).
+: List the images that match criteria.
+
+iview
+: Browse images.
+
+ithumb
+: Make thumbnails.
+
+iresize
+: Resize images.
+
+## Audio
+
+aplay
+: Play sound files.
+
+ainfo
+: Display audio metadata.
+
+agrep
+: List the audio files that match criteria.
+
+athumb
+: Show or extract cover pictures.
+
+awave
+: Draw waveforms.
+
+aview
+: Browse and play audio.
+
+## Video
+
+vinfo
+: Display video metadata.
+
+vplay
+: Play videos.
+
+vview
+: Browse videos.
+
+vthumb
+: Extract frames.
+
+vgrep
+: List the videos that match criteria.
+
+vconvert
+: Convert videos.
+
+## PDF documents
+
+pinfo
+: Display document metadata.
+
+pgrep
+: Search the text of documents.
+
+pview
+: Read documents.
+
+pcat
+: Print pages as text or pictures.
+
+pconvert
+: Convert documents and images.
+
+## Terminal
+
+clipboard
+: Copy and paste through the terminal.
 
 detect
-: Report terminal capabilities (standalone: `tdetect`). See detect(1).
+: Report terminal capabilities.
 
 test
-: Exercise terminal features and report what works (standalone: `ttest`). See test(1).
+: Exercise terminal features.
+
+fonts
+: List, describe and preview fonts.
+
+themes
+: Browse and try colour themes.
+
+hints
+: Pick URLs and paths from output.
+
+unicode
+: Search and inspect characters.
 
 # EXIT STATUS
 
@@ -46,7 +136,7 @@ Commands define any further statuses.
 
 # SEE ALSO
 
-detect(1)
+detect(1), icat(1), pview(1)
 
 # AVAILABILITY
 
