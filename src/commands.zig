@@ -37,6 +37,7 @@ pub const modules = .{
     .pcat = @import("commands/document/pcat.zig"),
     .pconvert = @import("commands/document/pconvert.zig"),
     .unicode = @import("commands/terminal/unicode.zig"),
+    .clipboard = @import("commands/terminal/clipboard.zig"),
     .detect = @import("commands/terminal/detect.zig"),
     .@"test" = @import("commands/terminal/test.zig"),
 };

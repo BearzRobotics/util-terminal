@@ -7,6 +7,7 @@
 
 /// Terminal protocol encoders and reply parsers (ai/SPEC.md §6).
 pub const protocol = struct {
+    pub const clipboard = @import("protocol/clipboard.zig");
     pub const escape = @import("protocol/common/escape.zig");
     pub const reply = @import("protocol/common/reply.zig");
     pub const queries = @import("protocol/csi/queries.zig");
@@ -37,11 +38,11 @@ pub const terminal = struct {
 };
 
 /// Media decoding and inspection, independent of any terminal protocol.
-/// Pieces of full-screen interfaces.
 pub const unicode = struct {
     pub const names = @import("unicode/names.zig");
 };
 
+/// Pieces of full-screen interfaces.
 pub const tui = struct {
     pub const input = @import("tui/input.zig");
     pub const screen = @import("tui/screen.zig");

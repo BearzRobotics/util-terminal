@@ -53,6 +53,8 @@ test {
     _ = @import("terminal/size.zig");
     _ = @import("commands/image/icat.zig");
     _ = @import("commands/terminal/unicode.zig");
+    _ = @import("commands/terminal/clipboard.zig");
+    _ = @import("protocol/clipboard.zig");
     _ = @import("commands/terminal/detect.zig");
     _ = @import("commands/terminal/test.zig");
     _ = @import("terminal/verify/kitty_graphics.zig");
