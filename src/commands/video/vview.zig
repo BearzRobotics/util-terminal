@@ -287,8 +287,9 @@ const App = struct {
         const free_rows = a.term.rows -| row -| 1;
         if (free_rows < 2) return;
         const cells = browse.previewCells(sz.width, sz.height, a.term.cell_width, a.term.cell_height, @intCast(pane_w), free_rows);
+        const side = size_mod.oneSide(sz.width, sz.height, .{ .cols = cells.cols, .rows = cells.rows }, a.term.cell_width, a.term.cell_height, a.term.cell_known);
         try w.print("\x1b[{d};{d}H", .{ row, x });
-        renderer.render(w, .kitty, .{ .file = .{ .data = png, .format = .png } }, .{ .columns = cells.cols, .rows = cells.rows, .keep_cursor = true }) catch {};
+        renderer.render(w, .kitty, .{ .file = .{ .data = png, .format = .png } }, .{ .columns = side.columns, .rows = side.rows, .keep_cursor = true }) catch {};
     }
 
     fn flush(a: *App, w: *Io.Writer.Allocating) void {
@@ -316,7 +317,7 @@ const App = struct {
             a.setMessage("{s}: has no video to play", .{std.fs.path.basename(e.path)});
             return .failed;
         };
-        const lay = play.layout(v.width.?, v.height.?, .{ .cols = a.term.cols, .rows = a.term.rows, .cell_width = a.term.cell_width, .cell_height = a.term.cell_height }, a.max_width);
+        const lay = play.layout(v.width.?, v.height.?, .{ .cols = a.term.cols, .rows = a.term.rows, .cell_width = a.term.cell_width, .cell_height = a.term.cell_height, .cell_known = a.term.cell_known }, a.max_width);
         const fps = play.chooseRate(null, v.fps, 30);
         var stats: vplay.Stats = .{};
         const out = vplay.playLoop(a.ctx, a.session, e.path, lay, fps, 0, false, a.timeout_ms, &stats, false, .auto);

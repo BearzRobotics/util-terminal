@@ -175,7 +175,8 @@ pub fn main(ctx: cli.Context) u8 {
             } else |_| {}
         }
     }
-    renderer.render(w, .kitty, .{ .rgba = .{ .width = send_w, .height = send_h, .data = send } }, .{ .columns = cells.cols, .rows = cells.rows }) catch return 4;
+    const side = size_mod.oneSide(pw, ph, .{ .cols = cells.cols, .rows = cells.rows }, term.cell_width, term.cell_height, term.cell_known);
+    renderer.render(w, .kitty, .{ .rgba = .{ .width = send_w, .height = send_h, .data = send } }, .{ .columns = side.columns, .rows = side.rows }) catch return 4;
     w.writeAll("\n") catch return 4;
     w.flush() catch return 4;
     return 0;

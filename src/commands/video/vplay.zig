@@ -149,7 +149,7 @@ pub fn main(ctx: cli.Context) u8 {
         .cell_height = root.terminal.size.default_cell_height,
         .cell_known = false,
     };
-    const lay = play.layout(video.width.?, video.height.?, .{ .cols = term.cols, .rows = term.rows, .cell_width = term.cell_width, .cell_height = term.cell_height }, max_width);
+    const lay = play.layout(video.width.?, video.height.?, .{ .cols = term.cols, .rows = term.rows, .cell_width = term.cell_width, .cell_height = term.cell_height, .cell_known = term.cell_known }, max_width);
     const fps = play.chooseRate(fps_arg, video.fps, default_fps_limit);
 
     var session = Session.open(ctx.io) catch {
@@ -323,8 +323,8 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
                 .medium = if (ready.method == .shared_memory) .shared_memory else .direct,
                 .width = lay.width,
                 .height = lay.height,
-                .columns = lay.columns,
-                .rows = lay.rows,
+                .columns = lay.side.columns,
+                .rows = lay.side.rows,
                 .id = picture_id,
                 .keep_cursor = true,
                 .quiet = false,

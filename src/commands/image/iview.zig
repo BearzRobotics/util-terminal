@@ -288,8 +288,9 @@ const App = struct {
                 } else |_| {}
             }
         }
+        const side = size_mod.oneSide(e.width, e.height, .{ .cols = cells.cols, .rows = cells.rows }, a.term.cell_width, a.term.cell_height, a.term.cell_known);
         try w.print("\x1b[{d};{d}H", .{ row, x });
-        renderer.render(w, .kitty, .{ .rgba = .{ .width = pw, .height = ph, .data = data } }, .{ .columns = cells.cols, .rows = cells.rows, .keep_cursor = true }) catch {};
+        renderer.render(w, .kitty, .{ .rgba = .{ .width = pw, .height = ph, .data = data } }, .{ .columns = side.columns, .rows = side.rows, .keep_cursor = true }) catch {};
     }
 
     fn redraw(a: *App, full: bool) void {

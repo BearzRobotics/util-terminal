@@ -469,6 +469,11 @@ const Fitter = struct {
         if (f.term) |term| if (root.terminal.size.fit(term, width, height)) |c| {
             o.columns = c.cols;
             o.rows = c.rows;
+            if (!f.tmux) {
+                const side = root.terminal.size.oneSide(width, height, c, term.cell_width, term.cell_height, term.cell_known);
+                o.columns = side.columns;
+                o.rows = side.rows;
+            }
         };
         if (!f.tmux) return .{ .options = o, .newlines = 1 };
         const c = root.terminal.size.fillCells(f.cells, width, height, o.columns, o.rows);
@@ -508,9 +513,9 @@ fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitte
     var px_data: []const u8 = upright.rgba;
     var small: ?[]u8 = null;
     defer if (small) |b| ctx.gpa.free(b);
-    if (fitter.term) |term| if (term.cell_known) if (plan.options.columns) |c| if (plan.options.rows) |r| {
-        const box_w = c * term.cell_width;
-        const box_h = r * term.cell_height;
+    if (fitter.term) |term| if (term.cell_known) if (root.terminal.size.fit(term, px_w, px_h)) |c| {
+        const box_w = c.cols * term.cell_width;
+        const box_h = c.rows * term.cell_height;
         if (px_w > box_w or px_h > box_h) {
             const sz = image.scale.fit(px_w, px_h, box_w, box_h);
             if (sz.width > 0 and sz.height > 0 and sz.width < px_w) {

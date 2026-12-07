@@ -63,6 +63,20 @@ pub fn fit(term: Size, width: u32, height: u32) ?Cells {
     return .{ .cols = @intCast(@max(1, w_cells * avail_rows / h_cells)), .rows = @intCast(avail_rows) };
 }
 
+/// What to tell the terminal about a placement: one side, or both.
+pub const Side = struct { columns: ?u32 = null, rows: ?u32 = null };
+
+/// For a `width` x `height` picture to be shown within `box`: only the side
+/// that limits it, so that the terminal keeps the proportions instead of
+/// stretching the picture to whole cells both ways. The picture stays inside
+/// the box. With a guessed cell size that cannot be promised, so both sides
+/// are given.
+pub fn oneSide(width: u32, height: u32, box: Cells, cell_width: u32, cell_height: u32, cell_known: bool) Side {
+    if (!cell_known) return .{ .columns = box.cols, .rows = box.rows };
+    const tall = @as(u64, height) * box.cols * cell_width > @as(u64, width) * box.rows * cell_height;
+    return if (tall) .{ .rows = box.rows } else .{ .columns = box.cols };
+}
+
 /// A fully specified display size in cells for a `width` x `height` pixel
 /// picture, given the requested `cols` and/or `rows` (either may be null; both
 /// null means natural size). A missing dimension follows the aspect ratio.
@@ -154,6 +168,15 @@ test "fillCells: natural, one dimension given, both given" {
     const both = fillCells(term_100x50, 400, 200, 7, 3);
     try t.expectEqual(@as(u32, 7), both.cols);
     try t.expectEqual(@as(u32, 3), both.rows);
+}
+
+test "one side keeps a picture's proportions inside its box" {
+    const t = std.testing;
+    // A square in 7x4 cells of 9x21 pixels (63x84): the width limits it.
+    try t.expectEqual(Side{ .columns = 7 }, oneSide(32, 32, .{ .cols = 7, .rows = 4 }, 9, 21, true));
+    // In 8x4 cells (72x84) of the same: still the width; in 12x4, the height.
+    try t.expectEqual(Side{ .rows = 4 }, oneSide(32, 32, .{ .cols = 12, .rows = 4 }, 9, 21, true));
+    try t.expectEqual(Side{ .columns = 7, .rows = 4 }, oneSide(32, 32, .{ .cols = 7, .rows = 4 }, 9, 18, false));
 }
 
 test "fillCells never returns zero" {

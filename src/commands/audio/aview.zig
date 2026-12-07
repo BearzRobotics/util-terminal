@@ -504,8 +504,9 @@ const App = struct {
         const free_rows = a.term.rows -| row -| 2;
         if (free_rows < 2) return;
         const cells = browse.previewCells(c.w, c.h, a.term.cell_width, a.term.cell_height, @intCast(pane_w), @min(free_rows, 18));
+        const side = size_mod.oneSide(c.w, c.h, .{ .cols = cells.cols, .rows = cells.rows }, a.term.cell_width, a.term.cell_height, a.term.cell_known);
         try w.print("\x1b[{d};{d}H", .{ row, x });
-        renderer.render(w, .kitty, .{ .rgba = .{ .width = c.w, .height = c.h, .data = c.rgba } }, .{ .columns = cells.cols, .rows = cells.rows, .keep_cursor = true }) catch {};
+        renderer.render(w, .kitty, .{ .rgba = .{ .width = c.w, .height = c.h, .data = c.rgba } }, .{ .columns = side.columns, .rows = side.rows, .keep_cursor = true }) catch {};
     }
 
     fn flush(a: *App, w: *Io.Writer.Allocating) void {

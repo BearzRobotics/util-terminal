@@ -5,6 +5,7 @@
 //! which scales and converts them to RGBA and writes them to a pipe.
 
 const std = @import("std");
+const size = @import("../../terminal/size.zig");
 const scale = @import("../image/scale.zig");
 
 pub const Layout = struct {
@@ -14,9 +15,11 @@ pub const Layout = struct {
     /// Where the terminal shows it, in cells.
     columns: u32,
     rows: u32,
+    /// The box of `columns` by `rows` as the terminal is told it.
+    side: size.Side = .{},
 };
 
-pub const Cells = struct { cols: u32, rows: u32, cell_width: u32, cell_height: u32 };
+pub const Cells = struct { cols: u32, rows: u32, cell_width: u32, cell_height: u32, cell_known: bool = true };
 
 /// Largest frame width tried when the user does not say. Chosen for what
 /// terminals take (see `test bench`); a bigger frame is smoother in detail but
@@ -37,7 +40,8 @@ pub fn layout(video_w: u32, video_h: u32, term: Cells, max_width: u32) Layout {
     // Sent size: no larger than the video, the shown size or the cap.
     const cap_w = @min(@min(video_w, shown.width), max_width);
     const sent = scale.fit(video_w, video_h, cap_w, std.math.maxInt(u32) / 2);
-    return .{ .width = even(sent.width), .height = even(sent.height), .columns = columns, .rows = rows };
+    const side = size.oneSide(video_w, video_h, .{ .cols = columns, .rows = rows }, term.cell_width, term.cell_height, term.cell_known);
+    return .{ .width = even(sent.width), .height = even(sent.height), .columns = columns, .rows = rows, .side = side };
 }
 
 fn scaleUp(w: u32, h: u32, max_w: u32, max_h: u32) scale.Size {
