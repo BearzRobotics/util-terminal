@@ -86,7 +86,17 @@ pub const Image = union(enum) {
     /// Decoded 8-bit RGBA pixels, rows top to bottom, borrowed. Every backend
     /// can show these.
     rgba: struct { width: u32, height: u32, data: []const u8 },
+    /// Pixels already made ready for a transfer method: compressed, or in a
+    /// shared memory object whose name is `data` (see terminal/transfer.zig).
+    prepared: struct { width: u32, height: u32, data: []const u8, opaque_rgb: bool, zlib: bool, shared_memory: bool },
 };
+
+/// Whether every pixel of RGBA data is fully opaque, so alpha need not be sent.
+pub fn isOpaque(rgba: []const u8) bool {
+    var i: usize = 3;
+    while (i < rgba.len) : (i += 4) if (rgba[i] != 255) return false;
+    return true;
+}
 
 pub const Options = struct {
     columns: ?u32 = null,
@@ -123,8 +133,11 @@ pub fn render(w: *Io.Writer, backend: Backend, img: Image, options: Options) Ren
                 .rgba => |p| blk: {
                     const expected = std.math.mul(usize, std.math.mul(usize, p.width, p.height) catch return error.InvalidImage, 4) catch return error.InvalidImage;
                     if (p.width == 0 or p.height == 0 or p.data.len != expected) return error.InvalidImage;
-                    break :blk .{ .{ .format = .rgba, .width = p.width, .height = p.height, .columns = options.columns, .rows = options.rows, .keep_cursor = options.keep_cursor, .id = options.reply_id, .report_errors = options.reply_id != null, .passthrough = options.passthrough }, p.data };
+                    // An opaque picture goes as RGB, a quarter less data.
+                    const solid = isOpaque(p.data);
+                    break :blk .{ .{ .format = if (solid) .rgb else .rgba, .drop_alpha = solid, .width = p.width, .height = p.height, .columns = options.columns, .rows = options.rows, .keep_cursor = options.keep_cursor, .id = options.reply_id, .report_errors = options.reply_id != null, .passthrough = options.passthrough }, p.data };
                 },
+                .prepared => |p| .{ .{ .format = if (p.opaque_rgb) .rgb else .rgba, .zlib = p.zlib, .medium = if (p.shared_memory) .shared_memory else .direct, .width = p.width, .height = p.height, .columns = options.columns, .rows = options.rows, .keep_cursor = options.keep_cursor, .id = options.reply_id, .report_errors = options.reply_id != null, .passthrough = options.passthrough }, p.data },
             };
             kitty.writeImage(w, bytes, t) catch |e| switch (e) {
                 error.InvalidTransmit => return error.InvalidOptions,
@@ -189,6 +202,10 @@ test "decoded pixels are sent raw and checked against their size" {
     const px = [_]u8{ 1, 2, 3, 4 };
     try render(&aw.writer, .kitty, .{ .rgba = .{ .width = 1, .height = 1, .data = &px } }, .{});
     try t.expect(std.mem.startsWith(u8, aw.written(), "\x1b_Ga=T,f=32,s=1,v=1,q=2,m=0;"));
+    aw.clearRetainingCapacity();
+    const solid = [_]u8{ 1, 2, 3, 255 };
+    try render(&aw.writer, .kitty, .{ .rgba = .{ .width = 1, .height = 1, .data = &solid } }, .{});
+    try t.expectEqualStrings("\x1b_Ga=T,f=24,s=1,v=1,q=2,m=0;AQID\x1b\\", aw.written());
     aw.clearRetainingCapacity();
     try t.expectError(error.InvalidImage, render(&aw.writer, .kitty, .{ .rgba = .{ .width = 2, .height = 1, .data = &px } }, .{}));
     try t.expectError(error.InvalidImage, render(&aw.writer, .kitty, .{ .rgba = .{ .width = 0, .height = 1, .data = "" } }, .{}));

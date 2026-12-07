@@ -11,6 +11,7 @@ const root = @import("../../root.zig");
 const renderer = root.protocol.renderer;
 const image = root.media.image;
 const require = root.terminal.require;
+const transfer = root.terminal.transfer;
 
 /// Largest input accepted, to bound memory (the file is held whole).
 const max_input_bytes = 64 * 1024 * 1024;
@@ -42,6 +43,10 @@ const help_text =
     \\                          are sent as they are, others decoded first) or raw
     \\                          (always decode and send raw RGBA pixels, which helps
     \\                          to tell a terminal's PNG path from its pixel path)
+    \\      --medium=HOW      how decoded pixels travel: auto (default; shared memory
+    \\                          if the terminal reads it, zlib over SSH, else
+    \\                          inline), inline, zlib or shm. An explicit choice
+    \\                          the terminal cannot take is an error.
     \\
     \\Without -w, -H or -n, an image larger than the terminal is shrunk to fit,
     \\keeping its aspect ratio; smaller images are shown at their own size.
@@ -62,6 +67,7 @@ pub fn main(ctx: cli.Context) u8 {
     var clear_only = false;
     var natural = false;
     var force_raw = false;
+    var medium: transfer.Request = .auto;
     var grid = false;
     var nul_list = false;
     var grid_cols: ?u32 = null;
@@ -77,6 +83,7 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "natural", .id = 'n' },
         .{ .name = "clear", .id = 1100 },
         .{ .name = "transmit", .arg = .required, .id = 1101 },
+        .{ .name = "medium", .arg = .required, .id = 1105 },
         .{ .name = "grid", .id = 'g' },
         .{ .name = "null", .id = '0' },
         .{ .name = "cols", .arg = .required, .id = 1102 },
@@ -129,6 +136,10 @@ pub fn main(ctx: cli.Context) u8 {
             },
             1104 => files_from = o.arg.?,
             1100 => clear_only = true,
+            1105 => medium = transfer.Request.parse(o.arg.?) orelse {
+                getopt.usageError(ctx, "invalid medium: '{s}' (use auto, inline, zlib or shm)", .{o.arg.?});
+                return 2;
+            },
             1101 => {
                 if (std.mem.eql(u8, o.arg.?, "auto")) {
                     force_raw = false;
@@ -225,6 +236,20 @@ pub fn main(ctx: cli.Context) u8 {
         return 0;
     }
 
+    // Whether the terminal's replies can be read: it must answer, in order
+    // (not through a multiplexer), and be our own output.
+    const watch = stdout_tty and detected.answered and options.passthrough == .none and detected.hints.multiplexer == .none and backend == .kitty;
+    const method = chooseMethod(ctx, medium, detected.hints.ssh, watch, timeout_ms) catch |e| switch (e) {
+        error.Interrupted => return 130,
+        else => {
+            cli.warn(ctx, "terminal I/O failed while trying the transfer medium", .{});
+            return 4;
+        },
+    } orelse {
+        cli.warn(ctx, "the terminal cannot take pictures through the requested medium", .{});
+        return require.exit_unsupported_protocol;
+    };
+
     // Fit large images to the terminal unless the user chose a size or opted out.
     const term_size = root.terminal.size.query(Io.File.stdout());
     var fitter: Fitter = .{
@@ -234,11 +259,10 @@ pub fn main(ctx: cli.Context) u8 {
         .cells = term_size orelse .{ .cols = 80, .rows = 24, .cell_width = root.terminal.size.default_cell_width, .cell_height = root.terminal.size.default_cell_height, .cell_known = false },
     };
 
-    if (grid) return showGrid(ctx, w, backend, fitter, term_size, files, thumb_px, grid_cols);
+    // Sheets are not waited for, so a shared memory object could not be
+    // removed safely: they go inline.
+    if (grid) return showGrid(ctx, w, backend, fitter, term_size, files, thumb_px, grid_cols, if (method == .shared_memory) .inline_data else method);
 
-    // Whether a refusal by the terminal can be noticed: it needs the terminal
-    // to answer in order (not through a multiplexer) and to be our own output.
-    const watch = stdout_tty and detected.answered and options.passthrough == .none and backend == .kitty;
     // An id that differs from run to run: the terminal replaces a picture that
     // has the same id as a new one, so a fixed id would make a second run wipe
     // the pictures an earlier run left on the screen.
@@ -270,6 +294,10 @@ pub fn main(ctx: cli.Context) u8 {
         // is the terminal's work. Raw pixels are not decoded by the terminal.
         // A terminal that said it cannot take PNG data gets raw pixels.
         const as_file = !force_raw and detected.graphics.kitty_png != .unsupported and if (png_size) |sz| pngFitsAsFile(fitter, sz) else true;
+        // Holds a compressed copy or a shared memory object until the
+        // terminal has answered.
+        var held: ?transfer.Prepared = null;
+        defer if (held) |*h| h.deinit(ctx.io, ctx.gpa);
         const sent: renderer.RenderError!void = if (!as_file)
             error.UnsupportedFormat
         else
@@ -277,7 +305,7 @@ pub fn main(ctx: cli.Context) u8 {
         sent catch |e| switch (e) {
             // The backend cannot use this container as it is: decode it.
             error.UnsupportedFormat => {
-                plan = showDecoded(ctx, w, backend, fitter, path, fmt, data) orelse {
+                plan = showDecoded(ctx, w, backend, fitter, path, fmt, data, method, &held) orelse {
                     status = 1;
                     continue;
                 };
@@ -294,7 +322,11 @@ pub fn main(ctx: cli.Context) u8 {
             error.WriteFailed => return 4,
         };
         w.flush() catch return 4;
-        if (reply_id) |id| if (refused(ctx, id, timeout_ms)) |why| {
+        // The answer returns as soon as the terminal has taken the picture.
+        // Wait longer before removing a shared memory object it may not have
+        // opened yet.
+        const wait_ms = if (held != null and held.?.method == .shared_memory) @max(timeout_ms, 5000) else timeout_ms;
+        if (reply_id) |id| if (refused(ctx, id, wait_ms)) |why| {
             cli.warn(ctx, "{s}: the terminal refused the picture{s}{s}", .{ path, if (why.len > 0) ": " else "", why });
             status = 1;
             // Remove what this run stored under its own id, and nothing else.
@@ -309,6 +341,15 @@ pub fn main(ctx: cli.Context) u8 {
         w.flush() catch return 4;
     }
     return status;
+}
+
+/// The transfer method for this run; null if the one asked for cannot be used.
+fn chooseMethod(ctx: cli.Context, request: transfer.Request, ssh: bool, ordered: bool, timeout_ms: i32) root.terminal.session.Error!?transfer.Method {
+    if (transfer.candidate(request, ssh, ordered) == .inline_data) return .inline_data;
+    if (!ordered) return if (request == .auto) .inline_data else null;
+    var session = root.terminal.session.Session.open(ctx.io) catch return if (request == .auto) .inline_data else null;
+    defer session.close();
+    return transfer.choose(&session, ctx.gpa, request, ssh, ordered, timeout_ms);
 }
 
 /// Most pixels sent as raw RGBA for one picture.
@@ -346,7 +387,7 @@ var reason_buf: [256]u8 = undefined;
 /// `--grid`: decode every file, shrink it to a thumbnail and draw them on
 /// contact sheets that fit the terminal, with a numbered list of names under
 /// each sheet. Returns the exit status.
-fn showGrid(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitter: Fitter, term: ?root.terminal.size.Size, files: []const []const u8, thumb_px: u32, cols: ?u32) u8 {
+fn showGrid(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitter: Fitter, term: ?root.terminal.size.Size, files: []const []const u8, thumb_px: u32, cols: ?u32, method: transfer.Method) u8 {
     const sheet = image.contact_sheet;
     const gap: u32 = 12;
     const cells = fitter.cells;
@@ -383,7 +424,9 @@ fn showGrid(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitter: 
             const full: sheet.Layout = .{ .thumb = layout.thumb, .gap = layout.gap, .cols = layout.cols, .rows = rows_used };
             const bytes = px[0 .. @as(usize, full.width()) * full.height() * 4];
             const plan = fitter.plan(full.width(), full.height());
-            renderer.render(w, backend, .{ .rgba = .{ .width = full.width(), .height = full.height(), .data = bytes } }, plan.options) catch return 4;
+            var ready = transfer.Prepared.init(ctx.io, ctx.gpa, method, full.width(), full.height(), bytes);
+            defer ready.deinit(ctx.io, ctx.gpa);
+            renderer.render(w, backend, ready.image(), plan.options) catch return 4;
             var n: u32 = 0;
             while (n < plan.newlines) : (n += 1) w.writeAll("\n") catch return 4;
             for (names.items, 1..) |idx, num| {
@@ -463,7 +506,7 @@ const Fitter = struct {
 
 /// Decode `data` and render the pixels. Prints a diagnostic and returns null
 /// when the image cannot be shown; otherwise how it was shown.
-fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitter: Fitter, path: []const u8, fmt: image.format.Format, data: []const u8) ?Plan {
+fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitter: Fitter, path: []const u8, fmt: image.format.Format, data: []const u8, method: transfer.Method, held: *?transfer.Prepared) ?Plan {
     const decoded = image.decode.decode(ctx.gpa, data) catch |e| {
         switch (e) {
             error.Unsupported => if (fmt == .webp)
@@ -518,11 +561,10 @@ fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitte
             px_h = nh;
         } else |_| {}
     }
-    renderer.render(w, backend, .{ .rgba = .{
-        .width = px_w,
-        .height = px_h,
-        .data = px_data,
-    } }, plan.options) catch |e| {
+    // `held` may borrow `px_data` for inline data only, which is written out
+    // before this returns; the other methods keep their own copy.
+    held.* = transfer.Prepared.init(ctx.io, ctx.gpa, method, px_w, px_h, px_data);
+    renderer.render(w, backend, held.*.?.image(), plan.options) catch |e| {
         cli.warn(ctx, "{s}: cannot display: {s}", .{ path, @errorName(e) });
         return null;
     };

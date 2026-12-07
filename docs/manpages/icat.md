@@ -41,6 +41,9 @@ Current state: only the **Kitty graphics protocol** is implemented. PNG files ar
 --files-from=FILE, -0, --null
 : Also read file names from FILE (`-` for standard input): one per line, or NUL separated with `-0`, as `igrep -0` writes them. Empty lines are ignored. For example: `igrep -r -0 --min-iso=800 ~/Pictures | icat -g -0 --files-from=-`.
 
+--medium=HOW
+: How decoded pixels reach the terminal: `auto` (default), `inline` (inside the escape codes), `zlib` (the same, compressed) or `shm` (a shared memory object the terminal reads). `auto` uses shared memory if the terminal reads a test object, zlib over SSH if the terminal takes a compressed test picture, and inline otherwise and through tmux or screen. An explicit `zlib` or `shm` that cannot be used ends with status 5. PNG files sent as they are (see `--transmit`) are not affected, and `--grid` sheets never use shared memory.
+
 --clear
 : Delete every image the terminal is showing. Takes no files.
 

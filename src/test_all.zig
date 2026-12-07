@@ -58,6 +58,7 @@ test {
     _ = @import("terminal/verify/visual.zig");
     _ = @import("terminal/verify/bench.zig");
     _ = @import("terminal/picture_id.zig");
+    _ = @import("terminal/transfer.zig");
     _ = @import("terminal/session.zig");
     _ = @import("terminal/verify/screen.zig");
 }

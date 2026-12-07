@@ -34,7 +34,9 @@ Candidates raised during development (2026-12-05). They are not commitments; eac
 - Other formats later: EPUB, Markdown, plain-text paging with the same viewer.
 - ebook-zig (the maintainer's own library, not ready as of 2026-12-06) is meant to add EPUB, MOBI and DAISY. Nothing here depends on it yet; keep the document tools' text/page model independent of the format so it can be added as another backend, and run its parsing in the child-process isolation like the others.
 
-## Image transmission (accepted 2026-12-05, to build)
+## Image transmission (built 2026-12-06, see decision 0008; `t=t` left out)
+
+The plan as accepted:
 
 How we send pixels to Kitty today: PNG files go through unchanged (`f=100`); every other format is decoded in the child process and sent as inline base64 RGBA (`f=32`) at full size, with no scaling, compression, or shared memory. kitten icat instead sends raw pixels through shared memory (`t=s`) because it has already decoded and resized them and shares a machine with the terminal. In order:
 

@@ -30,6 +30,7 @@ pub const terminal = struct {
     /// Terminal size and fitting pictures into it.
     pub const size = @import("terminal/size.zig");
     pub const picture_id = @import("terminal/picture_id.zig");
+    pub const transfer = @import("terminal/transfer.zig");
     /// Refuse to continue when a required protocol is unavailable.
     pub const require = @import("terminal/require.zig");
 };

@@ -319,7 +319,7 @@ const App = struct {
         const lay = play.layout(v.width.?, v.height.?, .{ .cols = a.term.cols, .rows = a.term.rows, .cell_width = a.term.cell_width, .cell_height = a.term.cell_height }, a.max_width);
         const fps = play.chooseRate(null, v.fps, 30);
         var stats: vplay.Stats = .{};
-        const out = vplay.playLoop(a.ctx, a.session, e.path, lay, fps, 0, false, a.timeout_ms, &stats, false);
+        const out = vplay.playLoop(a.ctx, a.session, e.path, lay, fps, 0, false, a.timeout_ms, &stats, false, .auto);
         switch (out) {
             .refused => a.setMessage("the terminal refused a frame", .{}),
             .no_ffmpeg => a.setMessage("ffmpeg not found", .{}),

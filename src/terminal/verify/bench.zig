@@ -16,6 +16,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const kitty = @import("../../protocol/graphics/kitty.zig");
 const kg = @import("kitty_graphics.zig");
+const transfer = @import("../transfer.zig");
 const Session = @import("../session.zig").Session;
 const SessionError = @import("../session.zig").Error;
 
@@ -51,7 +52,21 @@ pub const max_seconds: f64 = 2.0;
 /// Whether this build's own encoding time is inflated by missing optimisation.
 pub const slow_build = builtin.mode == .debug;
 
-pub const Format = enum { raw, png };
+pub const Format = enum {
+    raw,
+    png,
+    rgb,
+    shm,
+
+    pub fn label(f: Format) []const u8 {
+        return switch (f) {
+            .raw => "raw RGBA",
+            .png => "PNG (stored)",
+            .rgb => "raw RGB",
+            .shm => "RGB in shared memory",
+        };
+    }
+};
 
 pub const Stats = struct {
     frames: u32 = 0,
@@ -117,6 +132,9 @@ const Sender = struct {
     px: []u8,
     req: Io.Writer.Allocating,
     png: std.ArrayList(u8) = .empty,
+    io: Io = undefined,
+    /// The frame waiting to be read from shared memory.
+    ready: ?transfer.Prepared = null,
 
     fn init(gpa: Allocator, case: Case, format: Format) Error!Sender {
         const px = try gpa.alloc(u8, @as(usize, case.width) * case.height * 4);
@@ -128,6 +146,12 @@ const Sender = struct {
         s.gpa.free(s.px);
         s.req.deinit();
         s.png.deinit(s.gpa);
+        s.release();
+    }
+
+    fn release(s: *Sender) void {
+        if (s.ready) |*r| r.deinit(s.io, s.gpa);
+        s.ready = null;
     }
 
     /// Encode frame number `n` into `req`; returns the picture bytes.
@@ -140,8 +164,22 @@ const Sender = struct {
             try pngStored(s.gpa, &s.png, s.px, s.case.width, s.case.height);
             data = s.png.items;
         }
+        s.release();
+        var sent: u64 = data.len;
+        if (s.format == .shm) {
+            s.ready = transfer.Prepared.init(s.io, s.gpa, .shared_memory, s.case.width, s.case.height, s.px);
+            if (s.ready.?.method != .shared_memory) return error.OutOfMemory;
+            data = s.ready.?.object.?.name();
+        }
+        if (s.format == .rgb or s.format == .shm) sent = s.px.len / 4 * 3;
         kitty.writeImage(&s.req.writer, data, .{
-            .format = if (s.format == .png) .png else .rgba,
+            .format = switch (s.format) {
+                .png => .png,
+                .raw => .rgba,
+                .rgb, .shm => .rgb,
+            },
+            .drop_alpha = s.format == .rgb,
+            .medium = if (s.format == .shm) .shared_memory else .direct,
             .width = s.case.width,
             .height = s.case.height,
             .columns = 40,
@@ -152,7 +190,7 @@ const Sender = struct {
             .report_errors = true,
             .passthrough = o.mode,
         }) catch return error.OutOfMemory;
-        return data.len;
+        return sent;
     }
 };
 
@@ -160,6 +198,7 @@ const Sender = struct {
 /// for the terminal's answer.
 pub fn run(session: *Session, gpa: Allocator, o: kg.Options, case: Case, format: Format, buf: []u8, stats: *Stats) Error!Result {
     var s = try Sender.init(gpa, case, format);
+    s.io = session.io;
     defer s.deinit();
     stats.* = .{};
     const io = session.io;

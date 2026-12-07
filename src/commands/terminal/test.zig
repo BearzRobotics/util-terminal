@@ -17,6 +17,7 @@ const screen_checks = @import("../../terminal/verify/screen.zig");
 const Session = @import("../../terminal/session.zig").Session;
 const SessionError = @import("../../terminal/session.zig").Error;
 const root = @import("../../root.zig");
+const transfer = @import("../../terminal/transfer.zig");
 
 /// Printed after the usage line, which names the program as it was run.
 const help_text =
@@ -143,7 +144,7 @@ const Groups = struct {
 
 fn runGroups(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report, g: Groups) SessionError!Status {
     var all = true;
-    if (g.graphics) switch (try runGraphics(session, hints, timeout_ms, out)) {
+    if (g.graphics) switch (try runGraphics(gpa, session, hints, timeout_ms, out)) {
         .all_passed => {},
         .some_failed => all = false,
         .interrupted => return .interrupted,
@@ -238,10 +239,17 @@ fn runBench(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeou
     out.add(rt_name, .{ .outcome = .pass }) catch return error.WriteFailed;
 
     const Step = struct { case: bench.Case, format: bench.Format };
-    var steps: [bench.cases.len + 1]Step = undefined;
+    var steps: [bench.cases.len + 3]Step = undefined;
     for (bench.cases, 0..) |c, i| steps[i] = .{ .case = c, .format = .raw };
     steps[bench.cases.len] = .{ .case = bench.mid_case, .format = .png };
+    steps[bench.cases.len + 1] = .{ .case = bench.mid_case, .format = .rgb };
+    steps[bench.cases.len + 2] = .{ .case = bench.mid_case, .format = .shm };
+    const shared = (transfer.querySharedMemory(session, o) catch |e| return keyError(e)).outcome == .pass;
     for (steps) |st| {
+        if (st.format == .shm and !shared) {
+            out.add("bench: shared memory frames", .{ .outcome = .skipped, .message = "the terminal does not read shared memory" }) catch return error.WriteFailed;
+            continue;
+        }
         var stats: bench.Stats = .{};
         const r = bench.run(session, gpa, o, st.case, st.format, &buf, &stats) catch |e| switch (e) {
             error.OutOfMemory => kitty_checks.Result{ .outcome = .fail, .message = "out of memory" },
@@ -250,7 +258,7 @@ fn runBench(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeou
                 return keyError(se);
             },
         };
-        const kind: []const u8 = if (st.format == .png) "PNG (stored)" else "raw RGBA";
+        const kind = st.format.label();
         const name = if (r.outcome == .pass)
             std.fmt.bufPrint(&name_buf, "bench {d}x{d} {s} ({d} KiB/frame): {d:.1} frames/s; terminal {d:.1} ms/frame = {d:.1} MiB/s (worst {d:.1} ms); encoding {d:.1} ms; {d} frames", .{ st.case.width, st.case.height, kind, stats.frame_bytes / 1024, stats.fps(), stats.ack_ms, stats.mibPerSecond(), stats.worst_ack_ms, stats.encode_ms, stats.frames }) catch "bench"
         else
@@ -356,7 +364,7 @@ fn keyError(e: SessionError) SessionError!Status {
 }
 
 /// Run the Kitty graphics checks, appending one line per check to `out`.
-fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report) SessionError!Status {
+fn runGraphics(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report) SessionError!Status {
     const o: kitty_checks.Options = .{ .mode = detect.passthroughFor(hints), .idle_timeout_ms = timeout_ms };
     var reply_buf: [1024]u8 = undefined;
     var all = true;
@@ -400,6 +408,27 @@ fn runGraphics(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Repo
         error.Interrupted => return .interrupted,
         else => |other| return other,
     };
+
+    // Other ways to hand over pixels; each is only a query, nothing is kept.
+    const zlib: kitty_checks.Result = if (!stored)
+        .{ .outcome = .skipped }
+    else
+        transfer.queryZlib(session, gpa, o) catch |e| switch (e) {
+            error.OutOfMemory => .{ .outcome = .skipped, .message = "out of memory" },
+            else => |se| return keyError(se),
+        };
+    out.add("kitty compressed data (o=z)", zlib) catch return error.WriteFailed;
+    const shm: kitty_checks.Result = if (!stored)
+        .{ .outcome = .skipped }
+    else if (o.mode != .none or hints.ssh)
+        .{ .outcome = .skipped, .message = "not tried over SSH or through a multiplexer" }
+    else
+        transfer.querySharedMemory(session, o) catch |e| return keyError(e);
+    out.add("kitty shared memory transfer (t=s)", shm) catch return error.WriteFailed;
+    // A skipped check here is not a failure: the situation rules it out.
+    for ([_]kitty_checks.Result{ zlib, shm }) |x| {
+        if (x.outcome == .fail or x.outcome == .no_reply) all = false;
+    }
     return if (all) .all_passed else .some_failed;
 }
 

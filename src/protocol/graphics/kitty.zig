@@ -115,6 +115,14 @@ pub const Action = enum(u8) {
     query = 'q',
 };
 
+/// Where the terminal gets the data from (`t=`).
+pub const Medium = enum {
+    /// Inside the escape codes.
+    direct,
+    /// A shared memory object; the data given is its name.
+    shared_memory,
+};
+
 pub const Transmit = struct {
     format: Format,
     action: Action = .transmit_display,
@@ -138,6 +146,13 @@ pub const Transmit = struct {
     /// Needs `id`: a terminal only replies about an image that has one. The
     /// caller must read (or discard) the reply.
     report_errors: bool = false,
+    medium: Medium = .direct,
+    /// The data (or the object it names) is a zlib stream (`o=z`). Not for
+    /// PNG, which would also need the `S` key.
+    zlib: bool = false,
+    /// The data is RGBA pixels to be sent as RGB: every fourth byte is left
+    /// out while encoding. Needs `format` `.rgb`, direct, uncompressed.
+    drop_alpha: bool = false,
     /// Wrap every command for a multiplexer.
     passthrough: passthrough.Mode = .none,
 };
@@ -151,6 +166,11 @@ pub fn writeImage(w: *Io.Writer, data: []const u8, t: Transmit) WriteError!void 
     if (t.report_errors and t.id == null) return error.InvalidTransmit;
     const q: []const u8 = if (t.report_errors) ",q=1" else if (t.quiet) ",q=2" else "";
     if ((t.columns orelse 1) == 0 or (t.rows orelse 1) == 0) return error.InvalidTransmit;
+    if (t.zlib and t.format == .png) return error.InvalidTransmit;
+    if (t.drop_alpha and (t.format != .rgb or t.medium != .direct or t.zlib or data.len % 4 != 0)) return error.InvalidTransmit;
+    // Input bytes consumed per chunk: 4096 bytes of RGBA hold 3072 of RGB.
+    const per_chunk: usize = if (t.drop_alpha) raw_per_chunk / 3 * 4 else raw_per_chunk;
+    var rgb: [raw_per_chunk]u8 = undefined;
 
     var rest = data;
     var first = true;
@@ -158,15 +178,18 @@ pub fn writeImage(w: *Io.Writer, data: []const u8, t: Transmit) WriteError!void 
     // One escape sequence is built at a time so it can be wrapped as a unit.
     var seq_buf: [max_chunk + 128]u8 = undefined;
     while (rest.len > 0) {
-        const n = @min(rest.len, raw_per_chunk);
+        const n = @min(rest.len, per_chunk);
         const last = n == rest.len;
-        const encoded = std.base64.standard.Encoder.encode(&b64, rest[0..n]);
+        const part = if (t.drop_alpha) packRgb(&rgb, rest[0..n]) else rest[0..n];
+        const encoded = std.base64.standard.Encoder.encode(&b64, part);
 
         var sw = Io.Writer.fixed(&seq_buf);
         sw.writeAll(esc.APC ++ "G") catch unreachable;
         if (first) {
             sw.print("a={c},f={d}", .{ @backingInt(t.action), @backingInt(t.format) }) catch unreachable;
             if (t.format != .png) sw.print(",s={d},v={d}", .{ t.width, t.height }) catch unreachable;
+            if (t.medium == .shared_memory) sw.writeAll(",t=s") catch unreachable;
+            if (t.zlib) sw.writeAll(",o=z") catch unreachable;
             if (t.columns) |c| sw.print(",c={d}", .{c}) catch unreachable;
             if (t.rows) |r| sw.print(",r={d}", .{r}) catch unreachable;
             if (t.id) |id| sw.print(",i={d}", .{id}) catch unreachable;
@@ -185,6 +208,18 @@ pub fn writeImage(w: *Io.Writer, data: []const u8, t: Transmit) WriteError!void 
         rest = rest[n..];
         first = false;
     }
+}
+
+/// Copy the RGB part of RGBA pixels into `out`, which holds three quarters
+/// as many bytes; returns what was written.
+pub fn packRgb(out: []u8, rgba: []const u8) []u8 {
+    var o: usize = 0;
+    var i: usize = 0;
+    while (i + 4 <= rgba.len) : (i += 4) {
+        out[o..][0..3].* = rgba[i..][0..3].*;
+        o += 3;
+    }
+    return out[0..o];
 }
 
 pub const Crop = struct { x: u32, y: u32, width: u32, height: u32 };
@@ -293,6 +328,31 @@ test "raw pixels need dimensions; options are validated" {
     try t.expectError(error.InvalidTransmit, writeImage(&aw.writer, "x", .{ .format = .png, .columns = 0 }));
     try writeImage(&aw.writer, "xyz", .{ .format = .rgb, .width = 1, .height = 1, .id = 7, .keep_cursor = true });
     try t.expectEqualStrings("\x1b_Ga=T,f=24,s=1,v=1,i=7,C=1,q=2,m=0;eHl6\x1b\\", aw.written());
+}
+
+test "drop_alpha sends the same bytes as packing first" {
+    const t = std.testing;
+    var px: [3000 * 4]u8 = undefined; // three chunks
+    for (&px, 0..) |*b, i| b.* = @truncate(i * 13);
+    var rgb: [3000 * 3]u8 = undefined;
+    _ = packRgb(&rgb, &px);
+    var a: Io.Writer.Allocating = .init(t.allocator);
+    defer a.deinit();
+    var b: Io.Writer.Allocating = .init(t.allocator);
+    defer b.deinit();
+    try writeImage(&a.writer, &px, .{ .format = .rgb, .width = 3000, .height = 1, .drop_alpha = true });
+    try writeImage(&b.writer, &rgb, .{ .format = .rgb, .width = 3000, .height = 1 });
+    try t.expectEqualStrings(b.written(), a.written());
+}
+
+test "shared memory and zlib keys" {
+    const t = std.testing;
+    var aw: Io.Writer.Allocating = .init(t.allocator);
+    defer aw.deinit();
+    try writeImage(&aw.writer, "/ab", .{ .format = .rgb, .width = 1, .height = 1, .medium = .shared_memory });
+    try writeImage(&aw.writer, "abc", .{ .format = .rgba, .width = 1, .height = 1, .zlib = true });
+    try t.expectEqualStrings("\x1b_Ga=T,f=24,s=1,v=1,t=s,q=2,m=0;L2Fi\x1b\\\x1b_Ga=T,f=32,s=1,v=1,o=z,q=2,m=0;YWJj\x1b\\", aw.written());
+    try t.expectError(error.InvalidTransmit, writeImage(&aw.writer, "abc", .{ .format = .png, .zlib = true }));
 }
 
 test "delete commands" {

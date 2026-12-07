@@ -32,6 +32,9 @@ There is **no sound** yet. The picture is shown at the size that fits the termin
 -l, --loop
 : Play again when the video ends, until stopped.
 
+--medium=HOW
+: How frames reach the terminal: `auto` (default), `inline`, `zlib` or `shm`, as for icat(1). `auto` uses shared memory if the terminal reads it, zlib over SSH if the terminal takes it, and inline otherwise. Shared memory is by far the fastest. An explicit choice that cannot be used ends with status 5.
+
 -q, --quiet
 : Do not print the summary (frames shown and dropped) on standard error at the end.
 
@@ -72,7 +75,7 @@ Video files are untrusted. They are parsed and decoded only by ffprobe and ffmpe
 
 # RESOURCE USAGE
 
-One frame buffer (width x height x 4 bytes, 900 KiB at the default size) plus its base64 form, and the two child processes. CPU use is dominated by ffmpeg's decoding and scaling and by the terminal's own drawing.
+One frame buffer (width x height x 4 bytes, 900 KiB at the default size) plus its base64, compressed or shared memory copy, and the two child processes. CPU use is dominated by ffmpeg's decoding and scaling and by the terminal's own drawing.
 
 # COMPATIBILITY
 
