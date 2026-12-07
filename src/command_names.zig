@@ -17,6 +17,7 @@ pub const entries = [_]Entry{
     .{ .name = "ithumb", .exe = "tithumb" },
     .{ .name = "iresize", .exe = "tiresize" },
     .{ .name = "iconvert", .exe = "ticonvert" },
+    .{ .name = "fm", .exe = "tfm" },
     .{ .name = "aplay", .exe = "taplay" },
     .{ .name = "ainfo", .exe = "tainfo" },
     .{ .name = "agrep", .exe = "tagrep" },

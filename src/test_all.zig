@@ -67,6 +67,11 @@ test {
     _ = @import("commands/audio/aconvert.zig");
     _ = @import("commands/image/iconvert.zig");
     _ = @import("media/audio/convert.zig");
+    _ = @import("commands/files/fm.zig");
+    _ = @import("files/listing.zig");
+    _ = @import("files/ops.zig");
+    _ = @import("files/trash.zig");
+    _ = @import("files/preview.zig");
     _ = @import("media/document/notes.zig");
     _ = @import("media/image/convert.zig");
     _ = @import("media/video/convert.zig");

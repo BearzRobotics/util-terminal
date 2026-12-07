@@ -25,7 +25,14 @@ pub const Key = union(enum) {
     end,
     delete,
     f1,
+    f2,
     f3,
+    f4,
+    f5,
+    f6,
+    f7,
+    f8,
+    f9,
     f10,
     mouse: Mouse,
     /// Something not used here.
@@ -68,7 +75,9 @@ fn escape(bytes: []const u8) Parsed {
     if (bytes[1] == 'O' and bytes.len >= 3) {
         const key: Key = switch (bytes[2]) {
             'P' => .f1,
+            'Q' => .f2,
             'R' => .f3,
+            'S' => .f4,
             'A' => .up,
             'B' => .down,
             'C' => .right,
@@ -100,7 +109,9 @@ fn escape(bytes: []const u8) Parsed {
         'H' => .home,
         'F' => .end,
         'P' => .f1,
+        'Q' => .f2,
         'R' => .f3,
+        'S' => .f4,
         '~' => blk: {
             var it = std.mem.splitScalar(u8, params, ';');
             const n = std.fmt.parseInt(u16, it.first(), 10) catch break :blk .other;
@@ -111,7 +122,14 @@ fn escape(bytes: []const u8) Parsed {
                 5 => .page_up,
                 6 => .page_down,
                 11 => .f1,
+                12 => .f2,
                 13 => .f3,
+                14 => .f4,
+                15 => .f5,
+                17 => .f6,
+                18 => .f7,
+                19 => .f8,
+                20 => .f9,
                 21 => .f10,
                 else => .other,
             };
@@ -152,6 +170,7 @@ fn expectKeys(bytes: []const u8, want: []const Key) !void {
 test "keys, alt, control and function keys" {
     try expectKeys("aé\r\x06\x1bf", &.{ .{ .char = 'a' }, .{ .char = 'é' }, .enter, .{ .ctrl = 'f' }, .{ .alt = 'f' } });
     try expectKeys("\x1b[A\x1b[6~\x1bOP\x1b[21~\x1b[1;5C", &.{ .up, .page_down, .f1, .f10, .right });
+    try expectKeys("\x1bOQ\x1b[15~\x1b[19~", &.{ .f2, .f5, .f8 });
     try expectKeys("\x1b", &.{.escape});
 }
 

@@ -41,6 +41,11 @@ iresize
 iconvert
 : Convert images to another format.
 
+## Files
+
+fm
+: Manage files in two panels.
+
 ## Audio
 
 aplay

@@ -28,9 +28,10 @@ Status: early. Working:
 - PDF documents: `pinfo` (pages, metadata, bookmarks, signatures counted but not verified) and `pgrep` (search page text, recursive, JSON). They use pdf-zig, parsing each file in a child process.
 - PDF printing: `pcat`, pages as pictures with Kitty, iTerm2 or Sixel graphics, else as text.
 - PDF conversion: `pconvert`, pages to text or PNG files, and images to a PDF.
+- File management: `fm`, two panels with arrow-key navigation of the tree, previews, and copy, move, rename and trash.
 - PDF reading: `pview`, a full-screen viewer in the manner of MS-DOS Edit (menus, dialogs, mouse); pages as pictures with Kitty graphics, else as text. Highlights and notes are kept in a file beside the PDF, and can be saved into it as annotations.
 
-Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `ticonvert`, `tpinfo`, `tpgrep`, `tpview`, `tpcat`, `tpconvert`, `tainfo`, `tagrep`, `tathumb`, `taconvert`, `tawave`, `taview`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tvconvert`, `tunicode`, `tclipboard`, `thints`, `tthemes`, `tfonts`, `tdetect`, `ttest` (decision 0001).
+Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `ticonvert`, `tfm`, `tpinfo`, `tpgrep`, `tpview`, `tpcat`, `tpconvert`, `tainfo`, `tagrep`, `tathumb`, `taconvert`, `tawave`, `taview`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tvconvert`, `tunicode`, `tclipboard`, `thints`, `tthemes`, `tfonts`, `tdetect`, `ttest` (decision 0001).
 
 Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
 

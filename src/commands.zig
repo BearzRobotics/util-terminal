@@ -21,6 +21,7 @@ pub const modules = .{
     .ithumb = @import("commands/image/ithumb.zig"),
     .iresize = @import("commands/image/iresize.zig"),
     .iconvert = @import("commands/image/iconvert.zig"),
+    .fm = @import("commands/files/fm.zig"),
     .aplay = @import("commands/audio/aplay.zig"),
     .ainfo = @import("commands/audio/ainfo.zig"),
     .agrep = @import("commands/audio/agrep.zig"),
