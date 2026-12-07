@@ -12,6 +12,7 @@ pub const protocol = struct {
     pub const queries = @import("protocol/csi/queries.zig");
     pub const kitty_graphics = @import("protocol/graphics/kitty.zig");
     pub const renderer = @import("protocol/graphics/renderer.zig");
+    pub const passthrough = @import("protocol/common/passthrough.zig");
 };
 
 /// Terminal sessions and capability detection (ai/SPEC.md §7).
@@ -50,6 +51,7 @@ pub const media = struct {
         pub const info = @import("media/document/info.zig");
         pub const search = @import("media/document/search.zig");
         pub const pages = @import("media/document/pages.zig");
+        pub const print = @import("media/document/print.zig");
         pub const raster = @import("media/document/raster.zig");
         pub const text = @import("media/document/text.zig");
     };

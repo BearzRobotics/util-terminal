@@ -18,9 +18,10 @@ Status: early. Working:
 - `athumb` shows or extracts the cover picture of FLAC, MP3, Ogg and Opus files.
 - `agrep` filters audio by tags, duration, sample rate, codec and more; `--json` and `--from-json` pair it with `ainfo`.
 - PDF documents: `pinfo` (pages, metadata, bookmarks, signatures counted but not verified) and `pgrep` (search page text, recursive, JSON). They use pdf-zig, parsing each file in a child process.
+- PDF printing: `pcat`, pages as pictures with Kitty graphics, else as text.
 - PDF reading: `pview`, a full-screen viewer in the manner of MS-DOS Edit (menus, dialogs, mouse); pages as pictures with Kitty graphics, else as text.
 
-Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `tpinfo`, `tpgrep`, `tpview`, `tainfo`, `tagrep`, `tathumb`, `tawave`, `taview`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tdetect`, `ttest` (decision 0001).
+Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `tpinfo`, `tpgrep`, `tpview`, `tpcat`, `tainfo`, `tagrep`, `tathumb`, `tawave`, `taview`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tdetect`, `ttest` (decision 0001).
 
 Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
 

@@ -239,7 +239,7 @@ pub fn main(ctx: cli.Context) u8 {
     // Whether the terminal's replies can be read: it must answer, in order
     // (not through a multiplexer), and be our own output.
     const watch = stdout_tty and detected.answered and options.passthrough == .none and detected.hints.multiplexer == .none and backend == .kitty;
-    const method = chooseMethod(ctx, medium, detected.hints.ssh, watch, timeout_ms) catch |e| switch (e) {
+    const method = transfer.chooseOnTerminal(ctx.io, ctx.gpa, medium, detected.hints.ssh, watch, timeout_ms) catch |e| switch (e) {
         error.Interrupted => return 130,
         else => {
             cli.warn(ctx, "terminal I/O failed while trying the transfer medium", .{});
@@ -326,7 +326,8 @@ pub fn main(ctx: cli.Context) u8 {
         // Wait longer before removing a shared memory object it may not have
         // opened yet.
         const wait_ms = if (held != null and held.?.method == .shared_memory) @max(timeout_ms, 5000) else timeout_ms;
-        if (reply_id) |id| if (refused(ctx, id, wait_ms)) |why| {
+        var why_buf: [256]u8 = undefined;
+        if (reply_id) |id| if (transfer.refusal(ctx.io, id, wait_ms, &why_buf)) |why| {
             cli.warn(ctx, "{s}: the terminal refused the picture{s}{s}", .{ path, if (why.len > 0) ": " else "", why });
             status = 1;
             // Remove what this run stored under its own id, and nothing else.
@@ -343,15 +344,6 @@ pub fn main(ctx: cli.Context) u8 {
     return status;
 }
 
-/// The transfer method for this run; null if the one asked for cannot be used.
-fn chooseMethod(ctx: cli.Context, request: transfer.Request, ssh: bool, ordered: bool, timeout_ms: i32) root.terminal.session.Error!?transfer.Method {
-    if (transfer.candidate(request, ssh, ordered) == .inline_data) return .inline_data;
-    if (!ordered) return if (request == .auto) .inline_data else null;
-    var session = root.terminal.session.Session.open(ctx.io) catch return if (request == .auto) .inline_data else null;
-    defer session.close();
-    return transfer.choose(&session, ctx.gpa, request, ssh, ordered, timeout_ms);
-}
-
 /// Most pixels sent as raw RGBA for one picture.
 const max_raw_pixels: u64 = 8_000_000;
 
@@ -366,23 +358,6 @@ fn pngFitsAsFile(fitter: Fitter, sz: image.format.Size) bool {
     if (fitter.term) |t| if (root.terminal.size.fit(t, sz.width, sz.height) != null) return false;
     return true;
 }
-
-/// Ask the terminal whether it refused picture `id`. Null if it accepted it
-/// (or cannot be asked); otherwise its reason, which may be empty. The reason
-/// is untrusted terminal output: control bytes are replaced.
-fn refused(ctx: cli.Context, id: u32, timeout_ms: i32) ?[]const u8 {
-    var session = root.terminal.session.Session.open(ctx.io) catch return null;
-    defer session.close();
-    var buf: [1024]u8 = undefined;
-    const r = (root.terminal.verify.kitty_graphics.pictureReply(&session, id, timeout_ms, &buf) catch return null) orelse return null;
-    if (r.ok) return null;
-    reason_buf = undefined;
-    const n = @min(r.message.len, reason_buf.len);
-    for (r.message[0..n], reason_buf[0..n]) |b, *o| o.* = if (b < 0x20 or b == 0x7f) '?' else b;
-    return reason_buf[0..n];
-}
-
-var reason_buf: [256]u8 = undefined;
 
 /// `--grid`: decode every file, shrink it to a thumbnail and draw them on
 /// contact sheets that fit the terminal, with a numbered list of names under

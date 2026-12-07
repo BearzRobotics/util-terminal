@@ -212,6 +212,31 @@ pub fn choose(session: *Session, gpa: Allocator, request: Request, ssh: bool, or
     return if (request == .auto) .inline_data else null;
 }
 
+/// `choose` for a command that has no session open: one is opened only if
+/// there is something to ask. Null as for `choose`.
+pub fn chooseOnTerminal(io: Io, gpa: Allocator, request: Request, ssh: bool, ordered_replies: bool, idle_timeout_ms: i32) SessionError!?Method {
+    if (candidate(request, ssh, ordered_replies) == .inline_data) return .inline_data;
+    const fallback: ?Method = if (request == .auto) .inline_data else null;
+    if (!ordered_replies) return fallback;
+    var session = Session.open(io) catch return fallback;
+    defer session.close();
+    return choose(&session, gpa, request, ssh, ordered_replies, idle_timeout_ms);
+}
+
+/// Ask the terminal whether it refused picture `id`. Null if it accepted it
+/// (or cannot be asked); otherwise its reason, which may be empty, copied into
+/// `out` with control bytes replaced: it is untrusted terminal output.
+pub fn refusal(io: Io, id: u32, idle_timeout_ms: i32, out: []u8) ?[]const u8 {
+    var session = Session.open(io) catch return null;
+    defer session.close();
+    var buf: [1024]u8 = undefined;
+    const r = (kg.pictureReply(&session, id, idle_timeout_ms, &buf) catch return null) orelse return null;
+    if (r.ok) return null;
+    const n = @min(r.message.len, out.len);
+    for (r.message[0..n], out[0..n]) |b, *o| o.* = if (b < 0x20 or b == 0x7f) '?' else b;
+    return out[0..n];
+}
+
 test "candidate: shared memory locally, zlib over SSH, inline when replies are not in order" {
     const t = std.testing;
     try t.expectEqual(Method.shared_memory, candidate(.auto, false, true));

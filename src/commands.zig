@@ -34,6 +34,7 @@ pub const modules = .{
     .pinfo = @import("commands/document/pinfo.zig"),
     .pgrep = @import("commands/document/pgrep.zig"),
     .pview = @import("commands/document/pview.zig"),
+    .pcat = @import("commands/document/pcat.zig"),
     .detect = @import("commands/terminal/detect.zig"),
     .@"test" = @import("commands/terminal/test.zig"),
 };

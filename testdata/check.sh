@@ -27,6 +27,7 @@ want "awave json" "$($bin/tawave -j -c 4 testdata/audio/tone.wav 2>&1)" '"durati
 want "pdf info" "$($bin/tpinfo testdata/document/pages.pdf 2>&1)" "pages: +2$"
 want "pdf title" "$($bin/tpinfo testdata/document/pages.pdf 2>&1)" "title: +Test Document"
 want "pdf search" "$($bin/tpgrep fox testdata/document/pages.pdf 2>&1)" "^2:A second page"
+want "pdf text" "$($bin/tpcat -p2 testdata/document/pages.pdf 2>&1)" "^A second page"
 want "pdf password" "$($bin/tpgrep --password=secret fox testdata/document/locked.pdf 2>&1)" "^1:The quick"
 $bin/tpinfo testdata/document/locked.pdf >/dev/null 2>&1 && { echo "FAIL locked.pdf opened without a password"; fail=1; }
 $bin/tpinfo testdata/broken/text-named.pdf >/dev/null 2>&1 && { echo "FAIL text-named.pdf accepted"; fail=1; }

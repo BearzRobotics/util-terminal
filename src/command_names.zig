@@ -30,6 +30,7 @@ pub const entries = [_]Entry{
     .{ .name = "pinfo", .exe = "tpinfo" },
     .{ .name = "pgrep", .exe = "tpgrep" },
     .{ .name = "pview", .exe = "tpview" },
+    .{ .name = "pcat", .exe = "tpcat" },
     .{ .name = "detect", .exe = "tdetect" },
     .{ .name = "test", .exe = "ttest" },
 };

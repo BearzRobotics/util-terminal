@@ -25,4 +25,4 @@ The document tools need a PDF reader. pdf-zig (the maintainer's library, LGPL-2.
 
 ## Open
 
-`pcat` and `pconvert` are not written. Search matches are not marked on page pictures.
+`pconvert` is not written. Search matches are not marked on page pictures.
