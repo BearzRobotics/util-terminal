@@ -67,5 +67,10 @@ test {
     _ = @import("media/document/text.zig");
     _ = @import("commands/document/pinfo.zig");
     _ = @import("commands/document/pgrep.zig");
+    _ = @import("commands/document/pview.zig");
+    _ = @import("media/document/pages.zig");
+    _ = @import("tui/input.zig");
+    _ = @import("tui/screen.zig");
+    _ = @import("tui/menu.zig");
     _ = @import("terminal/verify/screen.zig");
 }

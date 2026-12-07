@@ -36,12 +36,20 @@ pub const terminal = struct {
 };
 
 /// Media decoding and inspection, independent of any terminal protocol.
+/// Pieces of full-screen interfaces.
+pub const tui = struct {
+    pub const input = @import("tui/input.zig");
+    pub const screen = @import("tui/screen.zig");
+    pub const menu = @import("tui/menu.zig");
+};
+
 pub const media = struct {
     pub const document = struct {
         pub const isolate = @import("media/document/isolate.zig");
         pub const input = @import("media/document/input.zig");
         pub const info = @import("media/document/info.zig");
         pub const search = @import("media/document/search.zig");
+        pub const pages = @import("media/document/pages.zig");
         pub const text = @import("media/document/text.zig");
     };
     pub const audio = struct {
