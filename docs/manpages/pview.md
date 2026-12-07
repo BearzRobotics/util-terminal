@@ -16,7 +16,9 @@ As part of the multicall binary: `util-terminal pview [OPTIONS] ...`. The standa
 
 In a terminal with Kitty graphics, pages are shown as pictures (the whole page, or its full width with scrolling); otherwise, with **--text**, or inside tmux or screen, as text. Menus and dialogs lie over the picture.
 
-The document is parsed once, in a child process (decision 0009). Search ignores the case of ASCII letters and wraps round at the end. Matches are marked on the page, in pictures and in text: those on the current line of the match strongly, the others lightly. A phrase broken over two lines is not found.
+The page count and bookmarks are read on opening; the text of a page is read when it is first shown as text or searched.
+
+The document is parsed in child processes (decision 0009). Search ignores the case of ASCII letters and wraps round at the end. Matches are marked on the page, in pictures and in text: those on the current line of the match strongly, the others lightly. A phrase broken over two lines is not found.
 
 # OPTIONS
 

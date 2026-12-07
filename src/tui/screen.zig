@@ -54,10 +54,43 @@ pub fn width(cp: u21) u2 {
     };
 }
 
+/// A block of cells.
+pub const Rect = struct { x: usize, y: usize, cols: usize, rows: usize };
+
 pub const Screen = struct {
     cols: usize = 0,
     rows: usize = 0,
     cells: []Cell = &.{},
+
+    /// The blocks of `area` whose cells still have `style`, which is what is
+    /// left of something drawn there first and partly covered since. Rows with
+    /// the same run are joined. Blocks beyond the room in `out` are left out.
+    pub fn blocks(s: *const Screen, area: Rect, style: Style, out: []Rect) []Rect {
+        var n: usize = 0;
+        var y = area.y;
+        while (y < @min(area.y + area.rows, s.rows)) : (y += 1) {
+            const end = @min(area.x + area.cols, s.cols);
+            var x = area.x;
+            while (x < end) {
+                if (s.cells[y * s.cols + x].style != style) {
+                    x += 1;
+                    continue;
+                }
+                const from = x;
+                while (x < end and s.cells[y * s.cols + x].style == style) x += 1;
+                for (out[0..n]) |*r| {
+                    if (r.x == from and r.cols == x - from and r.y + r.rows == y) {
+                        r.rows += 1;
+                        break;
+                    }
+                } else if (n < out.len) {
+                    out[n] = .{ .x = from, .y = y, .cols = x - from, .rows = 1 };
+                    n += 1;
+                }
+            }
+        }
+        return out[0..n];
+    }
 
     pub fn resize(s: *Screen, gpa: Allocator, cols: usize, rows: usize) Allocator.Error!void {
         const cells = try gpa.alloc(Cell, cols * rows);
@@ -168,4 +201,24 @@ test "text is clipped, skipped, sanitised and counts wide characters" {
     // outside the screen.
     try t.expectEqual(@as(usize, 0), s.text(9, 0, 1, "中", .text, 0));
     s.box(8, 0, 20, 5, "title", .dialog);
+}
+
+test "blocks go round what was drawn over an area" {
+    const t = std.testing;
+    var s: Screen = .{};
+    defer s.deinit(t.allocator);
+    try s.resize(t.allocator, 10, 6);
+    s.fill(0, 0, 10, 6, ' ', .text);
+    s.fill(1, 1, 8, 4, ' ', .page);
+    var out: [8]Rect = undefined;
+    const whole = s.blocks(.{ .x = 1, .y = 1, .cols = 8, .rows = 4 }, .page, &out);
+    try t.expectEqualSlices(Rect, &.{.{ .x = 1, .y = 1, .cols = 8, .rows = 4 }}, whole);
+    s.fill(3, 2, 2, 2, ' ', .dialog); // a box in the middle
+    const round = s.blocks(.{ .x = 1, .y = 1, .cols = 8, .rows = 4 }, .page, &out);
+    try t.expectEqualSlices(Rect, &.{
+        .{ .x = 1, .y = 1, .cols = 8, .rows = 1 },
+        .{ .x = 1, .y = 2, .cols = 2, .rows = 2 },
+        .{ .x = 5, .y = 2, .cols = 4, .rows = 2 },
+        .{ .x = 1, .y = 4, .cols = 8, .rows = 1 },
+    }, round);
 }

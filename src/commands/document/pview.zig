@@ -100,6 +100,12 @@ const Dialog = union(enum) {
 
 const Mode = enum { page, width, text };
 
+/// Pages whose text is read at once while searching.
+const search_batch = 32;
+
+/// Most blocks a picture is cut into; a menu or dialog needs at most four.
+const max_blocks = 16;
+
 /// The picture the terminal holds, and what it was made for.
 const Shown = struct {
     page: usize,
@@ -154,6 +160,8 @@ const App = struct {
     /// Owns the open document.
     arena: std.heap.ArenaAllocator,
     doc: ?document.pages.Loaded = null,
+    /// The text of each page, once read.
+    texts: []?[]const u8 = &.{},
     path_buf: [4096]u8 = undefined,
     path_len: usize = 0,
     password: document.input.Password = .{},
@@ -222,7 +230,13 @@ const App = struct {
         };
         switch (outcome) {
             .loaded => |d| {
+                const texts = arena.allocator().alloc(?[]const u8, d.page_count) catch {
+                    arena.deinit();
+                    return a.message("Open", "out of memory", .{});
+                };
+                @memset(texts, null);
                 a.arena.deinit();
+                a.texts = texts;
                 a.arena = arena;
                 a.doc = d;
                 a.bytes = bytes;
@@ -247,9 +261,21 @@ const App = struct {
         }
     }
 
+    /// The current page's text, if `needText` has read it.
     fn pageText(a: *const App) []const u8 {
-        const d = a.doc orelse return "";
-        return if (a.page < d.pages.len) d.pages[a.page] else "";
+        return if (a.page < a.texts.len) a.texts[a.page] orelse "" else "";
+    }
+
+    /// Read the text of `count` pages from `first`, where not yet read.
+    fn needText(a: *App, first: usize, count: usize) void {
+        document.pages.fetch(a.ctx.gpa, a.arena.allocator(), a.bytes, a.password.get(), first, count, a.texts) catch {};
+    }
+
+    /// Say on the status line that something slow has started.
+    fn busy(a: *App, what: []const u8) void {
+        var buf: [256]u8 = undefined;
+        const line = std.fmt.bufPrint(&buf, "\x1b[{d};1H\x1b[0;7m {s} \x1b[0m", .{ a.rows, what }) catch return;
+        a.session.write(line) catch {};
     }
 
     fn lineCount(text: []const u8) usize {
@@ -347,6 +373,7 @@ const App = struct {
         const line = a.match_line orelse return;
         const s = a.shown orelse return;
         if (a.mode == .text or !s.ok) return;
+        a.needText(a.page, 1);
         for (a.spans) |span| {
             if (span.line != line) continue;
             const r = match_marks.pixels(span, s.width, s.height);
@@ -374,32 +401,41 @@ const App = struct {
         return .{ .x = (a.cols - cols) / 2, .y = 2, .cols = cols, .rows = rows };
     }
 
-    /// Show the held picture where the cells were left for it, or take it off
-    /// the screen. Without colour, overlays cannot cover it, so it goes while
-    /// one is open.
-    fn placePicture(a: *App, w: *Io.Writer, colour: bool) Io.Writer.Error!void {
+    /// Show the held picture on the cells left for it, or take it off the
+    /// screen. It is placed in blocks that go round menus and dialogs, so it
+    /// does not matter whether the terminal can draw a picture under text
+    /// (dkconsole draws every picture above it).
+    fn placePicture(a: *App, w: *Io.Writer, screen: *const Screen) Io.Writer.Error!void {
         if (a.method == null) return;
         // The picture shown before goes once the new one is in place.
         defer if (a.stale_id) |old| {
             kitty.writeDeleteImage(w, old, true, .none) catch {};
             a.stale_id = null;
         };
-        const covered = !colour and (a.dialog != .none or a.bar.open != null);
-        // Delete the placement but keep the picture (d=i).
+        // Delete the placements but keep the picture (d=i).
         try w.print("\x1b_Ga=d,d=i,i={d},q=2\x1b\\", .{a.image_id});
-        if (covered) return;
-        const r = a.pictureArea() orelse return;
+        const area = a.pictureArea() orelse return;
         const s = a.shown.?;
-        const y: u32 = @intCast(a.top * s.cell_height);
-        const height = @min(s.height - y, @as(u32, @intCast(a.viewRows())) * s.cell_height);
-        try w.print("\x1b[{d};{d}H", .{ r.y + 1, r.x + 1 });
-        try kitty.writePlace(w, a.image_id, .{
-            .crop = .{ .x = 0, .y = y, .width = s.width, .height = height },
-            // With a guessed cell size, let the terminal scale to the cells.
-            .columns = if (a.cell_known) null else @intCast(r.cols),
-            .rows = if (a.cell_known) null else @intCast(r.rows),
-            .z = kitty.under_background,
-        }, .none);
+        var out: [max_blocks]root.tui.screen.Rect = undefined;
+        const found = screen.blocks(.{ .x = area.x, .y = area.y, .cols = area.cols, .rows = area.rows }, .page, &out);
+        for (found, 1..) |b, n| {
+            const x: u32 = @intCast((b.x - area.x) * s.cell_width);
+            const y: u32 = @intCast((a.top + b.y - area.y) * s.cell_height);
+            if (x >= s.width or y >= s.height) continue;
+            try w.print("\x1b[{d};{d}H", .{ b.y + 1, b.x + 1 });
+            try kitty.writePlace(w, a.image_id, .{
+                .placement_id = @intCast(n),
+                .crop = .{
+                    .x = x,
+                    .y = y,
+                    .width = @min(s.width - x, @as(u32, @intCast(b.cols)) * s.cell_width),
+                    .height = @min(s.height - y, @as(u32, @intCast(b.rows)) * s.cell_height),
+                },
+                // With a guessed cell size, let the terminal scale to the cells.
+                .columns = if (a.cell_known) null else @intCast(b.cols),
+                .rows = if (a.cell_known) null else @intCast(b.rows),
+            }, .none);
+        }
     }
 
     fn setMode(a: *App, mode: Mode) void {
@@ -415,8 +451,8 @@ const App = struct {
 
     fn goToPage(a: *App, n: usize) void {
         const d = a.doc orelse return;
-        if (d.pages.len == 0) return;
-        a.page = @min(n, d.pages.len - 1);
+        if (d.page_count == 0) return;
+        a.page = @min(n, d.page_count - 1);
         a.top = 0;
         a.left = 0;
         a.match_line = null;
@@ -428,7 +464,7 @@ const App = struct {
         const last_top = lines -| a.viewRows();
         if (by > 0) {
             if (a.top >= last_top) {
-                if (a.page + 1 < d.pages.len) a.goToPage(a.page + 1);
+                if (a.page + 1 < d.page_count) a.goToPage(a.page + 1);
             } else a.top = @min(last_top, a.top + @as(usize, @intCast(by)));
         } else {
             if (a.top == 0) {
@@ -436,6 +472,7 @@ const App = struct {
                     a.goToPage(a.page - 1);
                     // A picture's height is known once drawn, which
                     // brings this back into range.
+                    if (a.mode == .text) a.needText(a.page, 1);
                     a.top = if (a.mode == .text) lineCount(a.pageText()) -| a.viewRows() else std.math.maxInt(u32);
                 }
             } else a.top -|= @intCast(-by);
@@ -446,7 +483,7 @@ const App = struct {
     fn find(a: *App, forward: bool) void {
         const d = a.doc orelse return;
         const q = a.query[0..a.query_len];
-        if (q.len == 0 or d.pages.len == 0) return a.startPrompt(.find);
+        if (q.len == 0 or d.page_count == 0) return a.startPrompt(.find);
         a.marking = true;
         // Where to start: just past the current match, else the top line of
         // text, or the whole page when it is a picture.
@@ -454,8 +491,14 @@ const App = struct {
         const unmatched: isize = if (a.mode == .text) @intCast(a.top) else if (forward) 0 else std.math.maxInt(isize);
         var line: isize = if (a.match_line) |m| @as(isize, @intCast(m)) + @as(isize, if (forward) 1 else -1) else unmatched;
         var visited: usize = 0;
-        while (visited <= d.pages.len) : (visited += 1) {
-            const text = d.pages[page];
+        while (visited <= d.page_count) : (visited += 1) {
+            if (a.texts[page] == null) {
+                a.busy("Searching...");
+                // Read ahead in the direction of the search.
+                const from = if (forward) page else page -| (search_batch - 1);
+                a.needText(from, if (forward) search_batch else page - from + 1);
+            }
+            const text = a.texts[page] orelse "";
             var it = std.mem.splitScalar(u8, text, '\n');
             var i: isize = 0;
             var best: ?isize = null;
@@ -480,7 +523,7 @@ const App = struct {
                 a.left = 0;
                 return;
             }
-            page = if (forward) (page + 1) % d.pages.len else (page + d.pages.len - 1) % d.pages.len;
+            page = if (forward) (page + 1) % d.page_count else (page + d.page_count - 1) % d.page_count;
             line = if (forward) 0 else std.math.maxInt(isize);
         }
         a.note("not found: {s}", .{q});
@@ -498,7 +541,7 @@ const App = struct {
             .fit_page => a.setMode(.page),
             .fit_width => a.setMode(.width),
             .as_text => a.setMode(.text),
-            .info => if (a.doc) |d| a.message("Document", "{s}\n\npages:      {d}\nbookmarks:  {d}\n\npinfo(1) shows more.", .{ baseName(a.path()), d.pages.len, d.bookmarks.len }),
+            .info => if (a.doc) |d| a.message("Document", "{s}\n\npages:      {d}\nbookmarks:  {d}\n\npinfo(1) shows more.", .{ baseName(a.path()), d.page_count, d.bookmarks.len }),
             .bookmarks => if (a.doc != null and a.doc.?.bookmarks.len > 0) {
                 a.chosen_mark = 0;
                 a.dialog = .bookmarks;
@@ -633,7 +676,7 @@ const App = struct {
             },
             .go_to => {
                 const n = std.fmt.parseInt(usize, value, 10) catch 0;
-                if (n >= 1 and a.doc != null and n <= a.doc.?.pages.len) a.goToPage(n - 1) else a.note("no such page: {s}", .{value});
+                if (n >= 1 and a.doc != null and n <= a.doc.?.page_count) a.goToPage(n - 1) else a.note("no such page: {s}", .{value});
             },
         }
     }
@@ -725,6 +768,7 @@ const App = struct {
             a.drawScrollBar(s);
             return;
         }
+        a.needText(a.page, 1);
         const q: []const u8 = if (a.marking) a.query[0..a.query_len] else "";
         var lines = std.mem.splitScalar(u8, a.pageText(), '\n');
         var i: usize = 0;
@@ -771,7 +815,7 @@ const App = struct {
         s.fill(0, y, s.cols, 1, ' ', .status);
         var buf: [96]u8 = undefined;
         const right = if (a.doc) |d|
-            std.fmt.bufPrint(&buf, "Page {d}/{d}  Line {d} ", .{ a.page + 1, d.pages.len, a.top + 1 }) catch ""
+            std.fmt.bufPrint(&buf, "Page {d}/{d}  Line {d} ", .{ a.page + 1, d.page_count, a.top + 1 }) catch ""
         else
             "";
         const left: []const u8 = if (a.note_len > 0) a.note_buf[0..a.note_len] else "F1 Keys  F10 Menu  Ctrl-F Find  q Quit";
@@ -847,19 +891,6 @@ const App = struct {
 
 fn baseName(path: []const u8) []const u8 {
     return std.fs.path.basename(path);
-}
-
-/// Added to the picture's id for the id of the anchor.
-const anchor_offset = 0x20_0000;
-
-/// Keep one transparent pixel placed for as long as pview runs, under the
-/// menu bar. Kitty 0.45 was seen not to draw a picture placed under the cell
-/// backgrounds after the screen had been left with none, until something else
-/// changed.
-fn writeAnchor(w: *Io.Writer, id: u32) !void {
-    try kitty.writeImage(w, &.{ 0, 0, 0, 0 }, .{ .format = .rgba, .width = 1, .height = 1, .id = id, .action = .transmit });
-    try w.writeAll("\x1b[1;1H");
-    try kitty.writePlace(w, id, .{ .z = kitty.under_background }, .none);
 }
 
 const enter_screen = "\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h";
@@ -940,19 +971,11 @@ pub fn main(ctx: cli.Context) u8 {
 
     session.write(enter_screen) catch return 4;
     defer session.write(leave_screen) catch {};
-    if (app.method != null) {
-        var buf: [256]u8 = undefined;
-        var w: Io.Writer = .fixed(&buf);
-        writeAnchor(&w, app.image_id + anchor_offset) catch return 4;
-        session.write(w.buffered()) catch return 4;
-    }
-    const anchor = app.image_id + anchor_offset;
     defer if (app.method != null) {
         var buf: [128]u8 = undefined;
         var w: Io.Writer = .fixed(&buf);
         kitty.writeDeleteImage(&w, app.image_id, true, .none) catch {};
         kitty.writeDeleteImage(&w, app.image_id ^ 1, true, .none) catch {};
-        kitty.writeDeleteImage(&w, anchor, true, .none) catch {};
         session.write(w.buffered()) catch {};
     };
 
@@ -984,7 +1007,7 @@ pub fn main(ctx: cli.Context) u8 {
             // Synchronized output (mode 2026), ignored where unknown.
             out.writer.writeAll("\x1b[?2026h") catch return 4;
             screen.write(&out.writer, colour) catch return 4;
-            app.placePicture(&out.writer, colour) catch return 4;
+            app.placePicture(&out.writer, &screen) catch return 4;
             out.writer.writeAll("\x1b[?2026l") catch return 4;
             session.write(out.written()) catch return 4;
             dirty = false;
