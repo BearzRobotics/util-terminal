@@ -30,6 +30,7 @@ pub const modules = .{
     .vplay = @import("commands/video/vplay.zig"),
     .vview = @import("commands/video/vview.zig"),
     .vthumb = @import("commands/video/vthumb.zig"),
+    .vconvert = @import("commands/video/vconvert.zig"),
     .vgrep = @import("commands/video/vgrep.zig"),
     .pinfo = @import("commands/document/pinfo.zig"),
     .pgrep = @import("commands/document/pgrep.zig"),

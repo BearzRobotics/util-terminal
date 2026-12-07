@@ -53,5 +53,6 @@ want "hints list" "$(printf 'see \033[1msrc/main.zig:3\033[0m now\n' | $bin/thin
 printf 'color1 #ff0000\nbackground #101010\n' > "$work/t.conf"
 want "themes export" "$($bin/tthemes export -f ghostty "$work/t.conf" 2>&1)" "^palette = 1=#ff0000$"
 $bin/tfonts info testdata/broken/text-named.png >/dev/null 2>&1 && { echo "FAIL fonts accepted a file that is no font"; fail=1; }
+want "vconvert command" "$($bin/tvconvert -n -o "$work/x.webm" testdata/video/pattern.mp4 2>&1)" "libvpx-vp9.*x\.webm$"
 [ $fail = 0 ] && echo "all test files read as expected"
 exit $fail

@@ -62,6 +62,8 @@ test {
     _ = @import("commands/terminal/fonts.zig");
     _ = @import("fonts/sfnt.zig");
     _ = @import("fonts/sample.zig");
+    _ = @import("commands/video/vconvert.zig");
+    _ = @import("media/video/convert.zig");
     _ = @import("commands/terminal/detect.zig");
     _ = @import("commands/terminal/test.zig");
     _ = @import("terminal/verify/kitty_graphics.zig");

@@ -14,6 +14,7 @@ Status: early. Working:
 - Image browsing: `iview` (list, details and a preview; Enter for a large view, space for the next).
 - Image thumbnails and resizing: `ithumb` (the shared freedesktop thumbnail cache, reused by file managers) and `iresize` (PNG copies; the original is never changed).
 - Video and audio files: `vinfo`, `vgrep`, `vthumb` (need `ffprobe` and `ffmpeg` from FFmpeg).
+- Video conversion: `vconvert` (MP4, WebM, Matroska and GIF, with ffmpeg).
 - Video browsing: `vview` (list, details and a frame strip for the selected video; Enter plays it).
 - Video playback: `vplay` (frames from ffmpeg, with Kitty graphics or made of characters; no sound yet).
 - Audio playback: `aplay` (WAV, FLAC and MP3 through vendored decoders in a child process, other formats through ffmpeg if installed; sound through miniaudio).
@@ -27,7 +28,7 @@ Status: early. Working:
 - PDF conversion: `pconvert`, pages to text or PNG files, and images to a PDF.
 - PDF reading: `pview`, a full-screen viewer in the manner of MS-DOS Edit (menus, dialogs, mouse); pages as pictures with Kitty graphics, else as text.
 
-Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `tpinfo`, `tpgrep`, `tpview`, `tpcat`, `tpconvert`, `tainfo`, `tagrep`, `tathumb`, `tawave`, `taview`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tunicode`, `tclipboard`, `thints`, `tthemes`, `tfonts`, `tdetect`, `ttest` (decision 0001).
+Command names below are the multicall subcommands (`util-terminal icat`). The standalone executables carry a `t` prefix so they never clash with other programs: `ticat`, `tiinfo`, `tigrep`, `tiview`, `tithumb`, `tiresize`, `tpinfo`, `tpgrep`, `tpview`, `tpcat`, `tpconvert`, `tainfo`, `tagrep`, `tathumb`, `tawave`, `taview`, `tvinfo`, `tvthumb`, `tvgrep`, `tvplay`, `tvview`, `tvconvert`, `tunicode`, `tclipboard`, `thints`, `tthemes`, `tfonts`, `tdetect`, `ttest` (decision 0001).
 
 Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
 

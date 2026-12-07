@@ -27,6 +27,7 @@ pub const entries = [_]Entry{
     .{ .name = "vview", .exe = "tvview" },
     .{ .name = "vthumb", .exe = "tvthumb" },
     .{ .name = "vgrep", .exe = "tvgrep" },
+    .{ .name = "vconvert", .exe = "tvconvert" },
     .{ .name = "pinfo", .exe = "tpinfo" },
     .{ .name = "pgrep", .exe = "tpgrep" },
     .{ .name = "pview", .exe = "tpview" },

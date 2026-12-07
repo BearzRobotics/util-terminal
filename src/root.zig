@@ -85,6 +85,7 @@ pub const media = struct {
         pub const wave = @import("media/audio/wave.zig");
     };
     pub const video = struct {
+        pub const convert = @import("media/video/convert.zig");
         pub const probe = @import("media/video/probe.zig");
         pub const frames = @import("media/video/frames.zig");
         pub const filter = @import("media/video/filter.zig");
