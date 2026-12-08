@@ -25,6 +25,9 @@ On a terminal the picture is decoded (in the usual child process), turned uprigh
 -o FILE, --output=FILE
 : Write the picture's bytes to FILE, or to standard output for `-`, which must not be a terminal.
 
+-f, --force
+: Let `--output` replace a file that exists. The audio file itself is never replaced.
+
 -i, --info
 : Print the picture's type (front cover, back cover and so on), the MIME type the tag gives, the format found from the bytes, their number and, when the header can be read, the size in pixels.
 

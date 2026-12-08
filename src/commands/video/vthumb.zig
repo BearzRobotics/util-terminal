@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const job = @import("../convert_job.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const frames = root.media.video.frames;
@@ -22,6 +23,7 @@ const help_text =
     \\      --tiles=CxR     instead, C x R frames evenly spaced over the video,
     \\                        in a grid (at most 64 frames)
     \\  -o, --output=FILE   write FILE instead of standard output
+    \\  -f, --force         let --output replace a file that exists
     \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
@@ -38,13 +40,15 @@ pub fn main(ctx: cli.Context) u8 {
     var o: frames.Options = .{};
     var at_given = false;
     var output: ?[]const u8 = null;
+    var force = false;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "s:w:o:", &.{
+    var p = getopt.Parser.init(ctx, "s:w:o:f", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "time", .arg = .required, .id = 's' },
         .{ .name = "width", .arg = .required, .id = 'w' },
         .{ .name = "tiles", .arg = .required, .id = 1100 },
         .{ .name = "output", .arg = .required, .id = 'o' },
+        .{ .name = "force", .id = 'f' },
     });
     defer p.deinit();
     while (true) switch (p.next()) {
@@ -74,6 +78,7 @@ pub fn main(ctx: cli.Context) u8 {
                 return 2;
             },
             'o' => output = opt.arg.?,
+            'f' => force = true,
             else => unreachable,
         },
     };
@@ -129,6 +134,7 @@ pub fn main(ctx: cli.Context) u8 {
         return 1;
     };
     if (output) |file| {
+        if (!job.mayWrite(ctx, path, file, force)) return 1;
         Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = file, .data = png }) catch {
             cli.warn(ctx, "{s}: cannot write", .{file});
             return 4;

@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const job = @import("../convert_job.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const image = root.media.image;
@@ -200,12 +201,12 @@ fn destination(ctx: cli.Context, path: []const u8, output: ?[]const u8, out_dir:
 
 fn one(ctx: cli.Context, path: []const u8, dest: []const u8, rule: Rule, force: bool) bool {
     const cwd = Io.Dir.cwd();
-    if (!force) {
-        if (cwd.statFile(ctx.io, dest, .{})) |_| {
-            cli.warn(ctx, "{s}: exists (use --force to replace it)", .{dest});
-            return false;
-        } else |_| {}
+    if (job.namedNotPng(dest)) {
+        cli.warn(ctx, "{s}: the result is a PNG; name it .png", .{dest});
+        return false;
     }
+    // Refuses the original itself, even with --force.
+    if (!job.mayWrite(ctx, path, dest, force)) return false;
     const loaded = image.load.fromFile(ctx.gpa, ctx.io, path) catch |e| {
         cli.warn(ctx, "{s}: {s}", .{ path, image.load.describe(e) });
         return false;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed, originals could be lost:** `ithumb -o`, `iresize -f -o` and `pconvert -f -o` could write over their own input.
+- **Changed:** `ithumb`, `athumb` and `vthumb` keep an existing `--output` file unless `--force` is given; `iresize` and `ithumb` refuse to put PNG data in a file named as another format; `iconvert` refuses `-`.
 - **Fixed, `fm` could lose data:** copying or moving a link over the file it leads to; merging a folder into one that holds it; and copying to a folder that had vanished, which made a file of its name.
 - **Fixed:** the trash did not work for files on any file system but the home folder's.
 - **Fixed in `fm`:** a name with a line break could rewrite a dialog; long names and messages were cut off.

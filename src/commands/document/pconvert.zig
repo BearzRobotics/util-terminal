@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const job = @import("../convert_job.zig");
 const getopt = core.getopt;
 const pdf = @import("pdf");
 const root = @import("../../root.zig");
@@ -76,8 +77,13 @@ const Sink = struct {
     path: []const u8,
 
     /// Null after a diagnostic.
-    fn open(ctx: cli.Context, path: []const u8, force: bool) ?Sink {
+    fn open(ctx: cli.Context, path: []const u8, force: bool, inputs: []const []const u8) ?Sink {
         if (std.mem.eql(u8, path, "-")) return .{ .file = Io.File.stdout(), .path = path };
+        // Creating the file empties it, so an input named as output is lost.
+        for (inputs) |in| if (!std.mem.eql(u8, in, "-") and job.sameFile(ctx, in, path)) {
+            cli.warn(ctx, "{s}: the result would replace the input; name another with --output", .{path});
+            return null;
+        };
         const file = Io.Dir.cwd().createFile(ctx.io, path, .{ .exclusive = !force }) catch |e| {
             if (e == error.PathAlreadyExists)
                 cli.warn(ctx, "{s}: exists (use --force to replace it)", .{path})
@@ -93,8 +99,8 @@ const Sink = struct {
     }
 };
 
-fn write(ctx: cli.Context, path: []const u8, force: bool, data: []const u8) bool {
-    const sink = Sink.open(ctx, path, force) orelse return false;
+fn write(ctx: cli.Context, path: []const u8, force: bool, inputs: []const []const u8, data: []const u8) bool {
+    const sink = Sink.open(ctx, path, force, inputs) orelse return false;
     defer sink.close(ctx);
     sink.file.writeStreamingAll(ctx.io, data) catch |e| {
         cli.warn(ctx, "{s}: cannot write ({s})", .{ path, @errorName(e) });
@@ -160,7 +166,7 @@ fn toText(ctx: cli.Context, o: Options, files: []const []const u8) u8 {
         const got = open(ctx, o, path, bytes, true, form_feed, &trouble) orelse continue;
         defer got.deinit(ctx.gpa);
         // Not opened before there is something to put in it.
-        if (sink == null) sink = Sink.open(ctx, dest, o.force) orelse return 1;
+        if (sink == null) sink = Sink.open(ctx, dest, o.force, files) orelse return 1;
         if (printed and !form_feed) sink.?.file.writeStreamingAll(ctx.io, "\n") catch return 4;
         sink.?.file.writeStreamingAll(ctx.io, got.text) catch return 4;
         printed = true;
@@ -207,7 +213,7 @@ fn toPng(ctx: cli.Context, o: Options, files: []const []const u8) u8 {
             const name = if (o.output) |out| gpa.dupe(u8, out) else pngName(gpa, path, o.dir, n, got.pages);
             const dest = name catch return 1;
             defer gpa.free(dest);
-            if (!write(ctx, dest, o.force, png)) {
+            if (!write(ctx, dest, o.force, files, png)) {
                 trouble = true;
                 continue;
             }
@@ -247,7 +253,7 @@ fn toPdf(ctx: cli.Context, o: Options, files: []const []const u8) u8 {
         cli.warn(ctx, "cannot make the document ({s})", .{@errorName(e)});
         return 1;
     };
-    return if (write(ctx, o.output.?, o.force, out.written())) 0 else 1;
+    return if (write(ctx, o.output.?, o.force, files, out.written())) 0 else 1;
 }
 
 pub fn main(ctx: cli.Context) u8 {

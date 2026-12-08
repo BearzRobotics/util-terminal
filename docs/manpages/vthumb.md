@@ -30,7 +30,10 @@ Frames come from **ffmpeg**, and the length of the video from **ffprobe** (both 
 : Make a grid of C columns and R rows (at most 64 frames) of frames evenly spaced over the video, at the middle of each equal part.
 
 -o FILE, --output=FILE
-: Write FILE instead of standard output. An existing file is replaced.
+: Write FILE instead of standard output. An existing file is kept unless `--force` is given.
+
+-f, --force
+: Let `--output` replace a file that exists. The video itself is never replaced.
 
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).

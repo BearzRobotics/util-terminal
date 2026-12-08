@@ -24,10 +24,10 @@ The image is decoded in a child process, turned upright by its EXIF orientation,
 : `normal` (128 pixels), `large` (256, the default), `x-large` (512) or `xx-large` (1024).
 
 -f, --force
-: Make the thumbnail even if a current one exists.
+: Make the thumbnail even if a current one exists, and let `--output` replace a file. The original is never replaced.
 
 -o FILE, --output=FILE
-: Write one thumbnail to FILE as a plain PNG, not into the cache. The longest side is from `--size`, or `--pixels`.
+: Write one thumbnail to FILE as a plain PNG, not into the cache. An existing file is kept unless `--force` is given, and a name ending in `.jpg`, `.gif` or the like is refused. The longest side is from `--size`, or `--pixels`.
 
 -p N, --pixels=N
 : With `--output`: the longest side, 16 to 4096.

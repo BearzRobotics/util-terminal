@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const job = @import("../convert_job.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const image = root.media.image;
@@ -19,7 +20,7 @@ const help_text =
     \\
     \\  -s, --size=NAME     normal (128 px), large (256), x-large (512) or
     \\                        xx-large (1024); default large
-    \\  -f, --force         make the thumbnail even if a current one exists
+    \\  -f, --force         remake a current thumbnail; replace --output
     \\  -o, --output=FILE   write one thumbnail to FILE instead of the cache
     \\                        (a plain PNG, longest side from --size or --pixels)
     \\  -p, --pixels=N      with --output: the longest side in pixels (16-4096)
@@ -165,6 +166,11 @@ fn makeOne(ctx: cli.Context, path: []const u8, cache: []const u8, size: thumb.Si
     defer ctx.gpa.free(uri);
     var dest: []const u8 = undefined;
     if (output) |o| {
+        if (job.namedNotPng(o)) {
+            cli.warn(ctx, "{s}: the thumbnail is a PNG; name it .png", .{o});
+            return .failed;
+        }
+        if (!job.mayWrite(ctx, path, o, force)) return .failed;
         dest = o;
     } else {
         const abs = cwd.realPathFileAlloc(ctx.io, path, ctx.gpa) catch |e| {

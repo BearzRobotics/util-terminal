@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! What the converting commands (iconvert, aconvert, vconvert) share: the
+//! What the commands that write files from other files share: the
 //! result is written under a temporary name beside its target and renamed
 //! when complete, nothing is replaced without --force and never the input,
 //! and an interrupt removes the unfinished file.
@@ -40,6 +40,23 @@ pub fn outputName(arena: Allocator, input: []const u8, directory: ?[]const u8, e
     return std.fs.path.join(arena, &.{ dir, name });
 }
 
+/// Whether the two names are one file.
+pub fn sameFile(ctx: cli.Context, input: []const u8, target: []const u8) bool {
+    const a = Io.Dir.cwd().statFile(ctx.io, input, .{}) catch return false;
+    const b = Io.Dir.cwd().statFile(ctx.io, target, .{}) catch return false;
+    return a.inode == b.inode and a.size == b.size and a.mtime.nanoseconds == b.mtime.nanoseconds;
+}
+
+/// Whether `target` is named as some other kind of picture than the PNG that
+/// would be written into it.
+pub fn namedNotPng(target: []const u8) bool {
+    const ext = std.fs.path.extension(target);
+    for ([_][]const u8{ ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff" }) |other| {
+        if (std.ascii.eqlIgnoreCase(ext, other)) return true;
+    }
+    return false;
+}
+
 /// Whether `input` may be converted into `target`; says why not.
 pub fn mayWrite(ctx: cli.Context, input: []const u8, target: []const u8, force: bool) bool {
     const cwd = Io.Dir.cwd();
@@ -52,7 +69,7 @@ pub fn mayWrite(ctx: cli.Context, input: []const u8, target: []const u8, force: 
         return false;
     }
     const out_stat = cwd.statFile(ctx.io, target, .{}) catch return true;
-    if (out_stat.inode == in_stat.inode and out_stat.size == in_stat.size) {
+    if (out_stat.inode == in_stat.inode and out_stat.size == in_stat.size and out_stat.mtime.nanoseconds == in_stat.mtime.nanoseconds) {
         cli.warn(ctx, "{s}: the result would replace the input; name another with --output", .{target});
         return false;
     }
@@ -233,4 +250,10 @@ test "quoting for the shell" {
     var w: Io.Writer = .fixed(&buf);
     try writeCommand(&w, &.{ "ffmpeg", "-nostats", "file:it's here.mp4" });
     try std.testing.expectEqualStrings("ffmpeg 'file:it'\\''s here.mp4'\n", w.buffered());
+}
+
+test "pictures named as something else" {
+    try std.testing.expect(namedNotPng("a/b.JPG"));
+    try std.testing.expect(!namedNotPng("b.png"));
+    try std.testing.expect(!namedNotPng("thumbnail"));
 }

@@ -110,6 +110,13 @@ pub fn main(ctx: cli.Context) u8 {
         getopt.usageError(ctx, "--output takes one input and no --output-dir", .{});
         return 2;
     }
+    // Neither end is a stream here, and a file called "-" helps no one.
+    var stream = std.mem.eql(u8, output orelse "", "-");
+    for (inputs) |in| stream = stream or std.mem.eql(u8, in, "-");
+    if (stream) {
+        getopt.usageError(ctx, "'-' is not supported: name the files", .{});
+        return 2;
+    }
     if (format == null) {
         format = .png;
         if (output) |name| {

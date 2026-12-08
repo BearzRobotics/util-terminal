@@ -5,6 +5,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const job = @import("../convert_job.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const image = root.media.image;
@@ -22,6 +23,7 @@ const help_text =
     \\
     \\  -o, --output=FILE   write the picture's bytes to FILE ('-' for standard
     \\                        output, which must not be a terminal)
+    \\  -f, --force         let --output replace a file that exists
     \\  -i, --info          describe the picture instead of showing it
     \\  -j, --json          with --info: write a JSON object
     \\  -c, --cols=N        widest the picture is drawn, in cells (default 40)
@@ -41,15 +43,17 @@ const max_file_bytes = 256 * 1024 * 1024;
 
 pub fn main(ctx: cli.Context) u8 {
     var output: ?[]const u8 = null;
+    var force = false;
     var info_only = false;
     var as_json = false;
     var max_cols: u32 = 40;
     var max_rows: u32 = 20;
     var timeout_ms: i32 = 500;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "o:ijc:r:t:", &.{
+    var p = getopt.Parser.init(ctx, "o:fijc:r:t:", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "output", .arg = .required, .id = 'o' },
+        .{ .name = "force", .id = 'f' },
         .{ .name = "info", .id = 'i' },
         .{ .name = "json", .id = 'j' },
         .{ .name = "cols", .arg = .required, .id = 'c' },
@@ -65,6 +69,7 @@ pub fn main(ctx: cli.Context) u8 {
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "athumb (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'o' => output = o.arg.?,
+            'f' => force = true,
             'i' => info_only = true,
             'j' => as_json = true,
             'c' => max_cols = number(ctx, o.arg.?, 1000) orelse return 2,
@@ -125,6 +130,7 @@ pub fn main(ctx: cli.Context) u8 {
 
     if (output != null or !stdout_tty) {
         if (output) |o| if (!std.mem.eql(u8, o, "-")) {
+            if (!job.mayWrite(ctx, path, o, force)) return 1;
             Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = o, .data = c.data }) catch |e| {
                 cli.warn(ctx, "{s}: cannot write ({s})", .{ o, @errorName(e) });
                 return 4;

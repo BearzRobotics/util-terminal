@@ -42,7 +42,7 @@ Making smaller averages the pixels each new pixel covers (transparent pixels do 
 : Suffix added to the name (default `-resized`); may not contain `/`.
 
 -f, --force
-: Replace files that exist.
+: Replace files that exist. The original is never replaced. A result named `.jpg`, `.gif` or the like is refused, being a PNG.
 
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
