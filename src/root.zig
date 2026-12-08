@@ -67,6 +67,7 @@ pub const pipeline = @import("pipeline.zig");
 
 pub const files = struct {
     pub const listing = @import("files/listing.zig");
+    pub const walk = @import("files/walk.zig");
     pub const ops = @import("files/ops.zig");
     pub const trash = @import("files/trash.zig");
     pub const preview = @import("files/preview.zig");

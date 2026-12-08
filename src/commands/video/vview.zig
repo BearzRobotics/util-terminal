@@ -599,38 +599,13 @@ fn badValue(ctx: cli.Context, arg: []const u8) u8 {
 }
 
 fn addOperand(ctx: cli.Context, names: *std.heap.ArenaAllocator, list: *std.ArrayList(Entry), path: []const u8, recursive: bool, errors: *bool) void {
-    const a = names.allocator();
-    const cwd = Io.Dir.cwd();
-    const st = cwd.statFile(ctx.io, path, .{}) catch |e| {
+    var found: std.ArrayList([]const u8) = .empty;
+    defer found.deinit(ctx.gpa);
+    root.files.walk.collect(ctx.gpa, ctx.io, names.allocator(), &found, path, .{ .recursive = recursive, .matches = &isVideoName }) catch |e| {
         cli.warn(ctx, "{s}: {s}", .{ path, @errorName(e) });
         errors.* = true;
-        return;
     };
-    if (st.kind != .directory) {
-        const copy = a.dupe(u8, path) catch return;
-        list.append(ctx.gpa, .{ .path = copy }) catch {};
-        return;
-    }
-    var dir = cwd.openDir(ctx.io, path, .{ .iterate = true }) catch |e| {
-        cli.warn(ctx, "{s}: {s}", .{ path, @errorName(e) });
-        errors.* = true;
-        return;
-    };
-    defer dir.close(ctx.io);
-    var walker = dir.walkSelectively(ctx.gpa) catch return;
-    defer walker.deinit();
-    const prefix = std.mem.trimEnd(u8, path, "/");
-    while (walker.next(ctx.io) catch null) |entry| {
-        switch (entry.kind) {
-            .directory => if (recursive) walker.enter(ctx.io, entry) catch {},
-            .file => {
-                if (!isVideoName(entry.basename)) continue;
-                const joined = std.fmt.allocPrint(a, "{s}/{s}", .{ prefix, entry.path }) catch return;
-                list.append(ctx.gpa, .{ .path = joined }) catch return;
-            },
-            else => {},
-        }
-    }
+    for (found.items) |file| list.append(ctx.gpa, .{ .path = file }) catch return;
 }
 
 test "help names every option" {
