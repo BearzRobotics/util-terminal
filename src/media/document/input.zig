@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! What the document commands share: reading a file, the password, and
 //! turning the outcome of a parsing child into a message.
 

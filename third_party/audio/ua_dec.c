@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 // WAV, FLAC and MP3 decoding to 16-bit PCM on dr_wav, dr_flac and minimp3
 // (public domain / MIT-0 / CC0, see PROVENANCE.util-terminal.md).
 #define DR_FLAC_NO_OGG

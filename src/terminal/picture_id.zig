@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Picture ids for the Kitty graphics protocol that differ from run to run.
 //!
 //! A terminal replaces the picture that has the same id as a new one, and

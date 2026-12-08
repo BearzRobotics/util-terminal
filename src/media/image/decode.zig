@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Image decoding to 8-bit RGBA, on the patched zigimg of the pdfrender-zig package.
 //! Knows nothing about terminals (ai/SPEC.md §9).
 //!

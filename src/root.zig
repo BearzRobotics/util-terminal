@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Public library surface of util-terminal (the `util_terminal` module).
 //!
 //! Applications import this module and call it directly; nothing here spawns

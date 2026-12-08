@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Laying thumbnails out on one RGBA canvas (a contact sheet). Knows nothing
 //! about terminals; the caller supplies the pixel space available.
 

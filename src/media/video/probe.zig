@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Video and audio file metadata, read by running ffprobe (decision 0007).
 //! Knows nothing about terminals. ffprobe is a separate program run as a
 //! child process: it parses untrusted files, so none of that happens here.

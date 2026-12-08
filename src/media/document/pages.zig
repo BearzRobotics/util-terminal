@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! What a viewer needs from a PDF, each gathered in an isolated run: first the
 //! page count and bookmarks, which is quick even for a long book, then the text
 //! of pages as they are wanted. The child sends a small binary stream, which

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! A raw-mode session on the controlling terminal.
 //!
 //! Opens /dev/tty (so queries work even when stdout is redirected), switches

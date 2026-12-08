@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! A 64-bit perceptual hash ("difference hash") for finding near-duplicate
 //! pictures: the picture is shrunk to 9 x 8 grey pixels and each bit says
 //! whether a pixel is darker than its right-hand neighbour. Re-encoded,

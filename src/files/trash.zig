@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Moving files to the desktop's trash, as the freedesktop.org Trash
 //! specification 1.0 lays it out, so that a desktop file manager can restore
 //! them. Files on the home file system go to `$XDG_DATA_HOME/Trash`; others

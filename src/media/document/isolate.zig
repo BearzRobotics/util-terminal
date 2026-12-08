@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Run work on an untrusted document in a forked child (decision 0009), so
 //! that a panic, a stack overflow or a runaway loop in the parser loses that
 //! one file and not the program. The child computes from memory it shares

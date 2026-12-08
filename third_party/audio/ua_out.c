@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 // Playback of PCM through miniaudio: the data callback takes frames from a
 // ring buffer that `ua_out_write` fills.
 #include "miniaudio.h"

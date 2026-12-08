@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! What a TrueType or OpenType font file says about itself (the OpenType
 //! specification's name, OS/2, post, head, maxp and cmap tables). Tables are
 //! read one by one, so listing many large fonts reads little of each.

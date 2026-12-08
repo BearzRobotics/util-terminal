@@ -5,11 +5,14 @@ The library (the util_terminal module: src/ outside src/commands/, build.zig,
 and the audio glue in third_party/audio/ua*) is under the GNU Lesser General
 Public License, version 2.1 or later, with a linking exception:
 
-    LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+    LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 
 See COPYING.LESSER and LINKING-EXCEPTION. In short: you may build the library
-into your own program and choose that program's licence; changes to the
-library itself stay under the LGPL.
+into your own program and choose that program's licence, if each copy says
+prominently that it uses util-terminal, and shows our copyright notice among
+any it displays; changes to the library itself stay under the LGPL.
+
+Copyright (c) 2026 Dakota James Owen Keeler.
 
 The programs (src/commands/, src/exe.zig, src/multicall.zig, and everything
 else without an LGPL line) are under the GNU General Public License, version 2

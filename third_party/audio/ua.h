@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception */
+/* SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception */
 /* Plain C interface to the audio decoders and the output device, so Zig
  * declares a few extern functions and needs no C headers translated.
  *

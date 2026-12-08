@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Image container identification. Knows nothing about terminals (ai/SPEC.md §9).
 //!
 //! Only identification and, for PNG, the header dimensions are implemented;

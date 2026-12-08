@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Audio file metadata read in pure Zig from the start (and, for Ogg, the end)
 //! of a file: WAV, FLAC, MP3 (ID3v2 and the first frame) and Ogg Vorbis/Opus.
 //! Nothing is decoded and every length read from the file is checked against

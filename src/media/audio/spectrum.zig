@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Spectrograms from decoded audio: how loud each frequency is as the sound
 //! goes on. Knows nothing about terminals or files; `decode.zig` supplies the
 //! samples.

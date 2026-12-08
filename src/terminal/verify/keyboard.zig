@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Functional checks of keyboard and input-mode support: change the setting,
 //! ask the terminal for its state, and require the state to have changed; then
 //! put everything back as it was.

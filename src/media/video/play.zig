@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! What a terminal video player needs besides the terminal: how big to make
 //! the frames, which frame rate to play at, and the command that makes raw
 //! frames. Frames come from ffmpeg run as a child process (decision 0007),

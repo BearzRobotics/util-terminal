@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Reading an image file into upright 8-bit RGBA pixels: sniff the format,
 //! decode (in the child process, see decode.zig), and turn the picture the
 //! way its EXIF orientation says. Knows nothing about terminals.

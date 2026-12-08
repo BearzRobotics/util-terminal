@@ -59,7 +59,7 @@ want "vconvert command" "$($bin/${p}vconvert -n -o "$work/x.webm" testdata/video
 for f in $(find src -name '*.zig'); do
   case $f in
     src/commands/*|src/commands.zig|src/exe.zig|src/multicall.zig|src/test_all.zig) pattern='SPDX-License-Identifier: GPL-2.0-or-later' ;;
-    *) pattern='SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception' ;;
+    *) pattern='SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception' ;;
   esac
   head -1 "$f" | grep -qF "$pattern" || { echo "FAIL $f: wrong or missing licence line"; fail=1; }
 done

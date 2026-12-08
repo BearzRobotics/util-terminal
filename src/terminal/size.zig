@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Terminal size in cells and, when the terminal reports it, in pixels, and
 //! the arithmetic for fitting a picture into it.
 

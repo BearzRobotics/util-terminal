@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Say in words what the terminal sent: Kitty and legacy key sequences, SGR
 //! mouse reports, focus and paste markers.
 

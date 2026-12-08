@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Scrolling through pages of differing heights, either one page at a time or
 //! with each page following the last after a gap. Row counts are asked for
 //! only for the pages concerned.

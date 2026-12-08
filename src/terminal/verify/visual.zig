@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Checks that only a person can judge: a picture is drawn and the user says
 //! whether it looks right. They need the stored check image (see
 //! `kitty_graphics.transmit`), and leave it in place for the caller to delete.

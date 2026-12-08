@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! File records between programs: the `--json` and `--json-in` rules shared
 //! with util-core and util-unix (docs/decisions/0011-json-pipeline.md).
 

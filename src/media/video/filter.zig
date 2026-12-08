@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Criteria for choosing video and audio files by what ffprobe reports
 //! (`probe.zig`). All given criteria must hold; one that needs a value the
 //! file does not state is not met.

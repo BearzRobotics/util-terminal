@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Declarations of the C functions in third_party/audio (ua.h). Programs that
 //! use this must link the `ua` library the build makes.
 

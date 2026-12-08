@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! The two ways a program asks a terminal for the clipboard: OSC 52 (text,
 //! from xterm) and Kitty's OSC 5522 (any MIME type, with answers). Writers for
 //! the requests and a reader for the replies; no I/O of its own.

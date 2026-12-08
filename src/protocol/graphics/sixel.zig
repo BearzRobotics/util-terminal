@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Sixel encoding (DEC STD 070). The picture's colours are reduced to at most
 //! 256 by median cut, with Floyd-Steinberg dithering; transparent pixels are
 //! left unpainted.

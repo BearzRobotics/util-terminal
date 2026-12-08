@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Kitty graphics protocol: only the support query for now. Transmission,
 //! placement and deletion arrive in Phase 2 (ai/SPEC.md §12).
 //!

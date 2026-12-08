@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! How pixel data reaches the terminal (docs/decisions/0008): inside the
 //! escape codes, the same compressed with zlib (`o=z`), or through a POSIX
 //! shared memory object that the terminal reads (`t=s`).

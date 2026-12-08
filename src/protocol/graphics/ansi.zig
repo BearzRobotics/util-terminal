@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Pictures made of characters, for terminals with no graphics protocol: each
 //! cell shows two pixels, one above the other, as a half block in two colours.
 

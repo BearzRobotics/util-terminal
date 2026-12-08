@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! The page count of a PDF and, if asked, the text of a range of its pages,
 //! ready to print. Gathered in a child process (decision 0009).
 

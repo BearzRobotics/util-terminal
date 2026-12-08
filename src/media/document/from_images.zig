@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! A new PDF with one picture on each page, written with pdf-zig. A JPEG file
 //! is stored as it is (its EXIF orientation is applied on the page, not by
 //! encoding it again); other pictures are decoded and stored losslessly.

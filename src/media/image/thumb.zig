@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Thumbnails as the freedesktop.org Thumbnail Managing Standard keeps them,
 //! so file managers and other programs reuse what we make and the other way
 //! round: `$XDG_CACHE_HOME/thumbnails/<size>/<md5 of the file's URI>.png`,
