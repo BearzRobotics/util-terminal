@@ -4,9 +4,11 @@
     .version = "0.1.0",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
-        // Sibling checkout while util-core is developed alongside this project.
-        // Switch to a release URL + hash once a tagged util-core is pinned.
-        .util_core = .{ .path = "../util-core" },
+        // A tagged release (decision 0002).
+        .util_core = .{
+            .url = "https://github.com/BearzRobotics/util-core/archive/refs/tags/v0.4.0.tar.gz",
+            .hash = "util_core-0.4.0-yZFABK8lRgBwIR4_wgjheQDZeQL-W7Tuoh-uI7mR_8fS",
+        },
         // The release pdfrender-zig uses, so that there is one copy
         // (decision 0009).
         .pdf = .{
