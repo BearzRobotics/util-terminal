@@ -3,10 +3,7 @@
 
 test {
     _ = @import("root.zig");
-    _ = @import("protocol/common/reply.zig");
-    _ = @import("protocol/common/passthrough.zig");
     _ = @import("protocol/csi/queries.zig");
-    _ = @import("protocol/graphics/kitty.zig");
     _ = @import("terminal/capabilities.zig");
     _ = @import("terminal/detection/probe.zig");
     _ = @import("media/image/format.zig");

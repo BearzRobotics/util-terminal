@@ -8,12 +8,12 @@
 /// Terminal protocol encoders and reply parsers (ai/SPEC.md §6).
 pub const protocol = struct {
     pub const clipboard = @import("protocol/clipboard.zig");
-    pub const escape = @import("protocol/common/escape.zig");
-    pub const reply = @import("protocol/common/reply.zig");
+    pub const escape = @import("kitty").escape;
+    pub const reply = @import("kitty").reply;
     pub const queries = @import("protocol/csi/queries.zig");
-    pub const kitty_graphics = @import("protocol/graphics/kitty.zig");
+    pub const kitty_graphics = @import("kitty").graphics;
     pub const renderer = @import("protocol/graphics/renderer.zig");
-    pub const passthrough = @import("protocol/common/passthrough.zig");
+    pub const passthrough = @import("kitty").passthrough;
 };
 
 /// Terminal sessions and capability detection (ai/SPEC.md §7).

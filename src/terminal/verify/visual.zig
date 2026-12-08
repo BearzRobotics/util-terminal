@@ -5,7 +5,7 @@
 
 const std = @import("std");
 const Io = std.Io;
-const kitty = @import("../../protocol/graphics/kitty.zig");
+const kitty = @import("kitty").graphics;
 const kg = @import("kitty_graphics.zig");
 const Session = @import("../session.zig").Session;
 const SessionError = @import("../session.zig").Error;

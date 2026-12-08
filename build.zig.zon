@@ -21,6 +21,11 @@
             .url = "https://github.com/BearzRobotics/pdfrender-zig/releases/download/v0.3.0-rc.2/pdfrender-0.3.0-rc.2.tar.gz",
             .hash = "pdfrender-0.3.0-rc.2-TqPhUyzGGAA2me4djM-C44s2sQVpm_mQszPLfJxHsm4T",
         },
+        // The Kitty graphics protocol (decision 0014).
+        .kitty = .{
+            .url = "https://github.com/BearzRobotics/kitty-zig/archive/refs/tags/v0.1.0.tar.gz",
+            .hash = "kitty-0.1.0-zf14I-CbAQDRWlKEZMtC2CVGQLUcuW6BqWcfnUY27r2-",
+        },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src", "third_party", "LICENSE", "COPYING", "COPYING.LESSER", "LINKING-EXCEPTION", "README.md", "docs/manpages", "data" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "third_party", "LICENSE", "COPYING", "COPYING.LESSER", "LINKING-EXCEPTION", "NOTICE", "README.md", "docs/manpages", "data" },
 }

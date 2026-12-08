@@ -2,7 +2,7 @@
 
 ## Kitty graphics protocol
 
-Implemented in `src/protocol/graphics/kitty.zig`. Upstream: https://sw.kovidgoyal.net/kitty/graphics-protocol/ (page text read on 2026-12-05).
+Implemented in [kitty-zig](https://github.com/BearzRobotics/kitty-zig) (decision 0014), whose README says what terminals do with the parts not used here. Upstream: https://sw.kovidgoyal.net/kitty/graphics-protocol/ (page text read on 2026-12-05).
 
 | Feature | Implemented | Checked against upstream text | Tested on a real terminal |
 |---|---|---|---|

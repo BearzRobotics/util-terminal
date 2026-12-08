@@ -12,8 +12,8 @@ const std = @import("std");
 const Io = std.Io;
 const caps = @import("../../terminal/capabilities.zig");
 const require = @import("../../terminal/require.zig");
-const kitty = @import("kitty.zig");
-const passthrough = @import("../common/passthrough.zig");
+const kitty = @import("kitty").graphics;
+const passthrough = @import("kitty").passthrough;
 const image = @import("../../media/image/format.zig");
 const scale = @import("../../media/image/scale.zig");
 const png_write = @import("../../media/image/png_write.zig");
@@ -142,7 +142,7 @@ pub const Options = struct {
     reply_id: ?u32 = null,
     /// Keep the picture under this id for later placement; show nothing.
     store: ?u32 = null,
-    /// Wrap output for a multiplexer (see protocol/common/passthrough.zig).
+    /// Wrap output for a multiplexer (see kitty-zig's passthrough).
     passthrough: passthrough.Mode = .none,
 
     // The rest is for the backends other than Kitty, which scale the picture

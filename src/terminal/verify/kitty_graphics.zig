@@ -8,10 +8,10 @@
 
 const std = @import("std");
 const Io = std.Io;
-const kitty = @import("../../protocol/graphics/kitty.zig");
-const passthrough = @import("../../protocol/common/passthrough.zig");
+const kitty = @import("kitty").graphics;
+const passthrough = @import("kitty").passthrough;
 const queries = @import("../../protocol/csi/queries.zig");
-const reply = @import("../../protocol/common/reply.zig");
+const reply = @import("kitty").reply;
 const probe = @import("../detection/probe.zig");
 const format = @import("../../media/image/format.zig");
 const Session = @import("../session.zig").Session;

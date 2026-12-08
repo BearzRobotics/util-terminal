@@ -1,0 +1,11 @@
+util-terminal uses these libraries:
+
+- kitty-zig (the Kitty graphics protocol)
+  Copyright (c) 2026 Dakota James Owen Keeler.
+  LGPL-2.1-or-later WITH Simple-Library-Usage-exception
+  https://github.com/BearzRobotics/kitty-zig
+
+- util-core, pdf-zig and pdfrender-zig, under the licences in their packages
+  https://github.com/BearzRobotics
+
+Code copied into third_party/ keeps its own licence, stated there.

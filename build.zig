@@ -36,7 +36,9 @@ pub fn build(b: *std.Build) void {
     const pdfrender = b.dependency("pdfrender", .{ .target = target, .optimize = optimize });
     const zigimg_mod = pdfrender.module("zigimg");
     const pdf_mod = b.dependency("pdf", .{ .target = target, .optimize = optimize }).module("pdf");
+    const kitty_mod = b.dependency("kitty", .{ .target = target, .optimize = optimize }).module("kitty");
     const imports = b.allocator.dupe(std.Build.Module.Import, &.{
+        .{ .name = "kitty", .module = kitty_mod },
         .{ .name = "util_core", .module = core_mod },
         .{ .name = "zigimg", .module = zigimg_mod },
         .{ .name = "pdf", .module = pdf_mod },
@@ -74,6 +76,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     lib.addImport("util_core", core_mod);
+    lib.addImport("kitty", kitty_mod);
     lib.addImport("zigimg", zigimg_mod);
     lib.addImport("pdf", pdf_mod);
     lib.addImport("pdfrender", pdfrender.module("pdfrender"));
@@ -141,6 +144,8 @@ pub fn build(b: *std.Build) void {
     }
 
     // Manual pages (Markdown, following docs/manpages/template.md).
+    b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path("NOTICE"), .{ .custom = "share/doc/util-terminal" }, "NOTICE").step);
+
     if (install_man) {
         for (selected) |name| {
             const src = b.fmt("docs/manpages/{s}.md", .{name});

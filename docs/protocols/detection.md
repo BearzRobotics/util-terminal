@@ -1,6 +1,6 @@
 # Capability detection: protocols and verification status
 
-Implemented in `src/protocol/csi/queries.zig`, `src/protocol/graphics/kitty.zig` and `src/terminal/detection/probe.zig`.
+Implemented in `src/protocol/csi/queries.zig`, kitty-zig and `src/terminal/detection/probe.zig`.
 
 | Query | Request | Reply | Source to check | Verified against a real terminal |
 |---|---|---|---|---|
@@ -39,7 +39,7 @@ Multiplexers (2026-12-05, run inside Kitty 0.45.0, which supports Kitty graphics
 | tmux 3.6, `allow-passthrough off` | `tmux 3.6` | **unknown** (the wrapped query got no reply) | supported (tmux's claim) | unsupported | auto: exit 5; message says to add `set -g allow-passthrough on`; `-p kitty` sends wrapped output that tmux discards |
 | tmux 3.6, `allow-passthrough on` | `tmux 3.6` | **verified** (the real outer terminal answered) | supported (tmux's claim) | unsupported (tmux's answer) | displays the image |
 
-How tmux passthrough works here (`src/protocol/common/passthrough.zig`): each graphics command is wrapped as `ESC P tmux ; <command with every ESC doubled> ESC \` (rule from the tmux FAQ, which also says it must be enabled with `allow-passthrough`). The outer terminal's reply to a wrapped query comes back to the program as input, but only after tmux has answered DA1 itself, so detection keeps listening for one more idle timeout when it runs inside tmux. Only the graphics query goes through the wrapper; every other answer in a tmux session describes tmux, not the terminal outside.
+How tmux passthrough works here (kitty-zig, `passthrough`): each graphics command is wrapped as `ESC P tmux ; <command with every ESC doubled> ESC \` (rule from the tmux FAQ, which also says it must be enabled with `allow-passthrough`). The outer terminal's reply to a wrapped query comes back to the program as input, but only after tmux has answered DA1 itself, so detection keeps listening for one more idle timeout when it runs inside tmux. Only the graphics query goes through the wrapper; every other answer in a tmux session describes tmux, not the terminal outside.
 
 Findings:
 

@@ -9,8 +9,8 @@
 //!   - Kitty keyboard protocol: query `CSI ? u`, reply `CSI ? flags u`.
 
 const std = @import("std");
-const esc = @import("../common/escape.zig");
-const reply = @import("../common/reply.zig");
+const esc = @import("kitty").escape;
+const reply = @import("kitty").reply;
 
 /// Primary Device Attributes request. Every terminal that answers anything
 /// answers this one, so it is sent last and its reply marks the end of the

@@ -10,8 +10,8 @@
 
 const std = @import("std");
 const queries = @import("../../protocol/csi/queries.zig");
-const esc = @import("../../protocol/common/escape.zig");
-const reply = @import("../../protocol/common/reply.zig");
+const esc = @import("kitty").escape;
+const reply = @import("kitty").reply;
 const probe = @import("../detection/probe.zig");
 const Session = @import("../session.zig").Session;
 const SessionError = @import("../session.zig").Error;
