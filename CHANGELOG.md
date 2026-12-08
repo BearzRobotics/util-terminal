@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `fonts show` draws OpenType fonts with CFF outlines (`.otf`).
 - `--json-in` on the commands that take lists of files, and `--json=lines` on those that write listings (decision 0011).
 - JSON file records have `path` (and `path_bytes` for names that are not UTF-8); `pinfo` adds `created_epoch` and `modified_epoch`; counts say `"total": true`.
 - **Changed:** `fonts list --json` writes one array. For one object a line, as before, use `--json=lines`.

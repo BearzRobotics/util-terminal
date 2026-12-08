@@ -86,7 +86,7 @@ Font files are untrusted. Every read is bounds-checked, and control and directio
 
 # LIMITATIONS
 
-- Fonts with CFF (PostScript) outlines, which is most `.otf` files, are listed and described but cannot be drawn yet.
+- **show** draws TrueType and CFF (`.otf`) outlines. CFF2 variable fonts and bitmap-only fonts cannot be drawn, and of a collection (`.ttc`, `.otc`) the first font is drawn. No kerning or shaping.
 - Only the first font of a collection can be drawn.
 - Samples are set without kerning or shaping, so scripts that need it do not look as they should.
 - WOFF and bitmap fonts are not read.

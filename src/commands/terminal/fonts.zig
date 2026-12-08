@@ -467,7 +467,7 @@ fn show(ctx: cli.Context, arena: Allocator, f: Found, texts: []const []const u8,
     };
     const picture = sample.draw(ctx.gpa, data, lines, o.size) catch |e| {
         switch (e) {
-            error.Unsupported => cli.warn(ctx, "{s}: fonts with CFF outlines cannot be drawn yet", .{f.path}),
+            error.Unsupported => cli.warn(ctx, "{s}: the font has no outlines that can be drawn", .{f.path}),
             error.BadFont => cli.warn(ctx, "{s}: the font cannot be drawn", .{f.path}),
             error.OutOfMemory => cli.warn(ctx, "out of memory", .{}),
         }
