@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Shrinking 8-bit RGBA pictures. Knows nothing about terminals.
 //!
 //! Area averaging: every destination pixel is the mean of the source pixels

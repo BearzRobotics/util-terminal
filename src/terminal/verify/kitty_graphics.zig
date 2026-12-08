@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Functional checks of the Kitty graphics protocol: each feature is exercised
 //! on the terminal and the terminal's reply decides the result. This is
 //! different from detection, which only asks whether the protocol is there.

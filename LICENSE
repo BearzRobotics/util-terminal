@@ -1,0 +1,22 @@
+util-terminal is licensed in two parts. Each source file says which it is in
+its SPDX-License-Identifier line.
+
+The library (the util_terminal module: src/ outside src/commands/, build.zig,
+and the audio glue in third_party/audio/ua*) is under the GNU Lesser General
+Public License, version 2.1 or later, with a linking exception:
+
+    LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
+
+See COPYING.LESSER and LINKING-EXCEPTION. In short: you may build the library
+into your own program and choose that program's licence; changes to the
+library itself stay under the LGPL.
+
+The programs (src/commands/, src/exe.zig, src/multicall.zig, and everything
+else without an LGPL line) are under the GNU General Public License, version 2
+or later: GPL-2.0-or-later. See COPYING.
+
+Code from others in third_party/ keeps its own licence, stated there.
+
+The library also links other packages, each under its own licence, which this
+file does not change. Check theirs before relying on the terms above for a
+program of your own.

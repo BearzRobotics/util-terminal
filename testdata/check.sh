@@ -54,6 +54,15 @@ printf 'color1 #ff0000\nbackground #101010\n' > "$work/t.conf"
 want "themes export" "$($bin/tthemes export -f ghostty "$work/t.conf" 2>&1)" "^palette = 1=#ff0000$"
 $bin/tfonts info testdata/broken/text-named.png >/dev/null 2>&1 && { echo "FAIL fonts accepted a file that is no font"; fail=1; }
 want "vconvert command" "$($bin/tvconvert -n -o "$work/x.webm" testdata/video/pattern.mp4 2>&1)" "libvpx-vp9.*x\.webm$"
+# The library is LGPL, the programs GPL (LICENSE).
+for f in $(find src -name '*.zig'); do
+  case $f in
+    src/commands/*|src/commands.zig|src/exe.zig|src/multicall.zig|src/test_all.zig) pattern='SPDX-License-Identifier: GPL-2.0-or-later' ;;
+    *) pattern='SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception' ;;
+  esac
+  head -1 "$f" | grep -qF "$pattern" || { echo "FAIL $f: wrong or missing licence line"; fail=1; }
+done
+
 # A shell trusts a description only if --help holds what it names.
 for d in data/structured/*.json; do
   name=$(basename "$d" .json)

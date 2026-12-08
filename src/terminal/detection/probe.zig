@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Capability probe: the bytes to send and the interpretation of what comes
 //! back. Pure functions over byte slices, so everything here is unit-testable
 //! with canned terminal replies and needs no terminal.

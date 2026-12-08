@@ -38,3 +38,9 @@ Text output is the default and `--json` is optional on every command that report
     zig build                 # commands in zig-out/bin
     zig build test
     zig-out/bin/util-terminal detect
+
+## License
+
+The library (the `util_terminal` module) is LGPL-2.1-or-later with a linking exception, so a program built on it can choose its own licence. The programs are GPL-2.0-or-later. See `LICENSE`.
+
+The packages the library links have their own licences. Some releases pinned today are still under the GPL (util-core, pdfrender), which a program linking them must follow until we move to relicensed releases.

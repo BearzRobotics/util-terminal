@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! One PDF page as pixels, drawn by pdfrender-zig in a child process.
 
 const std = @import("std");

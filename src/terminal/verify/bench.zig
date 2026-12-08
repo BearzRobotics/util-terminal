@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! How fast a terminal takes picture frames, the way a video player would
 //! send them: one image id replaced each frame, each frame followed by a query
 //! the terminal answers in order (so its reply says the frame has been

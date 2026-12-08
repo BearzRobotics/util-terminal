@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Incremental scanner for the replies a terminal sends to queries.
 //!
 //! It splits a byte buffer into control sequences without interpreting them;

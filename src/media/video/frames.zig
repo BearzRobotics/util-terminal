@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Still frames from video files, made by running ffmpeg (decision 0007) and
 //! reading back one PNG. Knows nothing about terminals. ffmpeg decodes
 //! untrusted files in its own process; only its PNG output is read here, and

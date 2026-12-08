@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! EXIF metadata (camera, lens, time, exposure, orientation, GPS, resolution)
 //! read from the TIFF structure inside JPEG, PNG and WebP files.
 //!

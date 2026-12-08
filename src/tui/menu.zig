@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! A menu bar with drop-down menus, as in MS-DOS Edit: F10 or Alt and the
 //! first letter opens one, arrows move, Enter or the underlined letter picks,
 //! Escape closes; or click. The program supplies the menus and acts on the

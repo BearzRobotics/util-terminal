@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Selecting images by what their headers state (used by igrep). Pure
 //! functions over `info.Info`; nothing here touches files.
 

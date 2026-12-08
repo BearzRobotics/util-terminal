@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Writing a decoded picture in another format. PNG is written here; for the
 //! rest ffmpeg is handed the raw pixels, so it never parses the user's file.
 

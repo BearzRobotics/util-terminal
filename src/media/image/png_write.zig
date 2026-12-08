@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Writing 8-bit RGBA pictures as PNG files, with the standard library's
 //! deflate. Knows nothing about terminals. Each row picks whichever of the
 //! None, Sub and Up filters leaves the smallest sum of absolute values, the

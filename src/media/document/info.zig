@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! What a PDF says about itself, read with pdf-zig. Everything here is a claim
 //! made by the file. Call it inside `isolate.run`.
 

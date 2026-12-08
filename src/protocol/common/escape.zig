@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Control-sequence introducers and terminators shared by every protocol.
 //! Reference: ECMA-48 (5th ed.) §5.3-5.4; xterm "Control Sequences" document.
 

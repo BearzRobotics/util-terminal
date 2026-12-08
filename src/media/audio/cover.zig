@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Finding the cover picture inside an audio file's tags: FLAC picture
 //! blocks, ID3v2 APIC/PIC frames (MP3), and METADATA_BLOCK_PICTURE comments
 //! (Ogg Vorbis and Opus). The picture bytes are returned as they are; nothing

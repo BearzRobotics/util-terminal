@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Audio decoding to 16-bit PCM, without ever parsing a file in this process.
 //!
 //! Two sources, the same `Stream`:

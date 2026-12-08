@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Unicode character names, categories and blocks, from the table made by
 //! third_party/unicode/generate.py and built into the program compressed.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Finding the things in terminal output that one wants to take elsewhere:
 //! URLs, paths, hashes and the like. Also the labels they are picked by.
 

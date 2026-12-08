@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Common image-rendering API (ai/SPEC.md §8): choose a backend from the
 //! terminal's capabilities, then render through it. Callers do not see
 //! protocol details.

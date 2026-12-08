@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! How image metadata is presented: one JSON object per file, shared by every
 //! command that reports it (iinfo, igrep) so their fields agree, and the text
 //! block iinfo prints.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Applying the EXIF orientation tag to decoded pixels, so that a photo taken
 //! with the camera turned is shown upright. Orientation values are those of
 //! the EXIF specification (1 = upright).

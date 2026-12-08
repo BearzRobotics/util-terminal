@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Highlights and notes on a PDF. They are kept in a text file beside the
 //! document and the document is left alone; on request they are written into
 //! it as PDF annotations. Everything that reads the PDF runs in a child

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Checks of how the screen behaves that need no person: each does something
 //! to the cursor or the text and asks where the cursor is now (`CSI 6n`). The
 //! idea comes from the ncurses test programs (lrtest, ins_wide, savescreen).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 //! Image metadata read from file headers, without decoding any pixels. Safe
 //! to run on damaged or oversized files: every read is bounds-checked and a
 //! header that cannot be read gives null.
