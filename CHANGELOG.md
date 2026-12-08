@@ -13,7 +13,7 @@
 - **Fixed:** the trash did not work for files on any file system but the home folder's.
 - **Fixed in `fm`:** a name with a line break could rewrite a dialog; long names and messages were cut off.
 - `fm`: editing within typed fields, the cursor remembered per folder, go to a folder (`g`), mark by pattern (`+`, `-`), a shell here (`!`), swap panels (Ctrl-U), conflicts listed by name.
-- The Kitty graphics protocol code is now the kitty-zig 0.1.0 package (decision 0014); `NOTICE` lists what the programs use.
+- The Kitty graphics protocol code is now the kitty-zig 0.2.0 package (decision 0014); `NOTICE` lists what the programs use.
 - `test colors`, `test text` and `test input`: which colours and styles the terminal registers, sample sheets to judge by eye, and keys and mouse events shown as they arrive.
 - `awave --spectrogram`: loudness by frequency over time, as a picture, as text or as JSON.
 - pdfrender 0.3.0-rc.2, now under the LGPL with a linking exception.
