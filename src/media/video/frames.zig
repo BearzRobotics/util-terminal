@@ -74,7 +74,7 @@ pub fn argv(arena: std.mem.Allocator, path_url: []const u8, o: Options) RunError
     var f: std.Io.Writer.Allocating = .init(arena);
     const w = &f.writer;
     i = 0;
-    while (i < frames) : (i += 1) w.print("[{d}:v]scale={d}:-2,setsar=1[s{d}];", .{ i, o.width, i }) catch return error.OutOfMemory;
+    while (i < frames) : (i += 1) w.print("[{d}:v]scale=iw*sar:ih,scale={d}:-2,setsar=1[s{d}];", .{ i, o.width, i }) catch return error.OutOfMemory;
     if (o.tiles) |t| {
         var r: u32 = 0;
         while (r < t.rows) : (r += 1) {
@@ -158,7 +158,7 @@ test "argv: one frame, and a grid of evenly spaced frames" {
     try t.expectEqualStrings("12.500", (try after(al, one, "-ss"))[0]);
     try t.expectEqual(@as(usize, 1), (try after(al, one, "-i")).len);
     try t.expectEqualStrings("file:x.mp4", (try after(al, one, "-i"))[0]);
-    try t.expectEqualStrings("[0:v]scale=320:-2,setsar=1[s0];[s0]null[out]", (try after(al, one, "-filter_complex"))[0]);
+    try t.expectEqualStrings("[0:v]scale=iw*sar:ih,scale=320:-2,setsar=1[s0];[s0]null[out]", (try after(al, one, "-filter_complex"))[0]);
     try t.expectEqualStrings("file", (try after(al, one, "-protocol_whitelist"))[0]);
     try t.expectEqualStrings("pipe:1", one[one.len - 1]);
 

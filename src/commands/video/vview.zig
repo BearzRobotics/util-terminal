@@ -203,7 +203,9 @@ const App = struct {
     }
 
     fn drawStatus(a: *App, w: *Io.Writer) !void {
-        try w.print("\x1b[{d};1H\x1b[7m\x1b[K", .{a.term.rows});
+        try w.print("\x1b[{d};1H\x1b[7m", .{a.term.rows});
+        try w.splatByteAll(' ', a.term.cols);
+        try w.print("\x1b[{d};1H", .{a.term.rows});
         if (a.typing) {
             var nb: [160]u8 = undefined;
             try w.print(" filter: {s}_", .{browse.fitName(&nb, a.queryText())});
@@ -278,7 +280,7 @@ const App = struct {
         if (row >= a.term.rows) return row;
         var nb: [256]u8 = undefined;
         const room = if (pane_w > 9) @min(nb.len, pane_w - 9) else 1;
-        try w.print("\x1b[{d};{d}H\x1b[K\x1b[2m{s: <8}\x1b[0m {s}", .{ row, x, label, browse.fitName(nb[0..room], value) });
+        try w.print("\x1b[{d};{d}H\x1b[K\x1b[2m{s: <8}\x1b[0m {s}", .{ row, x, label, if (label.len == 0) browse.fitText(nb[0..room], value) else browse.fitName(nb[0..room], value) });
         return row + 1;
     }
 
@@ -333,7 +335,8 @@ const App = struct {
             a.setMessage("{s}: has no video to play", .{std.fs.path.basename(e.path)});
             return .failed;
         };
-        var lay = play.layout(v.width.?, v.height.?, .{ .cols = a.term.cols, .rows = a.term.rows, .cell_width = a.term.cell_width, .cell_height = a.term.cell_height, .cell_known = a.term.cell_known }, a.max_width);
+        const shown = v.shownSize().?;
+        var lay = play.layout(shown.width, shown.height, .{ .cols = a.term.cols, .rows = a.term.rows, .cell_width = a.term.cell_width, .cell_height = a.term.cell_height, .cell_known = a.term.cell_known }, a.max_width);
         const fps = play.chooseRate(null, v.fps, 30);
         var stats: vplay.Stats = .{};
         const characters = if (a.display.backend == .kitty) null else a.display.colors;
@@ -453,7 +456,7 @@ pub fn main(ctx: cli.Context) u8 {
     }
     std.mem.sort(Entry, list.items, {}, struct {
         fn less(_: void, x: Entry, y: Entry) bool {
-            return std.mem.lessThan(u8, x.path, y.path);
+            return root.files.walk.naturalLess(x.path, y.path);
         }
     }.less);
 
@@ -543,7 +546,11 @@ pub fn main(ctx: cli.Context) u8 {
                 .home => app.sel = 0,
                 .end => app.sel = if (count == 0) 0 else count - 1,
                 .enter => play_it = true,
-                .escape => break :loop,
+                .escape => if (app.query_len > 0) {
+                    app.query_len = 0;
+                    app.refilter();
+                    changed = true;
+                } else break :loop,
                 .byte => |b| switch (b) {
                     'q', 'Q' => break :loop,
                     'j' => app.sel = browse.move(app.sel, 1, count),

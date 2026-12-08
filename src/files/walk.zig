@@ -62,3 +62,48 @@ test "a directory gives its matching files, a file gives itself" {
     try t.expectEqual(@as(usize, 1), out.items.len);
     try t.expectError(error.FileNotFound, collect(t.allocator, t.io, a, &out, "no/such/thing", .{ .matches = &isX }));
 }
+
+/// Whether `a` comes before `b` with runs of digits compared as numbers, so
+/// that "2" comes before "10".
+pub fn naturalLess(a: []const u8, b: []const u8) bool {
+    return naturalOrder(a, b) == .lt;
+}
+
+pub fn naturalOrder(a: []const u8, b: []const u8) std.math.Order {
+    var i: usize = 0;
+    var j: usize = 0;
+    while (i < a.len and j < b.len) {
+        if (std.ascii.isDigit(a[i]) and std.ascii.isDigit(b[j])) {
+            const x = digitsFrom(a, &i);
+            const y = digitsFrom(b, &j);
+            if (x.len != y.len) return std.math.order(x.len, y.len);
+            const order = std.mem.order(u8, x, y);
+            if (order != .eq) return order;
+        } else {
+            if (a[i] != b[j]) return std.math.order(a[i], b[j]);
+            i += 1;
+            j += 1;
+        }
+    }
+    const left = std.math.order(a.len - i, b.len - j);
+    // "01" and "1" are equal as numbers; the bytes settle it.
+    return if (left != .eq) left else std.mem.order(u8, a, b);
+}
+
+/// The run of digits at `at`, without leading zeros; `at` moves past it.
+fn digitsFrom(text: []const u8, at: *usize) []const u8 {
+    while (at.* < text.len and text[at.*] == '0') at.* += 1;
+    const start = at.*;
+    while (at.* < text.len and std.ascii.isDigit(text[at.*])) at.* += 1;
+    return text[start..at.*];
+}
+
+test "numbers in names sort as numbers" {
+    const t = std.testing;
+    try t.expect(naturalLess("2 - two", "10 - ten"));
+    try t.expect(naturalLess("img9.png", "img10.png"));
+    try t.expect(naturalLess("a", "a1"));
+    try t.expect(naturalLess("a01", "a1"));
+    try t.expect(!naturalLess("a1", "a01"));
+    try t.expect(!naturalLess("b", "a2"));
+}

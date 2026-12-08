@@ -186,7 +186,13 @@ fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8
     // The length is only for the percentage; ffmpeg judges the file itself.
     var total: ?f64 = null;
     if (probe.run(arena, ctx.io, input)) |info| {
-        if (info.duration) |d| total = d - options.start;
+        if (info.duration) |d| {
+            if (options.start >= d) {
+                cli.warn(ctx, "{s}: --start is past the end ({d:.1} s long)", .{ input, d });
+                return 1;
+            }
+            total = d - options.start;
+        }
     } else |_| {}
     if (options.duration) |d| total = if (total) |t| @min(t, d) else d;
 

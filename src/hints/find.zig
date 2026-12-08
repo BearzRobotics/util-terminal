@@ -54,23 +54,23 @@ fn classify(token: []const u8, kinds: Kinds) ?Span {
     // Punctuation round about is the sentence's, not the thing's; a closing
     // bracket stays if its opening one is inside.
     while (s < e and std.mem.indexOfScalar(u8, "([{,;=", token[s]) != null) s += 1;
-    while (e > s) {
-        const c = token[e - 1];
-        if (std.mem.indexOfScalar(u8, ".,;:!?=", c) != null) {
-            e -= 1;
-        } else if (c == ')' and std.mem.count(u8, token[s..e], "(") < std.mem.count(u8, token[s..e], ")")) {
-            e -= 1;
-        } else if (c == ']' and std.mem.count(u8, token[s..e], "[") < std.mem.count(u8, token[s..e], "]")) {
-            e -= 1;
-        } else if (c == '}' and std.mem.count(u8, token[s..e], "{") < std.mem.count(u8, token[s..e], "}")) {
-            e -= 1;
-        } else break;
-    }
+    e = trimEnd(token, s, e);
     if (e <= s) return null;
     if (kinds.contains(.word)) return .{ .start = s, .end = e, .kind = .word };
 
     if (urlStart(token[s..e])) |at| {
-        return if (kinds.contains(.url)) .{ .start = s + at, .end = e, .kind = .url } else null;
+        const from = s + at;
+        var to = e;
+        // "**URL**" and "_URL_": the marks before it come after it too.
+        var m = from;
+        while (m > s and (token[m - 1] == '*' or token[m - 1] == '_') and to > from and token[to - 1] == token[m - 1]) {
+            m -= 1;
+            to -= 1;
+        }
+        // Brackets are judged by those inside the URL alone, so that the ")"
+        // closing "[text](URL)" is left out.
+        to = trimEnd(token, from, to);
+        return if (kinds.contains(.url)) .{ .start = from, .end = to, .kind = .url } else null;
     }
     // "key=value": the value is what is wanted.
     if (std.mem.indexOfScalar(u8, token[s..e], '=')) |at| s += at + 1;
@@ -89,6 +89,24 @@ fn classify(token: []const u8, kinds: Kinds) ?Span {
     else
         return null;
     return if (kinds.contains(kind)) .{ .start = s, .end = e, .kind = kind } else null;
+}
+
+/// Where `token[from..to]` ends without the punctuation that belongs to the
+/// sentence; a closing bracket stays if its opening one is inside.
+fn trimEnd(token: []const u8, from: usize, to: usize) usize {
+    var e = to;
+    while (e > from) {
+        const c = token[e - 1];
+        const unmatched = switch (c) {
+            ')' => std.mem.count(u8, token[from..e], "(") < std.mem.count(u8, token[from..e], ")"),
+            ']' => std.mem.count(u8, token[from..e], "[") < std.mem.count(u8, token[from..e], "]"),
+            '}' => std.mem.count(u8, token[from..e], "{") < std.mem.count(u8, token[from..e], "}"),
+            else => std.mem.indexOfScalar(u8, ".,;:!?=", c) != null,
+        };
+        if (!unmatched) break;
+        e -= 1;
+    }
+    return e;
 }
 
 fn urlStart(t: []const u8) ?usize {
@@ -294,4 +312,20 @@ test "escape sequences are removed" {
     defer out.deinit(std.testing.allocator);
     try clean(std.testing.allocator, "\x1b[1;34mdir\x1b[0m\ta\x1b]8;;file:///x\x1b\\link\x1b]8;;\x07\r\u{9b}\xff", &out);
     try std.testing.expectEqualStrings("dir     alink?", out.items);
+}
+
+test "a URL in Markdown is taken without the marks round it" {
+    const t = std.testing;
+    var out: std.ArrayList(Span) = .empty;
+    defer out.deinit(t.allocator);
+    for ([_][2][]const u8{
+        .{ "[t](http://y.example/b)", "http://y.example/b" },
+        .{ "**https://bold.example/**", "https://bold.example/" },
+        .{ "(see https://w.example/a_(b)).", "https://w.example/a_(b)" },
+    }) |case| {
+        out.clearRetainingCapacity();
+        try find(t.allocator, case[0], default_kinds, &out);
+        const got = out.items[out.items.len - 1];
+        try t.expectEqualStrings(case[1], case[0][got.start..got.end]);
+    }
 }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Fixed:** `test screen` failed a correct Kitty on both autowrap checks; `hints` kept the `)` of a Markdown link, and copied after a mistyped capital; `clipboard paste -T` succeeded silently for a type that is not there; the documented `hints` tmux binding pasted a newline.
+- `util-terminal --help` lists the commands; `--version`, `-h` and `help` work.
+- **Fixed:** turned (phone) and non-square-pixel video played squashed; cover art counted as video; arrow keys quit `vplay` and keys typed during playback were lost; a conversion starting past the end made an empty file.
+- **Fixed:** `igrep --orientation` ignored EXIF turning; the viewers cut error messages at the start and left gaps in the status line.
+- `iview`, `aview`, `vview`: numbers in names sort as numbers; Esc clears a filter before quitting.
 - **Fixed, originals could be lost:** `ithumb -o`, `iresize -f -o` and `pconvert -f -o` could write over their own input.
 - **Changed:** `ithumb`, `athumb` and `vthumb` keep an existing `--output` file unless `--force` is given; `iresize` and `ithumb` refuse to put PNG data in a file named as another format; `iconvert` refuses `-`.
 - **Fixed, `fm` could lose data:** copying or moving a link over the file it leads to; merging a folder into one that holds it; and copying to a folder that had vanished, which made a file of its name.

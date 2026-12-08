@@ -174,7 +174,8 @@ pub fn main(ctx: cli.Context) u8 {
         .cell_height = root.terminal.size.default_cell_height,
         .cell_known = false,
     };
-    var lay = play.layout(video.width.?, video.height.?, .{ .cols = term.cols, .rows = term.rows, .cell_width = term.cell_width, .cell_height = term.cell_height, .cell_known = term.cell_known }, max_width);
+    const shown = video.shownSize().?;
+    var lay = play.layout(shown.width, shown.height, .{ .cols = term.cols, .rows = term.rows, .cell_width = term.cell_width, .cell_height = term.cell_height, .cell_known = term.cell_known }, max_width);
     if (characters != null) lay = lay.inCharacters();
     const fps = play.chooseRate(fps_arg, video.fps, default_fps_limit);
 
@@ -208,6 +209,28 @@ pub const Stats = struct { shown: u64 = 0, dropped: u64 = 0 };
 pub const Outcome = enum { ok, failed, no_ffmpeg, io, refused, interrupted };
 
 
+const Command = enum { none, quit, pause };
+
+/// What the keys in `bytes` ask for. Arrows and other keys that send escape
+/// sequences ask for nothing; only a lone Esc quits.
+fn commandIn(bytes: []const u8) Command {
+    var rest = bytes;
+    var command: Command = .none;
+    while (root.tui.input.next(rest)) |k| {
+        rest = rest[k.len..];
+        switch (k.key) {
+            .escape => return .quit,
+            .char => |c| switch (c) {
+                'q', 'Q' => return .quit,
+                ' ' => command = if (command == .pause) .none else .pause,
+                else => {},
+            },
+            else => {},
+        }
+    }
+    return command;
+}
+
 fn nowMs(io: Io, since: Io.Timestamp) f64 {
     return @as(f64, @floatFromInt(since.durationTo(Io.Timestamp.now(io, .awake)).toNanoseconds())) / 1e6;
 }
@@ -232,6 +255,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
     var req: Io.Writer.Allocating = .init(ctx.gpa);
     defer req.deinit();
     var reply_buf: [1024]u8 = undefined;
+    var typed: kg.Typed = .{};
 
     const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
     const method: transfer.Method = if (characters != null) .inline_data else (transfer.choose(session, ctx.gpa, medium, hints.ssh, true, timeout_ms) catch |e|
@@ -279,7 +303,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
             if (got < frame_len) break :frame_loop; // end of the video
             got_any = true;
 
-            // Keys.
+            // Keys: those that came with the last frame's reply, and new ones.
             var key: [16]u8 = undefined;
             const kn = session.read(&key, 0) catch |e| switch (e) {
                 error.Interrupted => {
@@ -291,38 +315,31 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
                     break :frame_loop;
                 },
             };
-            for (key[0..kn]) |k| switch (k) {
-                'q', 'Q', 0x1b => {
-                    ended_by_key = true;
-                    break :frame_loop;
-                },
-                ' ' => {
-                    // Paused: wait for the next space or quit key.
-                    const t_pause = Io.Timestamp.now(ctx.io, .awake);
-                    wait: while (true) {
-                        const m = session.read(&key, 200) catch |e| switch (e) {
-                            error.Interrupted => {
-                                ended_by_key = true;
-                                break :frame_loop;
-                            },
-                            else => {
-                                outcome = .io;
-                                break :frame_loop;
-                            },
-                        };
-                        for (key[0..m]) |k2| switch (k2) {
-                            ' ' => break :wait,
-                            'q', 'Q', 0x1b => {
-                                ended_by_key = true;
-                                break :frame_loop;
-                            },
-                            else => {},
-                        };
-                    }
-                    paused_ms += nowMs(ctx.io, t_pause);
-                },
-                else => {},
-            };
+            typed.add(key[0..kn]);
+            var command = commandIn(typed.buf[0..typed.len]);
+            typed.len = 0;
+            if (command == .pause) {
+                const t_pause = Io.Timestamp.now(ctx.io, .awake);
+                while (true) {
+                    const m = session.read(&key, 200) catch |e| switch (e) {
+                        error.Interrupted => {
+                            ended_by_key = true;
+                            break :frame_loop;
+                        },
+                        else => {
+                            outcome = .io;
+                            break :frame_loop;
+                        },
+                    };
+                    command = commandIn(key[0..m]);
+                    if (command != .none) break;
+                }
+                paused_ms += nowMs(ctx.io, t_pause);
+            }
+            if (command == .quit) {
+                ended_by_key = true;
+                break :frame_loop;
+            }
 
             // On time? A frame a whole interval late is dropped.
             const due = @as(f64, @floatFromInt(n)) * interval_ms + paused_ms;
@@ -366,7 +383,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
                 .quiet = false,
                 .report_errors = true,
             }) catch return .failed;
-            const answer = kg.exchange(session, req.written(), o, picture_id, null, &reply_buf) catch |e| {
+            const answer = kg.exchangeKeeping(session, req.written(), o, picture_id, null, &reply_buf, &typed) catch |e| {
                 outcome = if (e == error.Interrupted) .interrupted else .io;
                 break :frame_loop;
             };
@@ -393,4 +410,12 @@ test "help text names every option" {
     inline for (.{ "--width", "--fps", "--start", "--loop", "--quiet", "--timeout" }) |opt| {
         try std.testing.expect(std.mem.indexOf(u8, help_text, opt) != null);
     }
+}
+
+test "arrows do not quit" {
+    const t = std.testing;
+    try t.expectEqual(Command.none, commandIn("\x1b[C\x1b[D"));
+    try t.expectEqual(Command.quit, commandIn("\x1b"));
+    try t.expectEqual(Command.pause, commandIn("x "));
+    try t.expectEqual(Command.quit, commandIn(" q"));
 }

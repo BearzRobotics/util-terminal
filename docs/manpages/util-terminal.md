@@ -16,7 +16,7 @@ util-terminal - terminal-aware utilities in one multicall executable
 
 # COMMANDS
 
-Each is documented in its own page, NAME(1). The standalone executable of NAME is `tNAME`.
+Each is documented in its own page, NAME(1). The standalone executable of NAME is NAME, with the prefix given by `-Dprogram-prefix` if the build used one.
 
 ## Images
 

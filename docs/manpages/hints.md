@@ -84,9 +84,9 @@ Open a URL from a build log:
 
     hints -T url build.log | xargs -r xdg-open
 
-In `~/.tmux.conf`, take something from the pane with prefix and `f`:
+In `~/.tmux.conf`, take something from the pane with prefix and `f`. The `tr` removes the end of the line, which would otherwise run what is pasted into a shell:
 
-    bind f display-popup -E -w 100% -h 100% 'hints | tmux load-buffer -w -'
+    bind f display-popup -E -w 100% -h 100% 'hints -0 | tr -d "\0" | tmux load-buffer -w -'
 
 # SECURITY CONSIDERATIONS
 

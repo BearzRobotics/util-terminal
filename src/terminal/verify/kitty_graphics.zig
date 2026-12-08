@@ -37,10 +37,37 @@ pub const check_id: u32 = 7001;
 /// reply may arrive after tmux's own DA1 answer, so only the idle timeout
 /// ends the wait.
 pub fn exchange(session: *Session, request: []const u8, o: Options, id: u32, placement: ?u32, buf: []u8) SessionError!?kitty.Reply {
+    var unused: Typed = .{};
+    return exchangeKeeping(session, request, o, id, placement, buf, &unused);
+}
+
+/// Bytes that were not part of any reply: what the user typed meanwhile.
+pub const Typed = struct {
+    buf: [64]u8 = undefined,
+    len: usize = 0,
+
+    pub fn add(t: *Typed, bytes: []const u8) void {
+        const n = @min(bytes.len, t.buf.len - t.len);
+        @memcpy(t.buf[t.len..][0..n], bytes[0..n]);
+        t.len += n;
+    }
+
+    fn collect(t: *Typed, received: []const u8) void {
+        var s = reply.Scanner.init(received);
+        while (s.next()) |item| switch (item) {
+            .other => |c| t.add(&.{c}),
+            else => {},
+        };
+    }
+};
+
+/// As `exchange`, adding to `typed` the keys that came in with the replies.
+pub fn exchangeKeeping(session: *Session, request: []const u8, o: Options, id: u32, placement: ?u32, buf: []u8, typed: *Typed) SessionError!?kitty.Reply {
     try session.write(request);
     const sentinel = o.mode == .none;
     if (sentinel) try session.write(queries.da1_request);
     var len: usize = 0;
+    defer typed.collect(buf[0..len]);
     while (len < buf.len) {
         // With a sentinel, read until its reply: it is the last thing sent, so
         // nothing of this exchange may be left over to confuse the next one.

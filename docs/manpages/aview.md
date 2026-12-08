@@ -50,7 +50,7 @@ n
 s
 : Stop playing.
 
-q, Esc
+q, Esc (with a filter, Esc clears that first)
 : Quit. Playing stops.
 
 # OPTIONS

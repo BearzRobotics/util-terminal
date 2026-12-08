@@ -30,6 +30,21 @@ pub const Stream = struct {
     bit_rate: ?u64 = null,
     language: ?[]const u8 = null,
     title: ?[]const u8 = null,
+    /// Degrees the picture is turned when shown, from the display matrix.
+    rotation: i32 = 0,
+    /// Shape of one pixel, width to height; 1:1 unless the file says.
+    pixel_width: u32 = 1,
+    pixel_height: u32 = 1,
+
+    /// The size the picture is meant to be shown at: pixels made square, then
+    /// turned. Null without a coded size.
+    pub fn shownSize(s: Stream) ?struct { width: u32, height: u32 } {
+        var w: u64 = s.width orelse return null;
+        const h: u64 = s.height orelse return null;
+        w = std.math.clamp(w * s.pixel_width / @max(1, s.pixel_height), 1, 1 << 20);
+        const quarter = @mod(s.rotation, 180) != 0;
+        return .{ .width = @intCast(if (quarter) h else w), .height = @intCast(if (quarter) w else h) };
+    }
 };
 
 pub const Chapter = struct {
@@ -79,6 +94,9 @@ const RawStream = struct {
     channel_layout: ?[]const u8 = null,
     bit_rate: ?[]const u8 = null,
     tags: ?Tags = null,
+    sample_aspect_ratio: ?[]const u8 = null,
+    disposition: ?struct { attached_pic: ?u8 = null } = null,
+    side_data_list: ?[]const struct { rotation: ?f64 = null } = null,
 };
 
 const RawChapter = struct {
@@ -171,6 +189,22 @@ pub fn parse(arena: std.mem.Allocator, bytes: []const u8) ParseError!Probe {
             .bit_rate = uint(u64, r.bit_rate),
             .language = tag(r.tags, "language"),
             .title = tag(r.tags, "title"),
+        };
+        // A cover picture in a music file is not a video.
+        if (s.kind == .video) if (r.disposition) |d| if ((d.attached_pic orelse 0) != 0) {
+            s.kind = .attachment;
+            s.fps = null;
+        };
+        if (r.sample_aspect_ratio) |text| if (std.mem.indexOfScalar(u8, text, ':')) |colon| {
+            const w = uint(u32, text[0..colon]) orelse 0;
+            const h = uint(u32, text[colon + 1 ..]) orelse 0;
+            if (w > 0 and h > 0 and w <= 10_000 and h <= 10_000) {
+                s.pixel_width = w;
+                s.pixel_height = h;
+            }
+        };
+        for (r.side_data_list orelse &.{}) |side| if (side.rotation) |deg| {
+            if (std.math.isFinite(deg) and @abs(deg) <= 360) s.rotation = @intFromFloat(@round(deg));
         };
     }
     const raw_chapters = raw.chapters orelse &[_]RawChapter{};
@@ -594,4 +628,19 @@ test "our own JSON reads back as the same probe" {
     try t.expectEqualStrings("Intro", q.chapters[0].title.?);
     try t.expectEqual(@as(usize, 1), q.tags.len);
     try t.expectError(error.InvalidProbe, parseJson(arena.allocator(), "{}"));
+}
+
+test "cover art is not video; turned and stretched pictures have a shown size" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const t = std.testing;
+    const p = try parse(arena.allocator(),
+        \\{"format":{"format_name":"x"},"streams":[
+        \\{"codec_type":"video","width":640,"height":360,"side_data_list":[{"rotation":-90}]},
+        \\{"codec_type":"video","width":720,"height":576,"sample_aspect_ratio":"64:45"},
+        \\{"codec_type":"video","width":300,"height":300,"disposition":{"attached_pic":1}}]}
+    );
+    try t.expectEqual(@as(u32, 360), p.streams[0].shownSize().?.width);
+    try t.expectEqual(@as(u32, 1024), p.streams[1].shownSize().?.width);
+    try t.expectEqual(@as(usize, 2), p.count(.video));
 }

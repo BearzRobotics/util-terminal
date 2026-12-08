@@ -209,7 +209,9 @@ const App = struct {
     }
 
     fn drawStatus(a: *App, w: *Io.Writer, left: []const u8) !void {
-        try w.print("\x1b[{d};1H\x1b[7m\x1b[K", .{a.term.rows});
+        try w.print("\x1b[{d};1H\x1b[7m", .{a.term.rows});
+        try w.splatByteAll(' ', a.term.cols);
+        try w.print("\x1b[{d};1H", .{a.term.rows});
         var nb: [200]u8 = undefined;
         if (a.typing) {
             try w.print(" filter: {s}_", .{browse.fitName(&nb, a.queryText())});
@@ -227,7 +229,7 @@ const App = struct {
         if (row >= a.term.rows) return row;
         var nb: [256]u8 = undefined;
         const room = if (pane_w > 9) @min(nb.len, pane_w - 9) else 1;
-        try w.print("\x1b[{d};{d}H\x1b[K\x1b[2m{s: <8}\x1b[0m {s}", .{ row, x, label, browse.fitName(nb[0..room], value) });
+        try w.print("\x1b[{d};{d}H\x1b[K\x1b[2m{s: <8}\x1b[0m {s}", .{ row, x, label, if (label.len == 0) browse.fitText(nb[0..room], value) else browse.fitName(nb[0..room], value) });
         return row + 1;
     }
 
@@ -472,7 +474,7 @@ pub fn main(ctx: cli.Context) u8 {
     }
     std.mem.sort(Entry, list.items, {}, struct {
         fn less(_: void, x: Entry, y: Entry) bool {
-            return std.mem.lessThan(u8, x.path, y.path);
+            return root.files.walk.naturalLess(x.path, y.path);
         }
     }.less);
 
@@ -561,7 +563,11 @@ pub fn main(ctx: cli.Context) u8 {
                 .home => app.sel = 0,
                 .end => app.sel = if (count == 0) 0 else count - 1,
                 .enter, .right => view = true,
-                .escape => break :loop,
+                .escape => if (app.query_len > 0) {
+                    app.query_len = 0;
+                    app.refilter();
+                    changed = true;
+                } else break :loop,
                 .byte => |b| switch (b) {
                     'q', 'Q' => break :loop,
                     'j' => app.sel = browse.move(app.sel, 1, count),

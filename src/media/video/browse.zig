@@ -80,6 +80,17 @@ pub fn fitName(out: []u8, text: []const u8) []const u8 {
     return out[0..n];
 }
 
+/// As `fitName`, for a sentence: what is cut off is the end.
+pub fn fitText(out: []u8, text: []const u8) []const u8 {
+    if (text.len <= out.len) return fitName(out, text);
+    var end = out.len -| 3;
+    while (end > 0 and (text[end] & 0xc0) == 0x80) end -= 1;
+    const n = fitName(out[0..end], text[0..end]).len;
+    const dots = @min(3, out.len - n);
+    @memcpy(out[n..][0..dots], "..."[0..dots]);
+    return out[0 .. n + dots];
+}
+
 /// Size of the preview in cells: as large as fits in `max_cols` x `max_rows`
 /// at the picture's aspect ratio, and not more than twice its natural size.
 pub fn previewCells(width: u32, height: u32, cell_w: u32, cell_h: u32, max_cols: u32, max_rows: u32) struct { cols: u32, rows: u32 } {
@@ -199,4 +210,10 @@ test "move and scrollTop" {
     try t.expectEqual(@as(usize, 5), scrollTop(5, 8, 10, 30));
     try t.expectEqual(@as(usize, 2), scrollTop(5, 2, 10, 30));
     try t.expectEqual(@as(usize, 20), scrollTop(25, 29, 10, 30));
+}
+
+test "a sentence loses its end" {
+    var buf: [10]u8 = undefined;
+    try std.testing.expectEqualStrings("cannot ...", fitText(&buf, "cannot be decoded"));
+    try std.testing.expectEqualStrings("short", fitText(&buf, "short"));
 }

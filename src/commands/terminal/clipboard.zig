@@ -131,6 +131,11 @@ pub fn main(ctx: cli.Context) u8 {
     session.close();
     if (status != 0) return status;
     if (action != .paste and action != .types) return 0;
+    // Kitty answers a type that is not there with no data and no error.
+    if (action == .paste and got.items.len == 0) if (o.mime) |m| {
+        cli.warn(ctx, "the clipboard has nothing of type {s}", .{m});
+        return 1;
+    };
     return print(ctx, action, got.items);
 }
 

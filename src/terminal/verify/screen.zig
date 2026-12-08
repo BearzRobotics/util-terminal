@@ -95,29 +95,28 @@ pub fn alternateScreenKeepsCursor(session: *Session, o: Options, buf: []u8, scra
     return expectAt(session, o, buf, csi ++ "7;12H" ++ csi ++ "?1049h" ++ csi ++ "3;3H" ++ csi ++ "?1049l", 7, 12, scratch);
 }
 
-/// Autowrap: a character written in the last column leaves the cursor there
-/// (the wrap is pending), and the next one wraps to column 2 of the next line.
+/// Autowrap: a character written in the last column does not move to the next
+/// line until another follows.
+///
+/// While the wrap is pending, terminals report the cursor in different places
+/// (Kitty says column 1 of the next line), so the report is not taken then.
+/// A carriage return shows which line the cursor is really on.
 pub fn autowrap(session: *Session, o: Options, buf: []u8, scratch: []u8) SessionError!Result {
     const width = (try where(session, o, buf, reset ++ csi ++ "5;9999H")) orelse return .{ .outcome = .no_reply, .message = "no cursor position report" };
     var setup: [64]u8 = undefined;
-    const at_edge = std.fmt.bufPrint(&setup, "{s}{s}5;{d}Hx", .{ reset, csi, width.col }) catch unreachable;
-    // While the wrap is pending, terminals disagree whether the cursor is
-    // reported in the last column or one past it; both are accepted. What
-    // matters is that the line has not wrapped yet.
-    const held = (try where(session, o, buf, at_edge)) orelse return .{ .outcome = .no_reply, .message = "no cursor position report" };
-    if (held.row != 5 or (held.col != width.col and held.col != width.col + 1)) {
-        const msg = std.fmt.bufPrint(scratch, "cursor at row {d} column {d} after a character in the last column ({d})", .{ held.row, held.col, width.col }) catch "wrong cursor position";
-        return .{ .outcome = .fail, .message = msg };
-    }
-    return expectAt(session, o, buf, "y", 6, 2, scratch);
+    const held = std.fmt.bufPrint(&setup, "{s}{s}5;{d}Hx\rz", .{ reset, csi, width.col }) catch unreachable;
+    const first = try expectAt(session, o, buf, held, 5, 2, scratch);
+    if (first.outcome != .pass) return first;
+    const wraps = std.fmt.bufPrint(&setup, "{s}{s}5;{d}Hxy", .{ reset, csi, width.col }) catch unreachable;
+    return expectAt(session, o, buf, wraps, 6, 2, scratch);
 }
 
-/// With autowrap off, characters written past the last column stay in it.
+/// With autowrap off, characters written past the last column do not wrap.
 pub fn noAutowrap(session: *Session, o: Options, buf: []u8, scratch: []u8) SessionError!Result {
     const width = (try where(session, o, buf, reset ++ csi ++ "5;9999H")) orelse return .{ .outcome = .no_reply, .message = "no cursor position report" };
     var setup: [64]u8 = undefined;
-    const s = std.fmt.bufPrint(&setup, "{s}{s}?7l{s}5;{d}Hxyz", .{ reset, csi, csi, width.col }) catch unreachable;
-    return expectAt(session, o, buf, s, 5, width.col, scratch);
+    const text = std.fmt.bufPrint(&setup, "{s}{s}?7l{s}5;{d}Hxyz\rq", .{ reset, csi, csi, width.col }) catch unreachable;
+    return expectAt(session, o, buf, text, 5, 2, scratch);
 }
 
 /// Text whose width in cells is checked: write it at the start of a line and

@@ -346,6 +346,8 @@ fn choose(ctx: cli.Context, arena: Allocator, found: Found, multiple: bool, pick
     var typed: [2]u8 = undefined;
     var typed_len: usize = 0;
     var copy = false;
+    // A capital was among the letters of the label being typed.
+    var capital = false;
     var dirty = true;
     const count = @min(found.items.len, finder.max_labels);
     while (true) {
@@ -380,14 +382,17 @@ fn choose(ctx: cli.Context, arena: Allocator, found: Found, multiple: bool, pick
             switch (parsed.key) {
                 .escape => return .{ .any = false },
                 .enter => if (multiple) return .{ .any = picked.items.len > 0, .copy = copy },
-                .backspace => typed_len -|= 1,
+                .backspace => {
+                    typed_len -|= 1;
+                    if (typed_len == 0) capital = false;
+                },
                 .page_up => top -|= height,
                 .page_down => top = @min(top + height, rows.items.len -| height),
                 .up => top -|= 1,
                 .down => top = @min(top + 1, rows.items.len -| height),
                 .char => |c| {
                     if (c > 0x7f or !std.ascii.isAlphabetic(@intCast(c))) continue;
-                    if (std.ascii.isUpper(@intCast(c))) copy = true;
+                    if (std.ascii.isUpper(@intCast(c))) capital = true;
                     typed[typed_len] = std.ascii.toLower(@intCast(c));
                     typed_len += 1;
                     var possible = false;
@@ -400,13 +405,19 @@ fn choose(ctx: cli.Context, arena: Allocator, found: Found, multiple: bool, pick
                                 _ = picked.orderedRemove(at);
                             } else try picked.append(arena, i);
                             typed_len = 0;
+                            // Only a capital that picked something copies.
+                            copy = copy or capital;
+                            capital = false;
                             if (!multiple) return .{ .any = true, .copy = copy };
                             possible = true;
                             break;
                         }
                         if (std.mem.startsWith(u8, label, typed[0..typed_len])) possible = true;
                     }
-                    if (!possible) typed_len = 0;
+                    if (!possible) {
+                        typed_len = 0;
+                        capital = false;
+                    }
                 },
                 else => {},
             }

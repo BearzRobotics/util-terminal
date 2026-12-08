@@ -86,8 +86,9 @@ pub const Filter = struct {
             if (f.min_fps) |x| if ((v.fps orelse return false) < x) return false;
             if (f.max_fps) |x| if ((v.fps orelse return false) > x) return false;
             if (f.orientation) |o| {
-                const w = v.width orelse return false;
-                const h = v.height orelse return false;
+                const shown = v.shownSize() orelse return false;
+                const w = shown.width;
+                const h = shown.height;
                 const have: Orientation = if (w > h) .landscape else if (w < h) .portrait else .square;
                 if (have != o) return false;
             }

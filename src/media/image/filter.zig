@@ -61,7 +61,7 @@ pub const Filter = struct {
     /// read from the file).
     pub fn needsExif(f: Filter) bool {
         return f.camera != null or f.lens != null or f.taken_after != null or f.taken_before != null or
-            f.gps != null or f.has_exif != null or f.min_iso != null or f.max_iso != null;
+            f.gps != null or f.has_exif != null or f.min_iso != null or f.max_iso != null or f.orientation != null;
     }
 
     pub fn matches(f: Filter, i: Info) bool {
@@ -70,6 +70,17 @@ pub const Filter = struct {
 
     pub fn matchesExif(f: Filter, i: Info, x: ?exif_mod.Exif) bool {
         if (!f.matchesHeader(i)) return false;
+        if (f.orientation) |o| {
+            // As the picture is shown: EXIF values 5 to 8 turn it a quarter.
+            var shown = orientationOf(i);
+            const turn = if (x) |e| e.orientation orelse 1 else 1;
+            if (turn >= 5 and turn <= 8) shown = switch (shown) {
+                .landscape => .portrait,
+                .portrait => .landscape,
+                .square => .square,
+            };
+            if (shown != o) return false;
+        }
         if (f.has_exif) |want| if ((x != null) != want) return false;
         if (f.gps) |want| if (((x orelse return false).gps != null) != want) return false;
         if (f.camera) |text| {
@@ -105,7 +116,6 @@ pub const Filter = struct {
         if (f.max_pixels) |v| if (i.pixels() > v) return false;
         if (f.alpha) |want| if (i.alpha != want) return false;
         if (f.animated) |want| if (i.animated != want) return false;
-        if (f.orientation) |o| if (orientationOf(i) != o) return false;
         if (f.icc) |text| {
             const name = i.icc() orelse return false;
             if (std.ascii.findIgnoreCase(name, text) == null) return false;

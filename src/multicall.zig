@@ -9,6 +9,7 @@ const std = @import("std");
 const options = @import("build_options");
 const cli = @import("util_core").cli;
 const commands = @import("commands.zig");
+const version = @import("root.zig").version;
 
 const enabled = options.commands;
 
@@ -28,7 +29,9 @@ pub fn main(init: std.process.Init) !u8 {
         return cli.finish(ctx, found.run(ctx));
     }
 
-    if (args.len < 2 or std.mem.eql(u8, args[1], "--help")) return usage(ctx, args.len >= 2);
+    const first: []const u8 = if (args.len < 2) "" else args[1];
+    if (args.len < 2 or std.mem.eql(u8, first, "--help") or std.mem.eql(u8, first, "-h") or std.mem.eql(u8, first, "help")) return usage(ctx, args.len >= 2);
+    if (std.mem.eql(u8, first, "--version")) return if (cli.writeStdout(init.io, "util-terminal " ++ version ++ "\n")) 0 else 4;
     if (std.mem.eql(u8, args[1], "--list")) return list(ctx);
     ctx.name = args[1];
     ctx.args = args[2..];
@@ -50,10 +53,22 @@ fn list(ctx: cli.Context) u8 {
     return 0;
 }
 
+/// The command names, six to a line.
+const columns = blk: {
+    var text: []const u8 = "";
+    for (enabled, 0..) |name, i| {
+        text = text ++ (if (i % 6 == 0) "  " else "") ++ name;
+        text = text ++ if (i % 6 == 5 or i + 1 == enabled.len) "\n" else spaces[0 .. 12 -| name.len];
+    }
+    break :blk text;
+};
+const spaces = "            ";
+
 fn usage(ctx: cli.Context, explicit: bool) u8 {
     const text = "Usage: util-terminal <command> [arguments...]\n" ++
         "   or: <executable> [arguments...]  (standalone or linked, e.g. detect)\n\n" ++
-        "Use 'util-terminal --list' to list the available commands.\n";
+        "'util-terminal <command> --help' describes one; --list names them one a line.\n\n" ++
+        "Commands:\n" ++ columns;
     if (explicit) return if (cli.writeStdout(ctx.io, text)) 0 else 1;
     std.Io.File.stderr().writeStreamingAll(ctx.io, text) catch {};
     return 2;

@@ -20,7 +20,7 @@ The videos come from the operands (files, or directories whose video files are l
 
 Details and frames are made only for the video you stop on, a moment after you stop (200 ms), so moving quickly through the list costs nothing. They are made by **ffprobe** and **ffmpeg** in child processes and kept for about forty videos; going back is instant.
 
-Keys: **j**/**k** or the arrow keys move; **PgUp**/**PgDn** page; **g**/**G** or **Home**/**End** go to the first and last; **/** starts a filter (the words you type must all be in the name, any case; **Enter** keeps the filter, **Esc** clears it); **Enter** or **p** plays; **q** or **Esc** quits. While a video plays: **q** or **Esc** stops it and returns to the list, **space** pauses.
+Keys: **j**/**k** or the arrow keys move; **PgUp**/**PgDn** page; **g**/**G** or **Home**/**End** go to the first and last; **/** starts a filter (the words you type must all be in the name, any case; **Enter** keeps the filter, **Esc** clears it); **Enter** or **p** plays; **q** or **Esc** quits (with a filter, Esc clears that first). While a video plays: **q** or **Esc** stops it and returns to the list, **space** pauses.
 
 # OPTIONS
 

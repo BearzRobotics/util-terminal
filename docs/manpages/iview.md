@@ -18,7 +18,7 @@ The images come from the operands (files, or directories whose image files are l
 
 An image is read and decoded only when you stop on it for a moment (150 ms), in the child process the decoder always uses, and kept, shrunk to at most 1600 pixels on a side, for about a dozen images; going back to one of them is instant. Only as many pixels as the picture covers on screen are sent to the terminal.
 
-Keys: **j**/**k** or the arrow keys move; **PgUp**/**PgDn** page; **g**/**G** or **Home**/**End** go to the first and last; **/** starts a filter (every word you type must be in the name, any case; **Enter** keeps it, **Esc** clears it); **Enter** shows the image large; **q** or **Esc** quits (in the large view, goes back).
+Keys: **j**/**k** or the arrow keys move; **PgUp**/**PgDn** page; **g**/**G** or **Home**/**End** go to the first and last; **/** starts a filter (every word you type must be in the name, any case; **Enter** keeps it, **Esc** clears it); **Enter** shows the image large; **q** or **Esc** quits (in the large view, goes back; with a filter, Esc clears that first).
 
 # OPTIONS
 
