@@ -23,8 +23,8 @@
         },
         // The Kitty graphics protocol (decision 0014).
         .kitty = .{
-            .url = "https://github.com/BearzRobotics/kitty-zig/archive/refs/tags/v0.1.0.tar.gz",
-            .hash = "kitty-0.1.0-zf14I-CbAQDRWlKEZMtC2CVGQLUcuW6BqWcfnUY27r2-",
+            .url = "https://github.com/BearzRobotics/kitty-zig/archive/refs/tags/v0.2.0.tar.gz",
+            .hash = "kitty-0.2.0-zf14I8qgAQB8C8SAbgqRhnAntTC8eZ7pTB60s3W9rnKo",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "third_party", "LICENSE", "COPYING", "COPYING.LESSER", "LINKING-EXCEPTION", "NOTICE", "README.md", "docs/manpages", "data" },
