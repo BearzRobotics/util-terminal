@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `test colors`, `test text` and `test input`: which colours and styles the terminal registers, sample sheets to judge by eye, and keys and mouse events shown as they arrive.
 - `awave --spectrogram`: loudness by frequency over time, as a picture, as text or as JSON.
 - pdfrender 0.3.0-rc.2, now under the LGPL with a linking exception.
 - **Changed:** programs are installed under their own names (`icat`, not `ticat`); `-Dprogram-prefix=t` gives the prefixed names (decision 0013).

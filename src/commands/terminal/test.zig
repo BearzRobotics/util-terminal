@@ -14,6 +14,8 @@ const keyboard_checks = @import("../../terminal/verify/keyboard.zig");
 const visual_checks = @import("../../terminal/verify/visual.zig");
 const bench = @import("../../terminal/verify/bench.zig");
 const screen_checks = @import("../../terminal/verify/screen.zig");
+const style_checks = @import("../../terminal/verify/style.zig");
+const input_events = @import("../../terminal/verify/input.zig");
 const Session = @import("../../terminal/session.zig").Session;
 const SessionError = @import("../../terminal/session.zig").Error;
 const root = @import("../../root.zig");
@@ -34,13 +36,17 @@ const help_text =
     \\                        alternate screen (checked by asking for the cursor)
     \\  charset             how many cells characters take (wide, combining, emoji)
     \\  visual              draws pictures and asks you whether they look right
+    \\  colors              asks which colours the terminal registers, then shows
+    \\                        sample sheets for you to confirm
+    \\  text                the same for bold, italic, underlines and the rest
+    \\  input               shows each key, mouse and focus event as it arrives,
+    \\                        until q or Ctrl-C (or a minute without input)
     \\  bench               sends raw video-style frames at four sizes and reports
     \\                        how many frames per second the terminal takes
     \\
     \\Several groups may be named; each runs once and all share one report.
-    \\With no group, graphics, keyboard, mouse, screen and charset run; visual
-    \\needs a person and bench takes some seconds and draws, so both only run
-    \\when named.
+    \\With no group, graphics, keyboard, mouse, screen and charset run; the
+    \\others draw or need a person, so they only run when named.
     \\
     \\  -j, --json          write a JSON array of {"name","result","message"}
     \\  -t, --timeout=MS    wait at most MS milliseconds of silence for a reply
@@ -84,7 +90,7 @@ pub fn main(ctx: cli.Context) u8 {
     var groups: Groups = .{};
     for (p.operands.items) |operand| {
         if (!groups.add(operand)) {
-            getopt.usageError(ctx, "unknown test group '{s}' (known: graphics, keyboard, mouse, screen, charset, visual, bench)", .{operand});
+            getopt.usageError(ctx, "unknown test group '{s}' (known: graphics, keyboard, mouse, screen, charset, visual, colors, text, input, bench)", .{operand});
             return 2;
         }
     }
@@ -126,13 +132,16 @@ const Groups = struct {
     screen: bool = false,
     charset: bool = false,
     visual: bool = false,
+    colors: bool = false,
+    text: bool = false,
+    input: bool = false,
     bench: bool = false,
 
     const default: Groups = .{ .graphics = true, .keyboard = true, .mouse = true, .screen = true, .charset = true };
 
     /// Select the group called `name`; false if there is none.
     fn add(g: *Groups, name: []const u8) bool {
-        inline for (.{ "graphics", "keyboard", "mouse", "screen", "charset", "visual", "bench" }) |known| {
+        inline for (.{ "graphics", "keyboard", "mouse", "screen", "charset", "visual", "colors", "text", "input", "bench" }) |known| {
             if (std.mem.eql(u8, name, known)) {
                 @field(g, known) = true;
                 return true;
@@ -165,6 +174,21 @@ fn runGroups(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeo
         .interrupted => return .interrupted,
     };
     if (g.visual) switch (try runVisual(session, hints, timeout_ms, out)) {
+        .all_passed => {},
+        .some_failed => all = false,
+        .interrupted => return .interrupted,
+    };
+    if (g.colors) switch (try runStyle(session, timeout_ms, out, &style_checks.colour_attributes, "colour: sample sheet", &style_checks.colourSheet)) {
+        .all_passed => {},
+        .some_failed => all = false,
+        .interrupted => return .interrupted,
+    };
+    if (g.text) switch (try runStyle(session, timeout_ms, out, &style_checks.text_attributes, "style: sample sheet", &style_checks.textSheet)) {
+        .all_passed => {},
+        .some_failed => all = false,
+        .interrupted => return .interrupted,
+    };
+    if (g.input) switch (try runInput(session, out)) {
         .all_passed => {},
         .some_failed => all = false,
         .interrupted => return .interrupted,
@@ -312,6 +336,60 @@ fn runVisual(session: *Session, hints: caps.Hints, timeout_ms: i32, out: *Report
     }
     kitty_checks.deleteCheckImage(session, o) catch |e| return keyError(e);
     return if (all) .all_passed else .some_failed;
+}
+
+/// The attributes the terminal registers, then the sheet a person judges.
+fn runStyle(session: *Session, timeout_ms: i32, out: *Report, attributes: []const style_checks.Attribute, sheet_name: []const u8, sheet: *const fn (*Session) SessionError!kitty_checks.Result) SessionError!Status {
+    var all = true;
+    for (attributes) |a| {
+        const r = style_checks.registers(session, timeout_ms, a) catch |e| return keyError(e);
+        out.add(a.name, r) catch return error.WriteFailed;
+        if (r.outcome == .fail or r.outcome == .no_reply) all = false;
+    }
+    const r = sheet(session) catch |e| return keyError(e);
+    out.add(sheet_name, r) catch return error.WriteFailed;
+    if (r.outcome == .fail or r.outcome == .no_reply) all = false;
+    return if (all) .all_passed else .some_failed;
+}
+
+/// Show events as they come. Ctrl-C is how to leave, so it is not an
+/// interruption of the whole run.
+fn runInput(session: *Session, out: *Report) SessionError!Status {
+    session.write("\r\nPress keys, use the mouse, change windows, paste. q or Ctrl-C ends.\r\n" ++ input_events.enable) catch |e| return keyError(e);
+    defer session.write(input_events.disable) catch {};
+    var buf: [4096]u8 = undefined;
+    var count: usize = 0;
+    reading: while (true) {
+        const n = session.read(&buf, 60_000) catch |e| switch (e) {
+            error.Interrupted => break,
+            else => return e,
+        };
+        if (n == 0) break;
+        var rest: []const u8 = buf[0..n];
+        while (rest.len > 0) {
+            const event = rest[0..input_events.length(rest)];
+            rest = rest[event.len..];
+            if (input_events.quits(event)) break :reading;
+            var line_buf: [512]u8 = undefined;
+            var w: Io.Writer = .fixed(&line_buf);
+            showEvent(&w, event) catch {};
+            session.write(w.buffered()) catch |e| return keyError(e);
+            count += 1;
+        }
+    }
+    var name: [64]u8 = undefined;
+    out.add(std.fmt.bufPrint(&name, "input: {d} events shown", .{count}) catch "input", .{ .outcome = .pass }) catch return error.WriteFailed;
+    return .all_passed;
+}
+
+fn showEvent(w: *Io.Writer, event: []const u8) Io.Writer.Error!void {
+    var bytes: [64]u8 = undefined;
+    var b: Io.Writer = .fixed(&bytes);
+    // A long sequence is cut short here; the words still say what it was.
+    input_events.writeBytes(&b, event) catch {};
+    try w.print("  {s: <24} ", .{b.buffered()});
+    try input_events.describe(w, event);
+    try w.writeAll("\r\n");
 }
 
 /// Run the keyboard and input-mode checks, appending one line per check.

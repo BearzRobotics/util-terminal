@@ -4,7 +4,7 @@ test - exercise terminal features and report whether each one works
 
 # SYNOPSIS
 
-    test [-j | --json] [-t MS | --timeout=MS] [graphics | keyboard | mouse | screen | charset | visual | bench]...
+    test [-j | --json] [-t MS | --timeout=MS] [graphics | keyboard | mouse | screen | charset | visual | colors | text | input | bench]...
 
     test --help | --version
 
@@ -40,6 +40,15 @@ The terminal sends no reply to a delete, so the deletion check deletes the image
 visual
 : Checks only a person can judge. Pictures are drawn, each with a question, and you answer `y` or `n` (any other key skips that check). Four coloured blocks (is the picture drawn at all, with the right colours and alpha), a crop (only the red pixel shows), and a delete (the picture disappears after you press a key). Runs only when named, never as part of the default run. Answers that are `n` count as failures, skipped checks do not. Kitty graphics only so far.
 
+colors
+: First asks the terminal which colour is in force (DECRQSS) after setting one of the 8, a bright one, one of the 256 and a 24-bit one. Then draws the 16 colours, the 256-colour table and four 24-bit ramps, and asks whether they look right. Runs only when named.
+
+text
+: The same for bold, dim, italic, underline, blink, reverse, invisible and strikethrough, then a sheet that also shows the underline shapes, a coloured underline and overline. A FAIL here means the terminal did not register the attribute; the shapes are left to the sheet, because a terminal may draw one and still report only "underlined". A terminal that does not report attributes gets SKIP. Runs only when named.
+
+input
+: Shows each event as it arrives, as bytes and in words: keys with their modifiers and releases (Kitty keyboard protocol where the terminal has it), mouse buttons, drags and wheel (SGR reports), focus changes and paste markers. `q` or Ctrl-C ends it, as does a minute without input. Runs only when named.
+
 screen
 : Cursor and screen behaviour, each checked by doing something and asking where the cursor is (`CSI 6n`), so no person is needed: that the alternate screen (mode 1049) gives the cursor back, absolute and relative cursor moves, column and row addressing, save and restore of the cursor (`ESC 7`, `ESC 8`), tab stops every eight columns, repeat character (`CSI b`), a line feed inside and below a scroll region, reverse index at the top of a region, and autowrap on (the wrap is held in the last column, the next character goes to the next line) and off. Runs on the alternate screen, which is cleared first and left afterwards. While a wrap is pending, some terminals report the last column and some the one after it; both are accepted. Inside tmux or screen the multiplexer answers, so the result describes it (GNU screen fails four of these).
 
@@ -55,7 +64,7 @@ keyboard
 mouse
 : Mouse reporting modes: set/reset of button events (mode 1000), drag events (1002), all-motion events (1003) and SGR coordinates (1006), each read back with DECRQM. Modes that were on are switched on again. No mouse input is needed or checked.
 
-Several groups may be named in one run: each runs once, in a fixed order, and all share one report (one JSON array with `--json`). With no group, graphics, keyboard, mouse, screen and charset run; visual and bench only when named.
+Several groups may be named in one run: each runs once, in a fixed order, and all share one report (one JSON array with `--json`). With no group, graphics, keyboard, mouse, screen and charset run; the others only when named.
 
 # OPTIONS
 

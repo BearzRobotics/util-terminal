@@ -111,4 +111,6 @@ test {
     _ = @import("tui/screen.zig");
     _ = @import("tui/menu.zig");
     _ = @import("terminal/verify/screen.zig");
+    _ = @import("terminal/verify/style.zig");
+    _ = @import("terminal/verify/input.zig");
 }

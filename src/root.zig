@@ -28,6 +28,8 @@ pub const terminal = struct {
         pub const visual = @import("terminal/verify/visual.zig");
         pub const bench = @import("terminal/verify/bench.zig");
         pub const screen = @import("terminal/verify/screen.zig");
+        pub const style = @import("terminal/verify/style.zig");
+        pub const input = @import("terminal/verify/input.zig");
     };
     /// Terminal size and fitting pictures into it.
     pub const size = @import("terminal/size.zig");

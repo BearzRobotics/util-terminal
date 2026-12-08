@@ -15,10 +15,10 @@ pub const Result = kg.Result;
 /// How long to wait for the person to answer.
 const answer_wait_ms = 120_000;
 
-const Answer = enum { yes, no, skip, none };
+pub const Answer = enum { yes, no, skip, none };
 
 /// Show `prompt` and read one key: y, n, or anything else to skip.
-fn ask(session: *Session, prompt: []const u8) SessionError!Answer {
+pub fn ask(session: *Session, prompt: []const u8) SessionError!Answer {
     try session.write(prompt);
     try session.write(" [y/n, any other key skips] ");
     var b: [64]u8 = undefined;
@@ -46,7 +46,7 @@ fn ask(session: *Session, prompt: []const u8) SessionError!Answer {
     return .none;
 }
 
-fn verdict(a: Answer, what: []const u8) Result {
+pub fn verdict(a: Answer, what: []const u8) Result {
     return switch (a) {
         .yes => .{ .outcome = .pass },
         .no => .{ .outcome = .fail, .message = what },
