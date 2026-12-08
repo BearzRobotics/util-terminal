@@ -8,7 +8,7 @@ pgrep - search the text of PDF files
 
     pgrep --help | --version
 
-As part of the multicall binary: `util-terminal pgrep [OPTIONS] ...`. The standalone executable is named `tpgrep`, because `pgrep` is the process search of procps.
+As part of the multicall binary: `util-terminal pgrep [OPTIONS] ...`. The standalone executable is `pgrep`, or with a build prefix such as `-Dprogram-prefix=t`, `tpgrep`.
 
 # DESCRIPTION
 

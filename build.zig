@@ -6,10 +6,13 @@
 //!   -Dmode=standalone|multicall|all
 //!                      what to install (default: all)
 //!   -Dman=bool         install the manual pages (default: on)
+//!   -Dprogram-prefix=P put P before the names of the standalone executables,
+//!                      their manual pages and descriptions (default: none;
+//!                      `t` avoids clashes with other programs)
 //!   -Dstrip=bool       strip debug info (default: on unless Debug)
 //!
 //! Outputs (zig-out/bin):
-//!   <exe name>      one executable per selected command (-Dmode=standalone, all)
+//!   [P]<command>    one executable per selected command (-Dmode=standalone, all)
 //!   util-terminal   multicall binary (-Dmode=multicall, all)
 //!
 //! Library module for dependants: dep.module("util_terminal").
@@ -25,6 +28,8 @@ pub fn build(b: *std.Build) void {
     const strip = b.option(bool, "strip", "Strip debug info from executables (default: on unless Debug)") orelse (optimize != .debug);
     const mode = b.option(Mode, "mode", "What to build: standalone, multicall or all (default)") orelse .all;
     const install_man = b.option(bool, "man", "Install the manual pages as share/man/man1/NAME.1.md (default: on)") orelse true;
+    const prefix = b.option([]const u8, "program-prefix", "Put this before the program names, e.g. t (default: none)") orelse "";
+    for (prefix) |c| if (!std.ascii.isAlphanumeric(c) and c != '-' and c != '_') @panic("-Dprogram-prefix: letters, digits, - and _ only");
     const selected = selectCommands(b);
 
     const core_mod = b.dependency("util_core", .{ .target = target, .optimize = optimize }).module("util_core");
@@ -81,8 +86,9 @@ pub fn build(b: *std.Build) void {
     if (mode != .multicall) for (selected) |name| {
         const opts = b.addOptions();
         opts.addOption([]const u8, "command", name);
+        opts.addOption([]const u8, "program_prefix", prefix);
         const exe = b.addExecutable(.{
-            .name = commands.exeName(name),
+            .name = b.fmt("{s}{s}", .{ prefix, name }),
             .root_module = b.createModule(.{
                 .root_source_file = b.path("src/exe.zig"),
                 .target = target,
@@ -100,6 +106,7 @@ pub fn build(b: *std.Build) void {
     if (mode != .standalone) {
         const opts = b.addOptions();
         opts.addOption([]const []const u8, "commands", selected);
+        opts.addOption([]const u8, "program_prefix", prefix);
         const exe = b.addExecutable(.{
             .name = "util-terminal",
             .root_module = b.createModule(.{
@@ -120,16 +127,24 @@ pub fn build(b: *std.Build) void {
     for (selected) |name| {
         for (described) |d| {
             if (!std.mem.eql(u8, d, name)) continue;
-            const file = b.fmt("{s}.json", .{commands.exeName(name)});
-            b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path(b.fmt("data/structured/{s}", .{file})), .{ .custom = "share/structured" }, file).step);
+            const source = b.fmt("data/structured/{s}.json", .{name});
+            var file = b.path(source);
+            // A description names its program, which the prefix changes (the
+            // prefix is checked above, so it is plain text to sed).
+            if (prefix.len > 0) {
+                const rename = b.addSystemCommand(&.{ "sed", b.fmt("s/\"command\": \"/&{s}/", .{prefix}) });
+                rename.addFileArg(file);
+                file = rename.captureStdOut(.{});
+            }
+            b.getInstallStep().dependOn(&b.addInstallFileWithDir(file, .{ .custom = "share/structured" }, b.fmt("{s}{s}.json", .{ prefix, name })).step);
         }
     }
 
     // Manual pages (Markdown, following docs/manpages/template.md).
     if (install_man) {
         for (selected) |name| {
-            const src = b.fmt("docs/manpages/{s}.md", .{commands.exeName(name)});
-            const dest = b.fmt("{s}.1.md", .{commands.exeName(name)});
+            const src = b.fmt("docs/manpages/{s}.md", .{name});
+            const dest = b.fmt("{s}{s}.1.md", .{ prefix, name });
             b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path(src), .{ .custom = "share/man/man1" }, dest).step);
         }
         if (mode != .standalone) {
@@ -153,6 +168,7 @@ pub fn build(b: *std.Build) void {
     // The sample files in testdata/ read as expected by the installed tools.
     const data_step = b.step("check-testdata", "Run the info tools over testdata/ (needs the commands installed)");
     const check = b.addSystemCommand(&.{ "sh", "testdata/check.sh" });
+    check.addArgs(&.{ "zig-out/bin", prefix });
     check.step.dependOn(b.getInstallStep());
     data_step.dependOn(&check.step);
 }

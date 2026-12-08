@@ -10,7 +10,7 @@ unicode - search Unicode characters by name and say what characters are
 
     unicode --help | --version
 
-As part of the multicall binary: `util-terminal unicode [OPTIONS] ...`. The standalone executable is named `tunicode`.
+As part of the multicall binary: `util-terminal unicode [OPTIONS] ...`. The standalone executable is `unicode`, or with a build prefix such as `-Dprogram-prefix=t`, `tunicode`.
 
 # DESCRIPTION
 

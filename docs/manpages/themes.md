@@ -12,7 +12,7 @@ themes - browse, preview and try terminal colour themes
 
     themes reset
 
-As part of the multicall binary: `util-terminal themes ...`. The standalone executable is named `tthemes`.
+As part of the multicall binary: `util-terminal themes ...`. The standalone executable is `themes`, or with a build prefix such as `-Dprogram-prefix=t`, `tthemes`.
 
 # DESCRIPTION
 

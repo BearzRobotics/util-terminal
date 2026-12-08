@@ -8,13 +8,13 @@ vplay - play a video in the terminal
 
     vplay --help | --version
 
-As part of the multicall binary: `util-terminal vplay [OPTIONS] ...`. The standalone executable is named `tvplay`.
+As part of the multicall binary: `util-terminal vplay [OPTIONS] ...`. The standalone executable is `vplay`, or with a build prefix such as `-Dprogram-prefix=t`, `tvplay`.
 
 # DESCRIPTION
 
 **vplay** shows a video in the terminal. In a terminal without the Kitty graphics protocol, and inside tmux or screen, each frame is made of characters, two pixels to a cell; what follows about sending and waiting applies to the Kitty protocol. ffprobe reads the size and frame rate, and **ffmpeg** (a child process, so the file is never parsed by this program) decodes, scales and converts the frames to raw RGBA on a pipe. Each frame is sent to the terminal as raw pixels under one image id, replacing the one before, and is followed by a question the terminal answers in order; the answer says the frame has been taken, so the player never runs ahead of the terminal. A frame that is a whole frame late when its turn comes is dropped, so the picture keeps its time. The video is shown on the alternate screen, which is restored when it ends.
 
-Raw pixels are used because they need no decoding in the terminal; PNG frames would make some terminals decode each frame in a separate process. The default frame width of 640 pixels is a compromise; **ttest bench** shows what your terminal can take, and **--width** changes it.
+Raw pixels are used because they need no decoding in the terminal; PNG frames would make some terminals decode each frame in a separate process. The default frame width of 640 pixels is a compromise; **test bench** shows what your terminal can take, and **--width** changes it.
 
 There is **no sound** yet. The picture is shown at the size that fits the terminal, keeping the aspect ratio; the terminal scales the frames up to it.
 
@@ -91,7 +91,7 @@ Linux. Kitty graphics frames need a terminal that takes raw RGBA (Kitty, Ghostty
 
 - No sound, no seeking while playing, no playlists.
 - Not through a multiplexer, because the question that paces the frames is only answered in order outside one.
-- Speed depends on the terminal: a large frame may take longer to send than a frame lasts, and frames are then dropped. Run `ttest bench` to see what the terminal takes.
+- Speed depends on the terminal: a large frame may take longer to send than a frame lasts, and frames are then dropped. Run `test bench` to see what the terminal takes.
 - Subtitles are not shown.
 
 # SEE ALSO

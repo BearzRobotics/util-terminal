@@ -10,7 +10,7 @@ vgrep - search and filter video and audio collections by their metadata
 
     vgrep --help | --version
 
-As part of the multicall binary: `util-terminal vgrep [OPTIONS]`. The standalone executable is also named `vgrep`.
+As part of the multicall binary: `util-terminal vgrep [OPTIONS]`. The standalone executable is `vgrep`, or with a build prefix such as `-Dprogram-prefix=t`, `tvgrep`.
 
 # DESCRIPTION
 

@@ -12,7 +12,7 @@ aview - browse and play audio files in the terminal
 
     aview --help | --version
 
-As part of the multicall binary: `util-terminal aview [OPTIONS] ...`. The standalone executable is named `taview`.
+As part of the multicall binary: `util-terminal aview [OPTIONS] ...`. The standalone executable is `aview`, or with a build prefix such as `-Dprogram-prefix=t`, `taview`.
 
 # DESCRIPTION
 

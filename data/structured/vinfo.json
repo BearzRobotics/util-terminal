@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "command": "vinfo",
+  "identify": [
+    "--json[=lines]",
+    "--json-in"
+  ],
+  "json_args": [
+    "--json=lines"
+  ],
+  "json_in_args": [
+    "--json-in"
+  ],
+  "path_key": "path",
+  "columns": [
+    "path",
+    "format",
+    "duration",
+    "size",
+    "bit_rate"
+  ],
+  "types": {
+    "size": "bytes"
+  }
+}

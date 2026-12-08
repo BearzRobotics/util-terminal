@@ -8,7 +8,7 @@ pcat - print the pages of PDF documents to the terminal
 
     pcat --help | --version
 
-As part of the multicall binary: `util-terminal pcat [OPTIONS] ...`. The standalone executable is named `tpcat`.
+As part of the multicall binary: `util-terminal pcat [OPTIONS] ...`. The standalone executable is `pcat`, or with a build prefix such as `-Dprogram-prefix=t`, `tpcat`.
 
 # DESCRIPTION
 

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "command": "ithumb",
+  "identify": [
+    "--json[=lines]",
+    "--json-in"
+  ],
+  "json_args": [
+    "--json=lines"
+  ],
+  "json_in_args": [
+    "--json-in"
+  ],
+  "path_key": "path",
+  "columns": [
+    "path",
+    "result",
+    "thumbnail"
+  ]
+}

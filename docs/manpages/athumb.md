@@ -12,7 +12,7 @@ athumb - show or extract the cover picture in an audio file
 
     athumb --help | --version
 
-As part of the multicall binary: `util-terminal athumb [OPTIONS] ...`. The standalone executable is named `tathumb`.
+As part of the multicall binary: `util-terminal athumb [OPTIONS] ...`. The standalone executable is `athumb`, or with a build prefix such as `-Dprogram-prefix=t`, `tathumb`.
 
 # DESCRIPTION
 

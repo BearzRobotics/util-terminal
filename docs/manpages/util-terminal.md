@@ -8,7 +8,7 @@ util-terminal - terminal-aware utilities in one multicall executable
 
     util-terminal --list | --help
 
-    COMMAND [ARGUMENTS]    (through a link named after a command's executable, e.g. tdetect)
+    COMMAND [ARGUMENTS]    (through a link named after a command's executable, e.g. detect)
 
 # DESCRIPTION
 

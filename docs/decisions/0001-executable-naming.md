@@ -1,6 +1,6 @@
 # 0001: Multicall subcommands use short names, standalone executables carry a `t` prefix
 
-Status: accepted
+Status: replaced by decision 0013.
 
 Context: ai/SPEC.md lists commands named `icat`, `iinfo`, `agrep`, `detect`, `test` and so on. Installed as standalone executables on `PATH`, many collide with unrelated programs. A scan of the Debian stable file lists found: `icat` (The Sleuth Kit), `iinfo`, `igrep` and `iconvert` (OpenImageIO), `agrep` (glimpse), `aplay` (ALSA), `aview` (aview), and `test` (coreutils). Someone who runs a clashing name expecting the other tool gets the wrong behaviour.
 

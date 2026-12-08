@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! pgrep: search the text of PDF files. Frontend over `media/document`.
-//! (The standalone executable is `tpgrep`; plain `pgrep` searches processes.)
+//! (procps has a `pgrep` that searches processes; see -Dprogram-prefix.)
 
 const std = @import("std");
 const Io = std.Io;

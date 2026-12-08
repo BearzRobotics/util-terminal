@@ -10,7 +10,7 @@ ithumb - make thumbnails in the shared thumbnail cache
 
     ithumb --help | --version
 
-As part of the multicall binary: `util-terminal ithumb [OPTIONS] ...`. The standalone executable is named `tithumb`.
+As part of the multicall binary: `util-terminal ithumb [OPTIONS] ...`. The standalone executable is `ithumb`, or with a build prefix such as `-Dprogram-prefix=t`, `tithumb`.
 
 # DESCRIPTION
 

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "command": "igrep",
+  "identify": [
+    "--json[=lines]",
+    "--json-in"
+  ],
+  "json_args": [
+    "--json=lines"
+  ],
+  "json_in_args": [
+    "--json-in"
+  ],
+  "path_key": "path",
+  "columns": [
+    "path",
+    "format",
+    "width",
+    "height",
+    "file_size"
+  ],
+  "types": {
+    "file_size": "bytes"
+  }
+}

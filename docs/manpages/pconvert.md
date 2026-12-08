@@ -8,7 +8,7 @@ pconvert - convert PDF documents to text or pictures, and images to PDF
 
     pconvert --help | --version
 
-As part of the multicall binary: `util-terminal pconvert [OPTIONS] ...`. The standalone executable is named `tpconvert`.
+As part of the multicall binary: `util-terminal pconvert [OPTIONS] ...`. The standalone executable is `pconvert`, or with a build prefix such as `-Dprogram-prefix=t`, `tpconvert`.
 
 # DESCRIPTION
 

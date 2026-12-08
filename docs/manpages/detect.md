@@ -8,7 +8,7 @@ detect - report which terminal capabilities are supported, verified, unsupported
 
     detect --help | --version
 
-As part of the multicall binary: `util-terminal detect [OPTIONS]`. The standalone executable is named `tdetect`.
+As part of the multicall binary: `util-terminal detect [OPTIONS]`. The standalone executable is `detect`, or with a build prefix such as `-Dprogram-prefix=t`, `tdetect`.
 
 # DESCRIPTION
 
@@ -92,7 +92,7 @@ Machine-readable, tolerant of a slow link:
 
 Use in a script:
 
-    if tdetect --json | grep -q '"kitty":"verified"'; then echo kitty; fi
+    if detect --json | grep -q '"kitty":"verified"'; then echo kitty; fi
 
 # SECURITY CONSIDERATIONS
 

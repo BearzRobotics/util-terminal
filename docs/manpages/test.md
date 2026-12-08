@@ -8,7 +8,7 @@ test - exercise terminal features and report whether each one works
 
     test --help | --version
 
-As part of the multicall binary: `util-terminal test [OPTIONS]`. The standalone executable is named `ttest`.
+As part of the multicall binary: `util-terminal test [OPTIONS]`. The standalone executable is `test`, or with a build prefix such as `-Dprogram-prefix=t`, `ttest`.
 
 # DESCRIPTION
 
@@ -100,7 +100,7 @@ Each line starts with a result: `PASS`, `FAIL` (the terminal answered, but not a
 # EXAMPLES
 
     test graphics
-    ttest -j graphics keyboard mouse
+    util-terminal test -j graphics keyboard mouse
 
 # SECURITY CONSIDERATIONS
 

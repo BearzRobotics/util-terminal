@@ -8,7 +8,7 @@ iinfo - display image metadata
 
     iinfo --help | --version
 
-As part of the multicall binary: `util-terminal iinfo [OPTIONS] FILE...`. The standalone executable is also named `iinfo`.
+As part of the multicall binary: `util-terminal iinfo [OPTIONS] FILE...`. The standalone executable is `iinfo`, or with a build prefix such as `-Dprogram-prefix=t`, `tiinfo`.
 
 # DESCRIPTION
 

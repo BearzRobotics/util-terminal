@@ -8,7 +8,7 @@ vconvert - convert videos
 
     vconvert --help | --version
 
-As part of the multicall binary: `util-terminal vconvert [OPTIONS] ...`. The standalone executable is named `tvconvert`.
+As part of the multicall binary: `util-terminal vconvert [OPTIONS] ...`. The standalone executable is `vconvert`, or with a build prefix such as `-Dprogram-prefix=t`, `tvconvert`.
 
 # DESCRIPTION
 

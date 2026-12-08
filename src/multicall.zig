@@ -23,7 +23,7 @@ pub fn main(init: std.process.Init) !u8 {
     };
 
     const invoked = baseName(args[0]);
-    if (commands.findByExe(enabled, invoked)) |found| {
+    if (commands.findByExe(enabled, options.program_prefix, invoked)) |found| {
         ctx.name = invoked;
         return cli.finish(ctx, found.run(ctx));
     }
@@ -52,7 +52,7 @@ fn list(ctx: cli.Context) u8 {
 
 fn usage(ctx: cli.Context, explicit: bool) u8 {
     const text = "Usage: util-terminal <command> [arguments...]\n" ++
-        "   or: <executable> [arguments...]  (standalone or linked, e.g. tdetect)\n\n" ++
+        "   or: <executable> [arguments...]  (standalone or linked, e.g. detect)\n\n" ++
         "Use 'util-terminal --list' to list the available commands.\n";
     if (explicit) return if (cli.writeStdout(ctx.io, text)) 0 else 1;
     std.Io.File.stderr().writeStreamingAll(ctx.io, text) catch {};

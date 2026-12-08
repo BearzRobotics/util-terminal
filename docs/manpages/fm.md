@@ -8,7 +8,7 @@ fm - two-panel file manager
 
     fm --help | --version
 
-As part of the multicall binary: `util-terminal fm [OPTIONS] ...`. The standalone executable is named `tfm`.
+As part of the multicall binary: `util-terminal fm [OPTIONS] ...`. The standalone executable is `fm`, or with a build prefix such as `-Dprogram-prefix=t`, `tfm`.
 
 # DESCRIPTION
 

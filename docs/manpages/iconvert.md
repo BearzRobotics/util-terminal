@@ -8,7 +8,7 @@ iconvert - convert images to another format
 
     iconvert --help | --version
 
-As part of the multicall binary: `util-terminal iconvert [OPTIONS] ...`. The standalone executable is named `ticonvert`.
+As part of the multicall binary: `util-terminal iconvert [OPTIONS] ...`. The standalone executable is `iconvert`, or with a build prefix such as `-Dprogram-prefix=t`, `ticonvert`.
 
 # DESCRIPTION
 

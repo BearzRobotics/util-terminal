@@ -8,7 +8,7 @@ agrep - list the audio files that match given criteria
 
     agrep --help | --version
 
-As part of the multicall binary: `util-terminal agrep [OPTIONS] ...`. The standalone executable is also named `agrep`.
+As part of the multicall binary: `util-terminal agrep [OPTIONS] ...`. The standalone executable is `agrep`, or with a build prefix such as `-Dprogram-prefix=t`, `tagrep`.
 
 # DESCRIPTION
 

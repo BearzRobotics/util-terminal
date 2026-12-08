@@ -10,7 +10,7 @@ clipboard - copy and paste through the terminal
 
     clipboard --help | --version
 
-As part of the multicall binary: `util-terminal clipboard ...`. The standalone executable is named `tclipboard`.
+As part of the multicall binary: `util-terminal clipboard ...`. The standalone executable is `clipboard`, or with a build prefix such as `-Dprogram-prefix=t`, `tclipboard`.
 
 # DESCRIPTION
 

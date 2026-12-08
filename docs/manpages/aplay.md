@@ -8,7 +8,7 @@ aplay - play audio files
 
     aplay --help | --version
 
-As part of the multicall binary: `util-terminal aplay [OPTIONS] ...`. The standalone executable is named `taplay`, so it does not clash with ALSA's `aplay`.
+As part of the multicall binary: `util-terminal aplay [OPTIONS] ...`. The standalone executable is `aplay`, or with a build prefix such as `-Dprogram-prefix=t`, `taplay`.
 
 # DESCRIPTION
 

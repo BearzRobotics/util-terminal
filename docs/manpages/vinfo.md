@@ -8,7 +8,7 @@ vinfo - display video and audio file metadata
 
     vinfo --help | --version
 
-As part of the multicall binary: `util-terminal vinfo [OPTIONS] FILE...`. The standalone executable is also named `vinfo`.
+As part of the multicall binary: `util-terminal vinfo [OPTIONS] FILE...`. The standalone executable is `vinfo`, or with a build prefix such as `-Dprogram-prefix=t`, `tvinfo`.
 
 # DESCRIPTION
 

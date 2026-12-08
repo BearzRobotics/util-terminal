@@ -10,7 +10,7 @@ awave - draw the waveform of an audio file
 
     awave --help | --version
 
-As part of the multicall binary: `util-terminal awave [OPTIONS] ...`. The standalone executable is named `tawave`.
+As part of the multicall binary: `util-terminal awave [OPTIONS] ...`. The standalone executable is `awave`, or with a build prefix such as `-Dprogram-prefix=t`, `tawave`.
 
 # DESCRIPTION
 

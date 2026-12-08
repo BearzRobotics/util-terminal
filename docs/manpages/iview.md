@@ -8,7 +8,7 @@ iview - browse a collection of images in the terminal
 
     iview --help | --version
 
-As part of the multicall binary: `util-terminal iview [OPTIONS] ...`. The standalone executable is named `tiview`.
+As part of the multicall binary: `util-terminal iview [OPTIONS] ...`. The standalone executable is `iview`, or with a build prefix such as `-Dprogram-prefix=t`, `tiview`.
 
 # DESCRIPTION
 

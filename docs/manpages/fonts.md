@@ -12,7 +12,7 @@ fonts - list installed fonts, describe one and show how it looks
 
     fonts --help | --version
 
-As part of the multicall binary: `util-terminal fonts ...`. The standalone executable is named `tfonts`.
+As part of the multicall binary: `util-terminal fonts ...`. The standalone executable is `fonts`, or with a build prefix such as `-Dprogram-prefix=t`, `tfonts`.
 
 # DESCRIPTION
 

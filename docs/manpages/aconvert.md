@@ -8,7 +8,7 @@ aconvert - convert audio files
 
     aconvert --help | --version
 
-As part of the multicall binary: `util-terminal aconvert [OPTIONS] ...`. The standalone executable is named `taconvert`.
+As part of the multicall binary: `util-terminal aconvert [OPTIONS] ...`. The standalone executable is `aconvert`, or with a build prefix such as `-Dprogram-prefix=t`, `taconvert`.
 
 # DESCRIPTION
 

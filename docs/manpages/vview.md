@@ -10,13 +10,13 @@ vview - browse a collection of videos in the terminal
 
     vview --help | --version
 
-As part of the multicall binary: `util-terminal vview [OPTIONS] ...`. The standalone executable is named `tvview`.
+As part of the multicall binary: `util-terminal vview [OPTIONS] ...`. The standalone executable is `vview`, or with a build prefix such as `-Dprogram-prefix=t`, `tvview`.
 
 # DESCRIPTION
 
 **vview** shows a list of videos on the left. For the selected one it shows the length, size, container, video and audio streams and title on the right, and under them a strip of six frames taken evenly through the video (Kitty, iTerm2 or Sixel graphics, else made of characters, as also inside tmux and screen). Enter plays the video with the same player as vplay(1).
 
-The videos come from the operands (files, or directories whose video files are listed; **-r** descends into subdirectories), or, with no operand, from standard input when it is not a terminal (one name per line, or NUL separated with **-0**), or from the current directory. Piping works as with any list: `tvgrep --min-duration=600 -r ~/Videos | tvview`. With **--from-json**, standard input is the JSON that vinfo(1) or vgrep(1) wrote with **--json**; the details are then taken from it and nothing is probed until you press Enter.
+The videos come from the operands (files, or directories whose video files are listed; **-r** descends into subdirectories), or, with no operand, from standard input when it is not a terminal (one name per line, or NUL separated with **-0**), or from the current directory. Piping works as with any list: `vgrep --min-duration=600 -r ~/Videos | vview`. With **--from-json**, standard input is the JSON that vinfo(1) or vgrep(1) wrote with **--json**; the details are then taken from it and nothing is probed until you press Enter.
 
 Details and frames are made only for the video you stop on, a moment after you stop (200 ms), so moving quickly through the list costs nothing. They are made by **ffprobe** and **ffmpeg** in child processes and kept for about forty videos; going back is instant.
 

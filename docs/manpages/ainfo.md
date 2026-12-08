@@ -8,7 +8,7 @@ ainfo - display audio file metadata
 
     ainfo --help | --version
 
-As part of the multicall binary: `util-terminal ainfo [OPTIONS] ...`. The standalone executable is also named `ainfo`.
+As part of the multicall binary: `util-terminal ainfo [OPTIONS] ...`. The standalone executable is `ainfo`, or with a build prefix such as `-Dprogram-prefix=t`, `tainfo`.
 
 # DESCRIPTION
 

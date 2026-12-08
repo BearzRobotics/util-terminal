@@ -2,7 +2,7 @@
 //! Command registry. Each command lives in src/commands/<category>/<name>.zig
 //! and exports `pub fn main(ctx: util_core.cli.Context) u8`.
 //!
-//! To add a command: create its file, add it to `command_names.entries` and to
+//! To add a command: create its file, add it to `command_names.all` and to
 //! `modules` below.
 
 const std = @import("std");
@@ -10,7 +10,6 @@ const cli = @import("util_core").cli;
 const names = @import("command_names.zig");
 
 pub const all = names.all;
-pub const entries = names.entries;
 
 /// Command source files keyed by command name (@import needs a literal).
 pub const modules = .{
@@ -51,8 +50,8 @@ pub const modules = .{
 
 /// The frontend for command `name`. `name` must be in `all`.
 pub fn get(name: []const u8) cli.CommandFn {
-    inline for (names.entries) |e| {
-        if (std.mem.eql(u8, e.name, name)) return &@field(modules, e.name).main;
+    inline for (names.all) |command| {
+        if (std.mem.eql(u8, command, name)) return &@field(modules, command).main;
     }
     unreachable;
 }
@@ -63,10 +62,23 @@ pub fn findByName(enabled: []const []const u8, name: []const u8) ?cli.CommandFn 
     return null;
 }
 
-/// Lookup by the name the program was invoked as (a link named `tdetect`).
-pub fn findByExe(enabled: []const []const u8, exe: []const u8) ?struct { name: []const u8, run: cli.CommandFn } {
+/// Lookup by the name the program was invoked as: a link named for a command,
+/// with or without the build's prefix.
+pub fn findByExe(enabled: []const []const u8, prefix: []const u8, exe: []const u8) ?struct { name: []const u8, run: cli.CommandFn } {
     for (enabled) |e| {
-        if (std.mem.eql(u8, names.exeName(e), exe)) return .{ .name = e, .run = get(e) };
+        const prefixed = exe.len == prefix.len + e.len and std.mem.startsWith(u8, exe, prefix) and std.mem.endsWith(u8, exe, e);
+        if (prefixed or std.mem.eql(u8, exe, e)) return .{ .name = e, .run = get(e) };
     }
     return null;
+}
+
+test "a link may carry the prefix or not" {
+    const t = std.testing;
+    const enabled = [_][]const u8{ "icat", "test" };
+    try t.expectEqualStrings("icat", findByExe(&enabled, "t", "ticat").?.name);
+    try t.expectEqualStrings("test", findByExe(&enabled, "t", "test").?.name);
+    try t.expectEqualStrings("test", findByExe(&enabled, "t", "ttest").?.name);
+    try t.expectEqualStrings("icat", findByExe(&enabled, "", "icat").?.name);
+    try t.expect(findByExe(&enabled, "", "ticat") == null);
+    try t.expect(findByExe(&enabled, "t", "xicat") == null);
 }

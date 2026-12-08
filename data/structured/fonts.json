@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "command": "fonts",
+  "identify": [
+    "--json[=lines]"
+  ],
+  "json_args": [
+    "--json=lines"
+  ],
+  "path_key": "path",
+  "columns": [
+    "family",
+    "style",
+    "path"
+  ]
+}

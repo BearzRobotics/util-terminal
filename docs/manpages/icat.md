@@ -10,7 +10,7 @@ icat - display images in the terminal
 
     icat --help | --version
 
-As part of the multicall binary: `util-terminal icat FILE...`.
+As part of the multicall binary: `util-terminal icat FILE...`. The standalone executable is `icat`, or with a build prefix such as `-Dprogram-prefix=t`, `ticat`.
 
 # DESCRIPTION
 

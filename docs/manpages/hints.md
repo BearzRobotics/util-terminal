@@ -8,7 +8,7 @@ hints - pick URLs, paths and other text out of terminal output
 
     hints --help | --version
 
-As part of the multicall binary: `util-terminal hints [OPTIONS] ...`. The standalone executable is named `thints`.
+As part of the multicall binary: `util-terminal hints [OPTIONS] ...`. The standalone executable is `hints`, or with a build prefix such as `-Dprogram-prefix=t`, `thints`.
 
 # DESCRIPTION
 

@@ -8,7 +8,7 @@ pinfo - show what PDF files say about themselves
 
     pinfo --help | --version
 
-As part of the multicall binary: `util-terminal pinfo [OPTIONS] ...`. The standalone executable is named `tpinfo`.
+As part of the multicall binary: `util-terminal pinfo [OPTIONS] ...`. The standalone executable is `pinfo`, or with a build prefix such as `-Dprogram-prefix=t`, `tpinfo`.
 
 # DESCRIPTION
 

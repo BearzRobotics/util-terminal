@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Changed:** programs are installed under their own names (`icat`, not `ticat`); `-Dprogram-prefix=t` gives the prefixed names (decision 0013).
 - **Licence:** the library is now LGPL-2.1-or-later with a linking exception; the programs stay GPL-2.0-or-later (decision 0012).
 - `fonts show` draws OpenType fonts with CFF outlines (`.otf`).
 - `--json-in` on the commands that take lists of files, and `--json=lines` on those that write listings (decision 0011).

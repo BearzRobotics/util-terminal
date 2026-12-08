@@ -10,7 +10,7 @@ vthumb - make a still frame or a frame grid from a video
 
     vthumb --help | --version
 
-As part of the multicall binary: `util-terminal vthumb [OPTIONS] FILE`. The standalone executable is also named `vthumb`.
+As part of the multicall binary: `util-terminal vthumb [OPTIONS] FILE`. The standalone executable is `vthumb`, or with a build prefix such as `-Dprogram-prefix=t`, `tvthumb`.
 
 # DESCRIPTION
 

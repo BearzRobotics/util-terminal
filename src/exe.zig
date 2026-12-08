@@ -6,13 +6,12 @@ const std = @import("std");
 const options = @import("build_options");
 const cli = @import("util_core").cli;
 const commands = @import("commands.zig");
-const names = @import("command_names.zig");
 
 pub fn main(init: std.process.Init) !u8 {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     const ctx: cli.Context = .{
-        // Diagnostics name the program as built (`ttest`, not `test`).
-        .name = names.exeName(options.command),
+        // Diagnostics name the program as built.
+        .name = options.program_prefix ++ options.command,
         .args = args[1..],
         .io = init.io,
         .gpa = init.gpa,

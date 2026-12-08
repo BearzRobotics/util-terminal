@@ -23,7 +23,6 @@ const kitty = root.protocol.kitty_graphics;
 const renderer = root.protocol.renderer;
 const transfer = root.terminal.transfer;
 const kg = root.terminal.verify.kitty_graphics;
-const names = @import("../../command_names.zig");
 
 const help_text =
     \\Usage: fm [OPTION]... [DIRECTORY [DIRECTORY]]
@@ -325,7 +324,10 @@ const App = struct {
         // The multicall binary takes the command's name; else the viewer is
         // the executable beside this one.
         if (std.mem.eql(u8, std.fs.path.basename(self), "util-terminal")) return a.run(&.{ self, viewer, path });
-        const beside = std.fs.path.join(a.ctx.gpa, &.{ std.fs.path.dirname(self) orelse "/", names.exeName(viewer) }) catch return;
+        // It was built with the same prefix as this one.
+        const own = std.fs.path.basename(self);
+        const prefix = if (std.mem.endsWith(u8, own, "fm")) own[0 .. own.len - 2] else "";
+        const beside = std.fmt.allocPrint(a.ctx.gpa, "{s}/{s}{s}", .{ std.fs.path.dirname(self) orelse "", prefix, viewer }) catch return;
         defer a.ctx.gpa.free(beside);
         a.run(&.{ beside, path });
     }

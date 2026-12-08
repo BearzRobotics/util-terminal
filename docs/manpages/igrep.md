@@ -8,7 +8,7 @@ igrep - list the images that match given criteria
 
     igrep --help | --version
 
-As part of the multicall binary: `util-terminal igrep [OPTIONS] ...`. The standalone executable is also named `igrep`.
+As part of the multicall binary: `util-terminal igrep [OPTIONS] ...`. The standalone executable is `igrep`, or with a build prefix such as `-Dprogram-prefix=t`, `tigrep`.
 
 # DESCRIPTION
 

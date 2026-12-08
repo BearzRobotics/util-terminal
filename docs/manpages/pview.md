@@ -8,7 +8,7 @@ pview - read PDF documents in the terminal
 
     pview --help | --version
 
-As part of the multicall binary: `util-terminal pview [OPTIONS] ...`. The standalone executable is named `tpview`.
+As part of the multicall binary: `util-terminal pview [OPTIONS] ...`. The standalone executable is `pview`, or with a build prefix such as `-Dprogram-prefix=t`, `tpview`.
 
 # DESCRIPTION
 

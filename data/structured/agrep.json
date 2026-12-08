@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "command": "agrep",
+  "identify": [
+    "--json[=lines]",
+    "--json-in"
+  ],
+  "json_args": [
+    "--json=lines"
+  ],
+  "json_in_args": [
+    "--json-in"
+  ],
+  "path_key": "path",
+  "columns": [
+    "path",
+    "format",
+    "duration",
+    "sample_rate",
+    "channels",
+    "file_size"
+  ],
+  "types": {
+    "file_size": "bytes"
+  }
+}

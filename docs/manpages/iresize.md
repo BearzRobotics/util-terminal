@@ -8,7 +8,7 @@ iresize - write resized copies of images
 
     iresize --help | --version
 
-As part of the multicall binary: `util-terminal iresize [OPTIONS] ...`. The standalone executable is named `tiresize`.
+As part of the multicall binary: `util-terminal iresize [OPTIONS] ...`. The standalone executable is `iresize`, or with a build prefix such as `-Dprogram-prefix=t`, `tiresize`.
 
 # DESCRIPTION
 
