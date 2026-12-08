@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! awave: draw an audio file's waveform in the terminal.
+//! awave: draw an audio file's waveform or spectrogram in the terminal.
 
 const std = @import("std");
 const Io = std.Io;
@@ -9,6 +9,7 @@ const getopt = core.getopt;
 const root = @import("../../root.zig");
 const decode = root.media.audio.decode;
 const wave = root.media.audio.wave;
+const spectrum = root.media.audio.spectrum;
 const renderer = root.protocol.renderer;
 const size_mod = root.terminal.size;
 const require = root.terminal.require;
@@ -21,12 +22,16 @@ const help_text =
     \\made of block characters. WAV, FLAC and MP3 are decoded here; other
     \\formats need ffmpeg.
     \\
+    \\  -s, --spectrogram   draw how loud each frequency is instead: time to the
+    \\                        right, 0 Hz at the bottom up to half the sample
+    \\                        rate, brighter for louder
     \\  -c, --columns=N     width in columns (default: the terminal's, or 80;
     \\                        100 with --json)
-    \\  -r, --rows=N        height in rows (default 8)
+    \\  -r, --rows=N        height in rows (default 8; 16 for a spectrogram)
     \\  -T, --text          block characters even where a picture is possible
     \\  -n, --normalize     scale so the loudest part reaches the full height
-    \\  -j, --json          write the peaks as JSON, one object for the file
+    \\  -j, --json          write the peaks as JSON, one object for the file; with
+    \\                        -s, the levels in dB, rows from the top
     \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
     \\                        (1-60000, default 500)
     \\      --json-in       take the files from JSON records on standard input
@@ -40,15 +45,17 @@ const help_text =
 
 pub fn main(ctx: cli.Context) u8 {
     var cols: ?u32 = null;
-    var rows: u32 = 8;
+    var rows: ?u32 = null;
+    var spectrogram = false;
     var text_only = false;
     var norm = false;
     var as_json = false;
     var timeout_ms: i32 = 500;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "c:r:Tnjt:", &.{
+    var p = getopt.Parser.init(ctx, "c:r:Tnjt:s", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "columns", .arg = .required, .id = 'c' },
+        .{ .name = "spectrogram", .id = 's' },
         .{ .name = "rows", .arg = .required, .id = 'r' },
         .{ .name = "text", .id = 'T' },
         .{ .name = "normalize", .id = 'n' },
@@ -68,6 +75,7 @@ pub fn main(ctx: cli.Context) u8 {
             'T' => text_only = true,
             'n' => norm = true,
             'j' => as_json = true,
+            's' => spectrogram = true,
             't' => timeout_ms = @intCast(number(ctx, o.arg.?, 60000) orelse return 2),
             else => unreachable,
         },
@@ -94,11 +102,19 @@ pub fn main(ctx: cli.Context) u8 {
     var stream = openStream(ctx, path) orelse return lastStatus;
     var b = wave.Builder.init(ctx.gpa);
     defer b.deinit();
+    var spec = spectrum.Builder.init(ctx.gpa);
+    defer spec.deinit();
     var buf: [4096 * 8]i16 = undefined;
     while (true) {
         const got = stream.read(&buf);
         if (got == 0) break;
-        b.feed(buf[0 .. got * stream.channels], stream.channels) catch {
+        const heard = buf[0 .. got * stream.channels];
+        (if (spectrogram) spec.feed(heard, stream.channels) else {}) catch {
+            _ = stream.close(false);
+            cli.warn(ctx, "out of memory", .{});
+            return 1;
+        };
+        b.feed(heard, stream.channels) catch {
             _ = stream.close(false);
             cli.warn(ctx, "out of memory", .{});
             return 1;
@@ -106,11 +122,25 @@ pub fn main(ctx: cli.Context) u8 {
     }
     const ended_ok = stream.close(true);
     b.finish() catch return 1;
+    if (spectrogram) spec.finish() catch return 1;
     if (b.frames == 0) {
         cli.warn(ctx, "{s}: no sound could be decoded{s}", .{ path, if (ended_ok) "" else " (damaged, or an unsupported variant)" });
         return 1;
     }
     const seconds = @as(f64, @floatFromInt(b.frames)) / @as(f64, @floatFromInt(stream.rate));
+    if (spectrogram) return writeSpectrogram(ctx, &spec, .{
+        .path = path,
+        .seconds = seconds,
+        .rate = stream.rate,
+        .channels = stream.channels,
+        .width = width,
+        .rows = rows orelse 16,
+        .normalize = norm,
+        .json = as_json,
+        .picture = !text_only and stdout_tty,
+        .term = term,
+        .timeout_ms = timeout_ms,
+    });
     const peaks = wave.columns(ctx.gpa, b.blocks.items, width) catch return 1;
     defer ctx.gpa.free(peaks);
     if (norm) wave.normalize(peaks);
@@ -134,10 +164,10 @@ pub fn main(ctx: cli.Context) u8 {
 
     var clock_buf: [24]u8 = undefined;
     const end_label = wave.clock(&clock_buf, seconds);
-    if (!text_only and stdout_tty and drawPicture(ctx, w, peaks, rows, term, timeout_ms)) {
+    if (!text_only and stdout_tty and drawPicture(ctx, w, peaks, rows orelse 8, term, timeout_ms)) {
         w.print("\n0:00{s: >[1]}\n", .{ end_label, if (width > 4) width - 4 else 1 }) catch return 4;
     } else {
-        wave.renderText(w, peaks, rows) catch return 4;
+        wave.renderText(w, peaks, rows orelse 8) catch return 4;
         w.print("\n0:00{s: >[1]}\n", .{ end_label, if (width > 4) width - 4 else 1 }) catch return 4;
     }
     w.flush() catch return 4;
@@ -181,12 +211,7 @@ fn openStream(ctx: cli.Context, path: []const u8) ?decode.Stream {
 /// Draw the picture; false if the terminal cannot show it (the caller then
 /// writes text).
 fn drawPicture(ctx: cli.Context, w: *Io.Writer, peaks: []const wave.Peak, rows: u32, term: ?size_mod.Size, timeout_ms: i32) bool {
-    const t = term orelse return false;
-    if (!t.cell_known) return false;
-    const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
-    if (root.terminal.detect.passthroughFor(hints) != .none or hints.multiplexer != .none) return false;
-    const detected = root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms }) catch return false;
-    if (!require.allowed(&detected, .kitty_graphics, .{})) return false;
+    const t = pictureSize(ctx, term, timeout_ms) orelse return false;
     // One pixel per column would be thin: stretch each column to the cell
     // width by drawing the picture at cells of its own size.
     const height_px = rows * t.cell_height;
@@ -195,6 +220,85 @@ fn drawPicture(ctx: cli.Context, w: *Io.Writer, peaks: []const wave.Peak, rows: 
     defer ctx.gpa.free(picture);
     renderer.render(w, .kitty, .{ .rgba = .{ .width = @intCast(columns_px), .height = height_px, .data = picture } }, .{ .columns = @intCast(peaks.len), .rows = rows }) catch return false;
     return true;
+}
+
+/// The terminal's size, if it can be sent a picture.
+fn pictureSize(ctx: cli.Context, term: ?size_mod.Size, timeout_ms: i32) ?size_mod.Size {
+    const t = term orelse return null;
+    if (!t.cell_known) return null;
+    const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
+    if (root.terminal.detect.passthroughFor(hints) != .none or hints.multiplexer != .none) return null;
+    const detected = root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms }) catch return null;
+    if (!require.allowed(&detected, .kitty_graphics, .{})) return null;
+    return t;
+}
+
+const Spectrogram = struct {
+    path: []const u8,
+    seconds: f64,
+    rate: u32,
+    channels: u32,
+    width: u32,
+    rows: u32,
+    normalize: bool,
+    json: bool,
+    picture: bool,
+    term: ?size_mod.Size,
+    timeout_ms: i32,
+};
+
+fn writeSpectrogram(ctx: cli.Context, spec: *const spectrum.Builder, s: Spectrogram) u8 {
+    var obuf: [8192]u8 = undefined;
+    var out = Io.File.stdout().writerStreaming(ctx.io, &obuf);
+    const w = &out.interface;
+    emitSpectrogram(ctx, w, spec, s) catch |e| {
+        if (e == error.OutOfMemory) {
+            cli.warn(ctx, "out of memory", .{});
+            return 1;
+        }
+        return 4;
+    };
+    w.flush() catch return 4;
+    return 0;
+}
+
+fn emitSpectrogram(ctx: cli.Context, w: *Io.Writer, spec: *const spectrum.Builder, s: Spectrogram) !void {
+    const nyquist = s.rate / 2;
+    const term: ?size_mod.Size = if (s.picture and !s.json) pictureSize(ctx, s.term, s.timeout_ms) else null;
+    // A picture has a level for each pixel; text and JSON one for each cell.
+    const across: u32 = if (term) |t| s.width * t.cell_width else s.width;
+    const down: u32 = if (term) |t| s.rows * t.cell_height else s.rows;
+    const levels = try spec.grid(ctx.gpa, across, down);
+    defer ctx.gpa.free(levels);
+    if (s.normalize) spectrum.normalize(levels);
+
+    if (s.json) {
+        try w.writeByte('{');
+        try root.pipeline.writePath(w, s.path);
+        try w.print(", \"duration\": {d:.3}, \"sample_rate\": {d}, \"channels\": {d}, \"frequency_max\": {d}, \"levels\": [", .{ s.seconds, s.rate, s.channels, nyquist });
+        for (0..down) |y| {
+            if (y > 0) try w.writeAll(", ");
+            try w.writeByte('[');
+            for (levels[y * across ..][0..across], 0..) |v, x| {
+                if (x > 0) try w.writeAll(", ");
+                try w.print("{d:.1}", .{v});
+            }
+            try w.writeByte(']');
+        }
+        try w.writeAll("]}\n");
+        return;
+    }
+    if (term != null) {
+        const pixels = try spectrum.renderRgba(ctx.gpa, levels);
+        defer ctx.gpa.free(pixels);
+        try renderer.render(w, .kitty, .{ .rgba = .{ .width = across, .height = down, .data = pixels } }, .{ .columns = s.width, .rows = s.rows });
+    } else {
+        try spectrum.renderText(w, levels, across);
+    }
+    var clock_buf: [24]u8 = undefined;
+    const end_label = wave.clock(&clock_buf, s.seconds);
+    try w.print("\n0:00{s: >[1]}\n", .{ end_label, if (s.width > 4) s.width - 4 else 1 });
+    try w.print("0 to {d:.1} kHz, bottom to top\n", .{@as(f64, @floatFromInt(nyquist)) / 1000});
 }
 
 fn number(ctx: cli.Context, text: []const u8, max: u32) ?u32 {
@@ -207,7 +311,7 @@ fn number(ctx: cli.Context, text: []const u8, max: u32) ?u32 {
 }
 
 test "help names every option" {
-    inline for (.{ "--columns", "--rows", "--text", "--normalize", "--json", "--timeout" }) |o| {
+    inline for (.{ "--spectrogram", "--columns", "--rows", "--text", "--normalize", "--json", "--timeout" }) |o| {
         try std.testing.expect(std.mem.indexOf(u8, help_text, o) != null);
     }
 }

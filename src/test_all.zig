@@ -23,6 +23,7 @@ test {
     _ = @import("media/audio/decode.zig");
     _ = @import("media/audio/cover.zig");
     _ = @import("media/audio/wave.zig");
+    _ = @import("media/audio/spectrum.zig");
     _ = @import("commands/audio/agrep.zig");
     _ = @import("commands/audio/athumb.zig");
     _ = @import("commands/audio/awave.zig");

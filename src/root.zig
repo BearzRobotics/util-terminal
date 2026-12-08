@@ -94,6 +94,7 @@ pub const media = struct {
         pub const decode = @import("media/audio/decode.zig");
         pub const cover = @import("media/audio/cover.zig");
         pub const wave = @import("media/audio/wave.zig");
+        pub const spectrum = @import("media/audio/spectrum.zig");
         pub const convert = @import("media/audio/convert.zig");
     };
     pub const video = struct {
