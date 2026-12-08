@@ -7,6 +7,8 @@
 //! - Symbolic links are copied as links; they are never followed, in the
 //!   source or in the destination.
 //! - A copied file appears under its name only when complete.
+//! - A folder is not merged into one that holds it, and a link does not
+//!   replace the file it leads to.
 //! - A move across file systems removes a source only after it was copied,
 //!   file by file, so that anything not copied stays.
 
@@ -35,6 +37,8 @@ pub const Report = struct {
         // The end of a long path is what identifies it.
         const tail = path[path.len -| 200..];
         const text = std.fmt.bufPrint(&r.first_failure, "{s}: {s}", .{ tail, why }) catch return;
+        // A name may hold line breaks, which could pass for words of ours.
+        printable(text);
         r.first_failure_len = text.len;
     }
 };
@@ -65,13 +69,33 @@ pub const Job = struct {
     /// Copy `source` to `target`, both absolute.
     pub fn copy(job: *Job, source: []const u8, target: []const u8) Error!void {
         if (job.inside(source, target)) return job.report.fail(source, "cannot be copied onto or into itself");
+        if (job.holds(target, source)) return job.report.fail(source, "cannot be merged into a folder that holds it");
         _ = try job.transfer(source, target, false);
     }
 
     /// Move `source` to `target`, both absolute.
     pub fn move(job: *Job, source: []const u8, target: []const u8) Error!void {
         if (job.inside(source, target)) return job.report.fail(source, "cannot be moved onto or into itself");
+        if (job.holds(target, source)) return job.report.fail(source, "cannot be merged into a folder that holds it");
         _ = try job.transfer(source, target, true);
+    }
+
+    /// Whether both are folders and `source` lies within `target`: merging
+    /// would write into the folders still being read.
+    fn holds(job: *Job, target: []const u8, source: []const u8) bool {
+        const from = job.look(source) orelse return false;
+        const to = job.look(target) orelse return false;
+        return from.kind == .directory and to.kind == .directory and job.inside(target, source);
+    }
+
+    /// Whether the link `source` leads to the file `target`. Replacing that
+    /// file with the link would leave a link to itself and no contents.
+    fn leadsTo(job: *Job, source: []const u8, target: []const u8) bool {
+        var a_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+        var b_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+        const n = Io.Dir.cwd().realPathFile(job.io, source, &a_buf) catch return false;
+        const b = realName(job.io, &b_buf, target) orelse return false;
+        return std.mem.eql(u8, a_buf[0..n], b);
     }
 
     /// Whether `target` is `source` or lies within it, following the links
@@ -105,6 +129,10 @@ pub const Job = struct {
                 return false;
             }
         }
+        if (to) |t| if (from.kind == .sym_link and t.kind != .sym_link and job.leadsTo(source, target)) {
+            job.report.fail(source, "is a link to the file it would replace");
+            return false;
+        };
         // Within one file system a move is a rename.
         if (moving and (to == null or from.kind != .directory)) {
             const renamed = if (to == null)
@@ -244,6 +272,14 @@ pub fn realName(io: Io, buf: *[Io.Dir.max_path_bytes]u8, path: []const u8) ?[]co
     return buf[0 .. n + base.len];
 }
 
+/// Replace control characters, so that a name shown in a message stays on its
+/// line.
+pub fn printable(text: []u8) void {
+    for (text) |*c| if (c.* < 0x20 or c.* == 0x7f) {
+        c.* = '?';
+    };
+}
+
 /// An error in words.
 pub fn describe(e: anyerror) []const u8 {
     return switch (e) {
@@ -350,6 +386,42 @@ test "moving merges folders and leaves behind what it skips" {
     try replace.move(try f.path("src"), try f.path("dst"));
     try f.expect("dst/a", "new a");
     try t.expectError(error.FileNotFound, f.tmp.dir.statFile(t.io, "src", .{}));
+}
+
+test "a link never replaces the file it leads to" {
+    const t = std.testing;
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.tmp.dir.createDir(t.io, "links", .default_dir);
+    try f.tmp.dir.symLink(t.io, "../secret", "links/secret", .{});
+    var job: Job = .{ .io = t.io, .gpa = t.allocator, .policy = .replace };
+    try job.copy(try f.path("links/secret"), try f.path("secret"));
+    try job.move(try f.path("links/secret"), try f.path("secret"));
+    // Also when met while merging folders.
+    try job.copy(try f.path("links"), try f.path("."));
+    try t.expectEqual(@as(usize, 3), job.report.failed);
+    try f.expect("secret", "secret");
+}
+
+test "a folder is not merged into one that holds it" {
+    const t = std.testing;
+    var f = try Fixture.init();
+    defer f.deinit();
+    for ([_][]const u8{ "x", "x/x", "x/x/x" }) |d| try f.tmp.dir.createDir(t.io, d, .default_dir);
+    try f.tmp.dir.writeFile(t.io, .{ .sub_path = "x/x/f", .data = "outer" });
+    try f.tmp.dir.writeFile(t.io, .{ .sub_path = "x/x/x/f", .data = "deeper" });
+    var job: Job = .{ .io = t.io, .gpa = t.allocator, .policy = .replace };
+    try job.move(try f.path("x/x"), try f.path("x"));
+    try job.copy(try f.path("x/x"), try f.path("x"));
+    try t.expectEqual(@as(usize, 2), job.report.failed);
+    try f.expect("x/x/f", "outer");
+    try f.expect("x/x/x/f", "deeper");
+}
+
+test "a failure is one line" {
+    var r: Report = .{};
+    r.fail("a\nb\x1b", "no");
+    try std.testing.expectEqualStrings("a?b?: no", r.failure());
 }
 
 test "a watcher can stop the work" {

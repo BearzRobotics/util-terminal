@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fixed, `fm` could lose data:** copying or moving a link over the file it leads to; merging a folder into one that holds it; and copying to a folder that had vanished, which made a file of its name.
+- **Fixed:** the trash did not work for files on any file system but the home folder's.
+- **Fixed in `fm`:** a name with a line break could rewrite a dialog; long names and messages were cut off.
+- `fm`: editing within typed fields, the cursor remembered per folder, go to a folder (`g`), mark by pattern (`+`, `-`), a shell here (`!`), swap panels (Ctrl-U), conflicts listed by name.
 - The Kitty graphics protocol code is now the kitty-zig 0.1.0 package (decision 0014); `NOTICE` lists what the programs use.
 - `test colors`, `test text` and `test input`: which colours and styles the terminal registers, sample sheets to judge by eye, and keys and mouse events shown as they arrive.
 - `awave --spectrogram`: loudness by frequency over time, as a picture, as text or as JSON.

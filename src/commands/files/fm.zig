@@ -45,7 +45,10 @@ const key_help =
     \\Tab              the other panel
     \\Space  *         mark; turn all marks round
     \\p                preview in the other panel
-    \\/                jump to a name
+    \\/  g             jump to a name; go to a folder
+    \\+  -             mark; unmark names matching a pattern
+    \\!                a shell in this folder
+    \\Ctrl-U           swap the panels
     \\F3 v  F4 e       view; edit
     \\F5 c  F6 m       copy; move
     \\F2 r  F7 n       rename; new folder
@@ -56,7 +59,7 @@ const key_help =
     \\q                quit
 ;
 
-const Action = enum { view, edit, copy, move, rename, mkdir, trash, quit, preview, hidden, sort_name, sort_size, sort_time, refresh, jump, home, same, parent, mark_all, mark_invert, unmark, show_keys, about };
+const Action = enum { go_to, shell, swap, mark_pattern, unmark_pattern, view, edit, copy, move, rename, mkdir, trash, quit, preview, hidden, sort_name, sort_size, sort_time, refresh, jump, home, same, parent, mark_all, mark_invert, unmark, show_keys, about };
 const Menus = root.tui.menu.Bar(Action);
 
 const menus = [_]Menus.Menu{
@@ -68,12 +71,15 @@ const menus = [_]Menus.Menu{
         .{ .label = "Rename...", .hint = "F2", .action = .rename },
         .{ .label = "New folder...", .hint = "F7", .action = .mkdir },
         .{ .label = "Trash...", .hint = "F8", .action = .trash },
+        .{ .label = "Shell here", .hint = "!", .action = .shell },
         .{ .label = "Quit", .hint = "q", .action = .quit },
     } },
     .{ .title = "Mark", .items = &.{
         .{ .label = "All", .action = .mark_all },
         .{ .label = "Invert", .hint = "*", .action = .mark_invert },
         .{ .label = "None", .action = .unmark },
+        .{ .label = "By pattern...", .hint = "+", .action = .mark_pattern },
+        .{ .label = "Unmark pattern...", .hint = "-", .action = .unmark_pattern },
     } },
     .{ .title = "View", .items = &.{
         .{ .label = "Preview", .hint = "p", .action = .preview },
@@ -88,12 +94,16 @@ const menus = [_]Menus.Menu{
         .{ .label = "Home", .hint = "~", .action = .home },
         .{ .label = "Same as this", .hint = "=", .action = .same },
         .{ .label = "Jump to a name...", .hint = "/", .action = .jump },
+        .{ .label = "Folder...", .hint = "g", .action = .go_to },
+        .{ .label = "Swap panels", .hint = "Ctrl-U", .action = .swap },
     } },
     .{ .title = "Help", .items = &.{
         .{ .label = "Keys", .hint = "F1", .action = .show_keys },
         .{ .label = "About", .action = .about },
     } },
 };
+
+const bar_gap = 1;
 
 /// The keys named along the bottom, which can be clicked.
 const bar_keys = [_]struct { label: []const u8, action: Action }{
@@ -154,7 +164,7 @@ const Dialog = union(enum) {
     /// Some targets exist: replace them, or skip them?
     conflict,
 
-    const Purpose = enum { copy, move, rename, mkdir, jump };
+    const Purpose = enum { copy, move, rename, mkdir, jump, go_to, mark_pattern, unmark_pattern };
 };
 
 const App = struct {
@@ -170,6 +180,11 @@ const App = struct {
     dialog: Dialog = .none,
     field: [4096]u8 = undefined,
     field_len: usize = 0,
+    /// The cursor in `field`, in bytes.
+    field_at: usize = 0,
+    /// The entry the cursor was on in each folder left, in `memory_arena`.
+    memory_arena: std.heap.ArenaAllocator,
+    memory: std.StringHashMapUnmanaged([]const u8) = .empty,
     /// The files an operation is about: full paths, in `pending_arena`.
     pending_arena: std.heap.ArenaAllocator,
     sources: []const []const u8 = &.{},
@@ -240,12 +255,11 @@ const App = struct {
             return;
         };
         @memset(marked, false);
-        for (p.entries, p.marked) |e, m| {
-            if (!m) continue;
-            for (entries, 0..) |n, i| if (std.mem.eql(u8, n.name, e.name)) {
-                marked[i] = true;
-                break;
-            };
+        if (p.markedCount() > 0) {
+            var names: std.StringHashMapUnmanaged(void) = .empty;
+            defer names.deinit(a.ctx.gpa);
+            for (p.entries, p.marked) |e, m| if (m) names.put(a.ctx.gpa, e.name, {}) catch break;
+            for (entries, marked) |e, *m| m.* = names.contains(e.name);
         }
         var cursor = @min(p.cursor, entries.len -| 1);
         for (entries, 0..) |e, i| if (std.mem.eql(u8, e.name, old_name)) {
@@ -262,8 +276,26 @@ const App = struct {
         a.shown_key = 0;
     }
 
+    /// Note where the cursor is, for the next visit to this folder.
+    fn remember(a: *App, p: *const Panel) void {
+        const e = p.current() orelse return;
+        if (a.memory.count() >= 1000) {
+            a.memory = .empty;
+            _ = a.memory_arena.reset(.free_all);
+        }
+        const arena = a.memory_arena.allocator();
+        const name = arena.dupe(u8, e.name) catch return;
+        const slot = a.memory.getOrPut(arena, p.dir()) catch return;
+        if (!slot.found_existing) slot.key_ptr.* = arena.dupe(u8, p.dir()) catch {
+            _ = a.memory.remove(p.dir());
+            return;
+        };
+        slot.value_ptr.* = name;
+    }
+
     /// Show `path` (absolute) in a panel.
     fn enter(a: *App, p: *Panel, path: []const u8) void {
+        a.remember(p);
         var copy: std.ArrayList(u8) = .empty;
         copy.appendSlice(a.ctx.gpa, path) catch return;
         p.path.deinit(a.ctx.gpa);
@@ -274,6 +306,7 @@ const App = struct {
         p.entries = &.{};
         p.marked = &.{};
         a.refresh(p);
+        if (a.memory.get(p.dir())) |name| p.goTo(name);
     }
 
     fn parent(a: *App) void {
@@ -365,6 +398,15 @@ const App = struct {
 
     /// Hand the terminal to another program and take it back.
     fn run(a: *App, argv: []const []const u8) void {
+        a.runIn(argv, .inherit);
+    }
+
+    fn shell(a: *App) void {
+        const name = cli.getenv(a.ctx, "SHELL") orelse "/bin/sh";
+        a.runIn(&.{if (name.len > 0) name else "/bin/sh"}, .{ .path = a.panel().dir() });
+    }
+
+    fn runIn(a: *App, argv: []const []const u8, cwd: std.process.Child.Cwd) void {
         a.dropImage();
         a.session.write(leave_screen) catch {};
         a.session.close();
@@ -375,7 +417,7 @@ const App = struct {
         std.posix.sigaction(.INT, &action, &before);
         defer std.posix.sigaction(.INT, &before, null);
         var failed = false;
-        if (std.process.spawn(a.ctx.io, .{ .argv = argv })) |spawned| {
+        if (std.process.spawn(a.ctx.io, .{ .argv = argv, .cwd = cwd })) |spawned| {
             var child = spawned;
             const term = child.wait(a.ctx.io) catch null;
             failed = term == null or term.? != .exited or term.?.exited != 0;
@@ -386,8 +428,9 @@ const App = struct {
             a.quit = true;
             return;
         };
-        // What a viewer said as it failed would be lost behind this screen.
-        if (failed) {
+        // What a viewer said as it failed would be lost behind this screen. A
+        // shell ends with the status of its last command, which says nothing.
+        if (failed and cwd == .inherit) {
             a.session.write("\r\n[press a key to return]") catch {};
             var buf: [64]u8 = undefined;
             _ = a.session.read(&buf, -1) catch {};
@@ -420,12 +463,24 @@ const App = struct {
         const n = @min(text.len, a.field.len);
         @memcpy(a.field[0..n], text[0..n]);
         a.field_len = n;
+        a.field_at = n;
+    }
+
+    /// The folder with a `/` after it, so that it is never taken for a file
+    /// name should the folder be gone.
+    fn setFolderField(a: *App, dir: []const u8) void {
+        a.setField(dir);
+        if (a.field_len > 0 and a.field_len < a.field.len and a.field[a.field_len - 1] != '/') {
+            a.field[a.field_len] = '/';
+            a.field_len += 1;
+            a.field_at = a.field_len;
+        }
     }
 
     fn askTransfer(a: *App, moving: bool) void {
         if (!a.gather()) return;
         a.moving = moving;
-        a.setField(a.other().dir());
+        a.setFolderField(a.other().dir());
         a.dialog = .{ .prompt = if (moving) .move else .copy };
     }
 
@@ -446,7 +501,8 @@ const App = struct {
         const stat = Io.Dir.cwd().statFile(a.ctx.io, typed, .{});
         const into = if (stat) |s| s.kind == .directory else |_| false;
         if (!into and (a.sources.len > 1 or std.mem.endsWith(u8, value, "/"))) {
-            return a.message(if (a.moving) "Move" else "Copy", "No such folder:\n{s}", .{clip(typed, 200)});
+            var name: [200]u8 = undefined;
+            return a.message(if (a.moving) "Move" else "Copy", "No such folder:\n{s}", .{oneLine(&name, typed)});
         }
         const targets = arena.alloc([]const u8, a.sources.len) catch return;
         var conflicts: usize = 0;
@@ -534,6 +590,8 @@ const App = struct {
                 error.Protected => "is kept: it is the root, home or trash",
                 error.NoTrash => "its disk has no trash that can be used",
                 error.OutOfMemory => "out of memory",
+                error.AccessDenied => "permission denied",
+                error.ReadOnly => "the file system is read-only",
                 error.Failed => "could not be moved to the trash",
             });
         }
@@ -611,7 +669,8 @@ const App = struct {
             },
             .mkdir => {
                 _ = a.pending_arena.reset(.free_all);
-                a.field_len = 0;
+                a.sources = &.{};
+                a.setField("");
                 a.dialog = .{ .prompt = .mkdir };
             },
             .trash => a.askTrash(),
@@ -638,9 +697,19 @@ const App = struct {
                 a.refresh(&a.panels[1]);
             },
             .jump => {
-                a.field_len = 0;
+                a.setField("");
                 a.dialog = .{ .prompt = .jump };
             },
+            .go_to => {
+                a.setFolderField(p.dir());
+                a.dialog = .{ .prompt = .go_to };
+            },
+            .mark_pattern, .unmark_pattern => {
+                a.setField("*");
+                a.dialog = .{ .prompt = if (action == .mark_pattern) .mark_pattern else .unmark_pattern };
+            },
+            .shell => a.shell(),
+            .swap => std.mem.swap(Panel, &a.panels[0], &a.panels[1]),
             .home => if (cli.getenv(a.ctx, "HOME")) |home| a.enter(p, home),
             .same => a.enter(a.other(), p.dir()),
             .parent => a.parent(),
@@ -712,7 +781,11 @@ const App = struct {
             .f7 => a.act(.mkdir),
             .f8, .delete => a.act(.trash),
             .f9 => a.act(.preview),
-            .ctrl => |c| if (c == 'r') a.act(.refresh),
+            .ctrl => |c| switch (c) {
+                'r' => a.act(.refresh),
+                'u' => a.act(.swap),
+                else => {},
+            },
             .char => |c| switch (c) {
                 'k' => a.move(-1),
                 'j' => a.move(1),
@@ -726,6 +799,10 @@ const App = struct {
                 '*' => a.act(.mark_invert),
                 'p' => a.act(.preview),
                 '/' => a.act(.jump),
+                'g' => a.act(.go_to),
+                '!' => a.act(.shell),
+                '+' => a.act(.mark_pattern),
+                '-' => a.act(.unmark_pattern),
                 'v' => a.act(.view),
                 'e' => a.act(.edit),
                 'c' => a.act(.copy),
@@ -761,19 +838,52 @@ const App = struct {
             var x: usize = 0;
             for (bar_keys) |k| {
                 if (m.x >= x and m.x < x + k.label.len + 1) return a.act(k.action);
-                x += k.label.len + 2;
+                x += k.label.len + bar_gap;
             }
             return;
         }
         const side: usize = if (m.x < a.cols / 2) 0 else 1;
         if (a.previewing and side != a.active) return;
+        const was_active = a.active == side;
         a.active = side;
         const p = a.panel();
         if (m.y < 2 or m.y - 2 >= a.listRows()) return;
         const i = p.top + (m.y - 2);
         if (i >= p.entries.len) return;
         // A click on the entry under the cursor opens it.
-        if (p.cursor == i) a.open() else p.cursor = i;
+        if (p.cursor == i and was_active) a.open() else p.cursor = i;
+    }
+
+    /// Where the character before `at` begins.
+    fn previous(a: *const App, at: usize) usize {
+        var i = at;
+        while (i > 0) {
+            i -= 1;
+            if (a.field[i] & 0xc0 != 0x80) break;
+        }
+        return i;
+    }
+
+    /// Where the character at `at` ends.
+    fn following(a: *const App, at: usize) usize {
+        if (at >= a.field_len) return a.field_len;
+        var i = at + 1;
+        while (i < a.field_len and a.field[i] & 0xc0 == 0x80) i += 1;
+        return i;
+    }
+
+    fn erase(a: *App, from: usize, to: usize) void {
+        std.mem.copyForwards(u8, a.field[from..], a.field[to..a.field_len]);
+        a.field_len -= to - from;
+        a.field_at = from;
+    }
+
+    fn insert(a: *App, bytes: []const u8) void {
+        if (a.field_len + bytes.len > a.field.len) return;
+        std.mem.copyBackwards(u8, a.field[a.field_at + bytes.len ..], a.field[a.field_at..a.field_len]);
+        @memcpy(a.field[a.field_at..][0..bytes.len], bytes);
+        a.field_len += bytes.len;
+        a.field_at += bytes.len;
     }
 
     fn promptKey(a: *App, purpose: Dialog.Purpose, key: keys.Key) void {
@@ -789,32 +899,59 @@ const App = struct {
                     .rename => a.rename(value),
                     .mkdir => a.makeFolder(value),
                     .jump => {},
+                    .go_to => a.goToFolder(value),
+                    .mark_pattern, .unmark_pattern => a.markPattern(value, purpose == .mark_pattern),
                 }
             },
-            .backspace => {
-                while (a.field_len > 0) {
-                    a.field_len -= 1;
-                    if (a.field[a.field_len] & 0xc0 != 0x80) break;
-                }
+            .left => a.field_at = a.previous(a.field_at),
+            .right => a.field_at = a.following(a.field_at),
+            .home => a.field_at = 0,
+            .end => a.field_at = a.field_len,
+            .backspace => if (a.field_at > 0) {
+                a.erase(a.previous(a.field_at), a.field_at);
                 if (purpose == .jump) a.jump();
             },
-            .ctrl => |c| if (c == 'u') {
-                a.field_len = 0;
+            .delete => if (a.field_at < a.field_len) {
+                a.erase(a.field_at, a.following(a.field_at));
+                if (purpose == .jump) a.jump();
             },
+            .ctrl => |c| if (c == 'u') a.setField(""),
             .down => if (purpose == .jump) {
-                a.move(1);
+                const p = a.panel();
+                if (p.entries.len > 0) p.cursor = (p.cursor + 1) % p.entries.len;
                 a.jump();
             },
             .char => |c| {
                 var buf: [4]u8 = undefined;
                 const n = std.unicode.utf8Encode(c, &buf) catch return;
-                if (a.field_len + n > a.field.len) return;
-                @memcpy(a.field[a.field_len..][0..n], buf[0..n]);
-                a.field_len += n;
+                a.insert(buf[0..n]);
                 if (purpose == .jump) a.jump();
             },
             else => {},
         }
+    }
+
+    fn goToFolder(a: *App, value: []const u8) void {
+        if (value.len == 0) return;
+        var arena: std.heap.ArenaAllocator = .init(a.ctx.gpa);
+        defer arena.deinit();
+        const path = a.resolve(arena.allocator(), value) orelse return;
+        const stat = Io.Dir.cwd().statFile(a.ctx.io, path, .{}) catch null;
+        if (stat == null or stat.?.kind != .directory) {
+            var name: [200]u8 = undefined;
+            return a.message("Go to", "No such folder:\n{s}", .{oneLine(&name, path)});
+        }
+        a.enter(a.panel(), path);
+    }
+
+    fn markPattern(a: *App, pattern: []const u8, on: bool) void {
+        const p = a.panel();
+        var n: usize = 0;
+        for (p.entries, p.marked) |e, *m| if (glob(pattern, e.name)) {
+            m.* = on;
+            n += 1;
+        };
+        a.note("{d} {s}", .{ n, if (on) "marked" else "unmarked" });
     }
 
     // ---- preview ----
@@ -937,19 +1074,38 @@ const App = struct {
             .prompt => |p| a.drawPrompt(s, p),
             .message => |m| drawBox(s, m.title, m.text),
             .confirm_trash => {
-                var buf: [400]u8 = undefined;
+                var buf: [600]u8 = undefined;
+                var name: [300]u8 = undefined;
                 const text = if (a.sources.len == 1)
-                    std.fmt.bufPrint(&buf, "Move to the trash:\n{s}\n\ny moves it, any other key cancels", .{clip(std.fs.path.basename(a.sources[0]), 60)}) catch "Trash it? y"
+                    std.fmt.bufPrint(&buf, "Move to the trash:\n{s}\n\ny moves it, any other key cancels", .{oneLine(&name, std.fs.path.basename(a.sources[0]))}) catch "Trash it? y"
                 else
                     std.fmt.bufPrint(&buf, "Move {d} items to the trash?\n\ny moves them, any other key cancels", .{a.sources.len}) catch "Trash them? y";
                 drawBox(s, "Trash", text);
             },
             .conflict => {
-                var buf: [400]u8 = undefined;
-                const text = std.fmt.bufPrint(&buf, "{d} of {d} already exist there.\nFolders are merged.\n\nr replace files   s skip them   Esc cancel", .{ a.conflicts, a.sources.len }) catch "r replace, s skip";
-                drawBox(s, if (a.moving) "Move" else "Copy", text);
+                var buf: [800]u8 = undefined;
+                var w: Io.Writer = .fixed(&buf);
+                a.describeConflicts(&w) catch {};
+                drawBox(s, if (a.moving) "Move" else "Copy", w.buffered());
             },
         }
+    }
+
+    /// What is already at the destination, by name, and the choice.
+    fn describeConflicts(a: *App, w: *Io.Writer) Io.Writer.Error!void {
+        try w.print("{d} of {d} already exist there:\n", .{ a.conflicts, a.sources.len });
+        var shown: usize = 0;
+        for (a.targets) |target| {
+            _ = Io.Dir.cwd().statFile(a.ctx.io, target, .{ .follow_symlinks = false }) catch continue;
+            if (shown == 4) {
+                try w.print("  and {d} more\n", .{a.conflicts - shown});
+                break;
+            }
+            var name: [100]u8 = undefined;
+            try w.print("  {s}\n", .{oneLine(&name, std.fs.path.basename(target))});
+            shown += 1;
+        }
+        try w.writeAll("Folders are merged.\n\nr replace files   s skip them   Esc cancel");
     }
 
     /// A single-line frame with its title; the active one is brighter.
@@ -1001,7 +1157,7 @@ const App = struct {
             s.fill(x + 1, y, inner, 1, ' ', style);
             // A mark stays visible under the cursor.
             if (p.marked[i]) s.put(x + 1, y, '*', style);
-            var used = s.text(x + 2, y, name_width -| 1, e.name, style, 0);
+            var used = drawName(s, x + 2, y, name_width -| 1, e.name, style);
             if (e.is_dir) used += s.text(x + 2 + used, y, 1, "/", style, 0);
             if (e.kind == .sym_link) _ = s.text(x + 2 + used, y, 1, "@", style, 0);
             var size_buf: [16]u8 = undefined;
@@ -1081,7 +1237,7 @@ const App = struct {
             _ = s.text(x, y, k.label.len, k.label, .bar, 0);
             const key_len = std.mem.indexOfScalar(u8, k.label, ' ') orelse 0;
             _ = s.text(x, y, key_len, k.label[0..key_len], .bar_key, 0);
-            x += k.label.len + 2;
+            x += k.label.len + bar_gap;
         }
     }
 
@@ -1101,36 +1257,145 @@ const App = struct {
             .rename => .{ "Rename", "New name:" },
             .mkdir => .{ "New folder", "Name:" },
             .jump => .{ "Jump", "Name (Down finds the next):" },
+            .go_to => .{ "Go to", "Folder:" },
+            .mark_pattern => .{ "Mark", "Names matching (* and ?):" },
+            .unmark_pattern => .{ "Unmark", "Names matching (* and ?):" },
         };
         s.box(x, y, w, 5, title, .dialog);
         _ = s.text(x + 2, y + 1, w -| 4, label, .dialog, 0);
         const room = w -| 4;
         s.fill(x + 2, y + 2, room, 1, ' ', .field);
         const value = a.field[0..a.field_len];
-        const shown = std.unicode.utf8CountCodepoints(value) catch value.len;
-        const used = s.text(x + 2, y + 2, room -| 1, value, .field, shown -| (room -| 1));
-        s.put(x + 2 + used, y + 2, '_', .field);
+        const field = room -| 1;
+        // Scroll so that the cursor stays in sight.
+        const cursor = cellCount(value[0..a.field_at]);
+        const skip = cursor -| field;
+        _ = s.text(x + 2, y + 2, field, value, .field, skip);
+        const under = if (a.field_at < a.field_len) value[a.field_at..a.following(a.field_at)] else "";
+        if (under.len > 0)
+            _ = s.text(x + 2 + cursor - skip, y + 2, 2, under, .selected, 0)
+        else
+            s.put(x + 2 + cursor - skip, y + 2, '_', .field);
         _ = s.text(x + 2, y + 3, w -| 4, "Enter accepts, Esc cancels, Ctrl-U empties", .dialog, 0);
     }
 
+    /// A box around `text`, long lines folded so that nothing is cut off.
     fn drawBox(s: *Screen, title: []const u8, text: []const u8) void {
         var lines = std.mem.splitScalar(u8, text, '\n');
         var widest: usize = 20;
+        while (lines.next()) |l| widest = @max(widest, cellCount(l));
+        const w = @min(s.cols, widest + 4, 76);
+        const room = @max(1, w -| 4);
+
         var count: usize = 0;
-        while (lines.next()) |l| : (count += 1) widest = @max(widest, l.len);
-        const w = @min(s.cols, widest + 4);
+        lines.reset();
+        while (lines.next()) |l| {
+            var rest = l;
+            while (true) {
+                rest = rest[fold(rest, room)..];
+                count += 1;
+                if (rest.len == 0) break;
+            }
+        }
         const h = @min(s.rows, count + 2);
         const x = (s.cols - w) / 2;
         const y = (s.rows - h) / 2;
         s.box(x, y, w, h, title, .dialog);
-        lines.reset();
+
         var row: usize = 0;
-        while (lines.next()) |l| : (row += 1) {
-            if (row + 2 >= h) break;
-            _ = s.text(x + 2, y + 1 + row, w -| 4, l, .dialog, 0);
+        lines.reset();
+        while (lines.next()) |l| {
+            var rest = l;
+            while (true) {
+                if (row + 2 >= h) return;
+                const n = fold(rest, room);
+                _ = s.text(x + 2, y + 1 + row, room, rest[0..n], .dialog, 0);
+                rest = rest[n..];
+                row += 1;
+                if (rest.len == 0) break;
+            }
         }
     }
 };
+
+/// Cells `text` takes on the screen.
+fn cellCount(text: []const u8) usize {
+    var n: usize = 0;
+    var i: usize = 0;
+    while (i < text.len) {
+        const len = std.unicode.utf8ByteSequenceLength(text[i]) catch 1;
+        const cp: u21 = if (i + len <= text.len) std.unicode.utf8Decode(text[i..][0..len]) catch '?' else '?';
+        n += if (cp < 0x20) 1 else root.tui.screen.width(cp);
+        i += len;
+    }
+    return n;
+}
+
+/// How many bytes of `line` go on one line of `room` cells: up to the last
+/// space that fits, else as many characters as fit (at least one).
+fn fold(line: []const u8, room: usize) usize {
+    var i: usize = 0;
+    var used: usize = 0;
+    var space: usize = 0;
+    while (i < line.len) {
+        const len = @min(std.unicode.utf8ByteSequenceLength(line[i]) catch 1, line.len - i);
+        used += cellCount(line[i..][0..len]);
+        if (used > room and i > 0) return if (space > 0) space else i;
+        i += len;
+        if (line[i - 1] == ' ') space = i;
+    }
+    return line.len;
+}
+
+/// A name too long for its column loses its middle, keeping the start and the
+/// extension.
+fn drawName(s: *Screen, x: usize, y: usize, max: usize, name: []const u8, style: Style) usize {
+    const total = cellCount(name);
+    if (total <= max or max < 8) return s.text(x, y, max, name, style, 0);
+    const extension = std.fs.path.extension(name).len;
+    const tail = std.math.clamp(extension + 3, max / 3, max / 2);
+    const head = s.text(x, y, max - tail - 1, name, style, 0);
+    s.put(x + head, y, '…', style);
+    return head + 1 + s.text(x + head + 1, y, tail, name, style, total - tail);
+}
+
+/// `text` cut to fit `buf`, with control characters made visible.
+fn oneLine(buf: []u8, text: []const u8) []const u8 {
+    const part = clip(text, buf.len);
+    @memcpy(buf[0..part.len], part);
+    ops.printable(buf[0..part.len]);
+    return buf[0..part.len];
+}
+
+/// Whether `name` matches `pattern`, where `*` stands for any run of bytes and
+/// `?` for one character.
+fn glob(pattern: []const u8, name: []const u8) bool {
+    var p: usize = 0;
+    var n: usize = 0;
+    // Where to go on from if the match after the last `*` fails.
+    var star: ?usize = null;
+    var resume_at: usize = 0;
+    while (n < name.len) {
+        if (p < pattern.len and pattern[p] == '*') {
+            star = p;
+            p += 1;
+            resume_at = n;
+        } else if (p < pattern.len and pattern[p] == '?') {
+            p += 1;
+            n += 1;
+            while (n < name.len and name[n] & 0xc0 == 0x80) n += 1;
+        } else if (p < pattern.len and pattern[p] == name[n]) {
+            p += 1;
+            n += 1;
+        } else if (star) |at| {
+            p = at + 1;
+            resume_at += 1;
+            n = resume_at;
+        } else return false;
+    }
+    while (p < pattern.len and pattern[p] == '*') p += 1;
+    return p == pattern.len;
+}
 
 fn nothing(_: std.posix.SIG) callconv(.c) void {}
 
@@ -1217,6 +1482,7 @@ pub fn main(ctx: cli.Context) u8 {
         .panels = .{ .{ .arena = .init(ctx.gpa) }, .{ .arena = .init(ctx.gpa) } },
         .hidden = hidden,
         .pending_arena = .init(ctx.gpa),
+        .memory_arena = .init(ctx.gpa),
         .shown_arena = .init(ctx.gpa),
     };
     defer {
@@ -1225,6 +1491,7 @@ pub fn main(ctx: cli.Context) u8 {
             panel.arena.deinit();
         }
         app.pending_arena.deinit();
+        app.memory_arena.deinit();
         app.shown_arena.deinit();
     }
     var fonts: std.heap.ArenaAllocator = .init(ctx.gpa);
@@ -1328,6 +1595,23 @@ test "help names every option" {
 
 test "the bottom row's keys fit eighty columns" {
     var x: usize = 0;
-    for (bar_keys) |k| x += k.label.len + 2;
-    try std.testing.expect(x - 2 <= 90);
+    for (bar_keys) |k| x += k.label.len + bar_gap;
+    try std.testing.expect(x - bar_gap <= 80);
+}
+
+test "patterns" {
+    const t = std.testing;
+    try t.expect(glob("*.jpg", "a.jpg"));
+    try t.expect(glob("a*b*c", "axxbyybzc"));
+    try t.expect(glob("?.txt", "é.txt"));
+    try t.expect(glob("*", ""));
+    try t.expect(!glob("*.jpg", "a.jpeg"));
+    try t.expect(!glob("a?", "a"));
+}
+
+test "long lines fold at spaces" {
+    const t = std.testing;
+    try t.expectEqual(@as(usize, 4), fold("one two", 5));
+    try t.expectEqual(@as(usize, 5), fold("abcdefgh", 5));
+    try t.expectEqual(@as(usize, 3), fold("abc", 5));
 }

@@ -46,6 +46,10 @@ Opening a file starts the matching viewer: iview(1) for images, pview(1) for PDF
 | * | turn all marks round |
 | p, F9 | preview on or off |
 | / | jump to a name as it is typed; Down finds the next |
+| g | go to a folder by typing its path |
+| +, - | mark or unmark the names matching a pattern with `*` and `?` |
+| ! | a shell (`$SHELL`) in this folder; leaving it returns |
+| Ctrl-U | swap the panels |
 | F3, v | view |
 | F4, e | edit |
 | F5, c | copy |
@@ -62,12 +66,15 @@ Opening a file starts the matching viewer: iview(1) for images, pview(1) for PDF
 | F1, ? | list the keys |
 | q, Ctrl-C | quit |
 
-A click chooses; a click on the chosen entry opens it. The words along the bottom can be clicked.
+In a typed field, Left, Right, Home, End, Backspace and Delete edit and Ctrl-U empties it. A folder visited again has the cursor where it was left. A long name loses its middle, not its extension.
+
+A click chooses; a click on the chosen entry of the active panel opens it. The words along the bottom can be clicked.
 
 # SAFETY OF FILE OPERATIONS
 
 - If something is already at a destination, **fm** asks first: replace, skip or cancel. Folders are merged. A folder never replaces a file, nor a file a folder.
 - Symbolic links are copied and moved as links, never followed.
+- A folder is not merged into a folder that holds it, and a link does not replace the file it leads to.
 - A copied file appears only when complete. A move to another file system removes each file only after it has been copied.
 - **Esc** or Ctrl-C stops a running copy or move; what was already done stays done.
 - Deleting is only moving to the trash (freedesktop.org Trash specification), from which a desktop file manager can restore. The root, the home folder and the trash itself are refused. There is no permanent delete.
@@ -82,8 +89,8 @@ A click chooses; a click on the chosen entry opens it. The words along the botto
 
 # ENVIRONMENT
 
-PAGER, VISUAL, EDITOR
-: Programs for viewing text and editing. Words separated by spaces are taken as arguments; no shell is used.
+PAGER, VISUAL, EDITOR, SHELL
+: Programs for viewing text, editing and the **!** key. Words separated by spaces are taken as arguments; no shell is used.
 
 XDG_DATA_HOME
 : The trash is `$XDG_DATA_HOME/Trash`, else `~/.local/share/Trash`.

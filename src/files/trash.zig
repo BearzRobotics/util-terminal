@@ -15,7 +15,7 @@ pub const Place = struct {
     xdg_data_home: ?[]const u8 = null,
 };
 
-pub const Error = error{ OutOfMemory, Protected, Failed, NoTrash };
+pub const Error = error{ OutOfMemory, Protected, Failed, NoTrash, AccessDenied, ReadOnly };
 
 /// Move `path` (absolute) to the trash. Never removes anything.
 pub fn put(gpa: Allocator, io: Io, path: []const u8, place: Place) Error!void {
@@ -36,7 +36,7 @@ pub fn put(gpa: Allocator, io: Io, path: []const u8, place: Place) Error!void {
 
     if (try into(arena, io, home_trash, real, real)) return;
     // Another file system: its own trash, at its top.
-    const mounts = Io.Dir.cwd().readFileAlloc(io, "/proc/self/mountinfo", arena, .limited(4 << 20)) catch return error.NoTrash;
+    const mounts = readMounts(arena, io) orelse return error.NoTrash;
     const top = try mountOf(arena, mounts, real) orelse return error.NoTrash;
     const trash = try std.fmt.allocPrint(arena, "{s}/.Trash-{d}", .{ std.mem.trimEnd(u8, top, "/"), std.os.linux.getuid() });
     if (within(real, trash) or within(trash, real) or std.mem.eql(u8, real, top)) return error.Protected;
@@ -46,6 +46,16 @@ pub fn put(gpa: Allocator, io: Io, path: []const u8, place: Place) Error!void {
     } else |_| {}
     const relative = std.mem.trimStart(u8, real[top.len..], "/");
     if (!try into(arena, io, trash, real, relative)) return error.NoTrash;
+}
+
+/// The mount table. Files under /proc say their size is 0, so it is read as a
+/// stream until it ends.
+fn readMounts(arena: Allocator, io: Io) ?[]const u8 {
+    var file = Io.Dir.cwd().openFile(io, "/proc/self/mountinfo", .{}) catch return null;
+    defer file.close(io);
+    var buf: [4096]u8 = undefined;
+    var reader = file.readerStreaming(io, &buf);
+    return reader.interface.allocRemaining(arena, .limited(4 << 20)) catch null;
 }
 
 /// Whether `inner` is `outer` or lies within it.
@@ -88,6 +98,8 @@ fn into(arena: Allocator, io: Io, trash: []const u8, real: []const u8, recorded:
             return switch (e) {
                 error.PathAlreadyExists => continue,
                 error.CrossDevice => false,
+                error.AccessDenied, error.PermissionDenied => error.AccessDenied,
+                error.ReadOnlyFileSystem => error.ReadOnly,
                 else => error.Failed,
             };
         };
@@ -192,6 +204,13 @@ test "a file goes to the trash with a record of where it was" {
     try t.expectError(error.Protected, put(t.allocator, t.io, place.home, place));
     try t.expectError(error.Protected, put(t.allocator, t.io, root, place));
     try t.expectError(error.Protected, put(t.allocator, t.io, try std.fs.path.join(arena, &.{ place.home, ".local" }), place));
+}
+
+test "the mount table can be read" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const mounts = readMounts(arena.allocator(), std.testing.io).?;
+    try std.testing.expect(try mountOf(arena.allocator(), mounts, "/proc/self") != null);
 }
 
 test "the mount a path is on" {
