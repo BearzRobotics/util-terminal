@@ -18,8 +18,8 @@
         // PDF page renderer, which also carries the patched zigimg used for
         // images (decisions 0003 and 0009).
         .pdfrender = .{
-            .url = "https://github.com/BearzRobotics/pdfrender-zig/releases/download/v0.3.0-rc.1/pdfrender-0.3.0-rc.1.tar.gz",
-            .hash = "pdfrender-0.3.0-rc.1-TqPhU9mOGACVZ2S5swI-DE25qqfc9La6vo723nu27m1j",
+            .url = "https://github.com/BearzRobotics/pdfrender-zig/releases/download/v0.3.0-rc.2/pdfrender-0.3.0-rc.2.tar.gz",
+            .hash = "pdfrender-0.3.0-rc.2-TqPhUyzGGAA2me4djM-C44s2sQVpm_mQszPLfJxHsm4T",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "third_party", "LICENSE", "COPYING", "COPYING.LESSER", "LINKING-EXCEPTION", "README.md", "docs/manpages", "data" },
