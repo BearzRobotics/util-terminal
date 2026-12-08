@@ -20,7 +20,8 @@ const help_text =
     \\and end of each file are read; nothing is decoded and no other program is
     \\needed.
     \\
-    \\  -j, --json          write a JSON array with one object per file
+    \\  -j, --json[=lines]  write a JSON array with one object per file
+    \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
     \\
@@ -30,22 +31,30 @@ const help_text =
 ;
 
 pub fn main(ctx: cli.Context) u8 {
-    var as_json = false;
+    var as_json: ?root.pipeline.Json = null;
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "j", &.{
-        .{ .name = "json", .id = 'j' },
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
+        .{ .name = "json", .arg = .optional, .id = 'j' },
     });
     defer p.deinit();
     while (true) switch (p.next()) {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "ainfo (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
-            'j' => as_json = true,
+            'j' => as_json = root.pipeline.jsonValue(ctx, o.arg) orelse return 2,
             else => unreachable,
         },
     };
-    const files = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const files = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{})) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (files.len == 0) {
         getopt.usageError(ctx, "missing file operand", .{});
         return 2;
@@ -54,7 +63,7 @@ pub fn main(ctx: cli.Context) u8 {
     var buf: [8192]u8 = undefined;
     var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
     const w = &out.interface;
-    if (as_json) w.writeByte('[') catch return 4;
+    root.pipeline.begin(w, as_json) catch return 4;
     var status: u8 = 0;
     var shown: usize = 0;
     for (files) |path| {
@@ -104,16 +113,17 @@ pub fn main(ctx: cli.Context) u8 {
             status = 1;
             continue;
         };
-        if (as_json) {
-            if (shown > 0) w.writeByte(',') catch return 4;
+        if (as_json != null) {
+            root.pipeline.separate(w, as_json, shown == 0) catch return 4;
             audio.writeJson(w, path, size, info) catch return 4;
+            root.pipeline.finish(w, as_json) catch return 4;
         } else {
             if (shown > 0) w.writeByte('\n') catch return 4;
             audio.writeText(w, path, size, info) catch return 4;
         }
         shown += 1;
     }
-    if (as_json) w.writeAll("]\n") catch return 4;
+    root.pipeline.end(w, as_json) catch return 4;
     w.flush() catch return 4;
     return status;
 }

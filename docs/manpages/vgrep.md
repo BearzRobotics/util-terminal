@@ -62,11 +62,14 @@ With no operand it searches the current directory. In a directory it examines on
 --sort=KEY, --reverse
 : Sort by `name`, `size`, `duration`, `width`, `height` or `bitrate`. Files without the value come last in either direction; ties are ordered by name. Sorting waits for the whole search to finish.
 
--j, --json
-: Write a JSON array of objects, one per match, as vinfo(1) writes them; with `-c`, `{"count":N}`.
+-j, --json[=lines]
+: Write a JSON array of objects, one per match, as vinfo(1) writes them; with `-c`, `{"count":N,"total":true}`. With `=lines`, one object a line and no array (`=array` is the default).
 
 -J, --from-json
 : Read the JSON that `vinfo --json` or `vgrep --json` wrote from standard input instead of searching, and apply the criteria to those objects. No operands; no file is opened and ffprobe is not needed.
+
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
 --help, --version
 : Display help or version information and exit.

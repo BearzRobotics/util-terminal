@@ -69,6 +69,7 @@ test {
     _ = @import("media/audio/convert.zig");
     _ = @import("commands/files/fm.zig");
     _ = @import("files/listing.zig");
+    _ = @import("pipeline.zig");
     _ = @import("files/ops.zig");
     _ = @import("files/trash.zig");
     _ = @import("files/preview.zig");

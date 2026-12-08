@@ -50,6 +50,9 @@ With the Kitty protocol, PNG files are sent to the terminal undecoded (the proto
 -t MS, --timeout=MS
 : Capability-probe silence timeout in milliseconds (1-60000, default 500).
 
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
+
 --help, --version
 : Print to standard output and exit 0.
 

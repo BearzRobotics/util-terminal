@@ -38,6 +38,9 @@ They are kept in a file beside the document, named after it with `.notes` added,
 --password-file=F
 : Read the password from the first line of F. Without it, pview asks.
 
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
+
 --help, --version
 : Print help or version to standard output and exit 0.
 

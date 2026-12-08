@@ -30,7 +30,7 @@ const help_text =
     \\  -c, --char=CHAR     list only fonts that have CHAR (or U+XXXX); repeat
     \\                        for several
     \\  -d, --dir=DIR       look in DIR instead of the usual places (may repeat)
-    \\  -j, --json          list and info: one JSON object per line
+    \\  -j, --json[=lines]  list: a JSON array; info: an object a line
     \\  -s, --size=PX       show: pixels to the em (8-300, default 32)
     \\  -o, --output=FILE   show: write a PNG file instead
     \\  -f, --force         with -o, replace an existing file
@@ -55,7 +55,7 @@ const Options = struct {
     mono: bool = false,
     chars: [max_wanted]u21 = undefined,
     chars_len: usize = 0,
-    json: bool = false,
+    json: ?root.pipeline.Json = null,
     size: u32 = 32,
     output: ?[]const u8 = null,
     force: bool = false,
@@ -198,7 +198,7 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "mono", .id = 'm' },
         .{ .name = "char", .arg = .required, .id = 'c' },
         .{ .name = "dir", .arg = .required, .id = 'd' },
-        .{ .name = "json", .id = 'j' },
+        .{ .name = "json", .arg = .optional, .id = 'j' },
         .{ .name = "size", .arg = .required, .id = 's' },
         .{ .name = "output", .arg = .required, .id = 'o' },
         .{ .name = "force", .id = 'f' },
@@ -226,7 +226,7 @@ pub fn main(ctx: cli.Context) u8 {
                 o.chars_len += 1;
             },
             'd' => dirs.append(arena, opt.arg.?) catch return 4,
-            'j' => o.json = true,
+            'j' => o.json = root.pipeline.jsonValue(ctx, opt.arg) orelse return 2,
             's' => {
                 o.size = std.fmt.parseInt(u32, opt.arg.?, 10) catch 0;
                 if (o.size < 8 or o.size > 300) {
@@ -270,22 +270,28 @@ pub fn main(ctx: cli.Context) u8 {
     var installed: ?[]Found = null;
     switch (action) {
         .list => {
-            const found = scan(ctx, arena, dirs.items, o.chars_len > 0 or o.json) catch return 4;
+            const found = scan(ctx, arena, dirs.items, o.chars_len > 0 or o.json != null) catch return 4;
             var any = false;
+            root.pipeline.begin(w, o.json) catch return 4;
             next: for (found) |f| {
                 if (o.mono and !f.face.monospace) continue;
                 if (!named(f.face, operands)) continue;
                 for (o.chars[0..o.chars_len]) |c| if (!f.face.has(c)) continue :next;
-                (if (o.json) writeJson(w, f) else writeLine(w, f)) catch return 4;
+                if (o.json != null) {
+                    root.pipeline.separate(w, o.json, !any) catch return 4;
+                    writeJson(w, f) catch return 4;
+                    root.pipeline.finish(w, o.json) catch return 4;
+                } else writeLine(w, f) catch return 4;
                 any = true;
             }
+            root.pipeline.end(w, o.json) catch return 4;
             w.flush() catch return 4;
             if (!any) cli.warn(ctx, "no fonts found", .{});
             return if (any) 0 else 1;
         },
         .info => {
             var status: u8 = 0;
-            var table: ?root.unicode.names.Table = if (o.json) null else root.unicode.names.Table.load(ctx.gpa) catch null;
+            var table: ?root.unicode.names.Table = if (o.json != null) null else root.unicode.names.Table.load(ctx.gpa) catch null;
             defer if (table) |*t| t.deinit();
             for (operands, 0..) |name, i| {
                 const f = (resolve(ctx, arena, &installed, dirs.items, name) catch return 4) orelse {
@@ -293,8 +299,10 @@ pub fn main(ctx: cli.Context) u8 {
                     status = 1;
                     continue;
                 };
-                if (o.json) {
+                // One object a line, as for any report on each operand.
+                if (o.json != null) {
                     writeJson(w, f) catch return 4;
+                    w.writeByte('\n') catch return 4;
                 } else {
                     if (i > 0) w.writeByte('\n') catch return 4;
                     writeInfo(w, f, if (table) |*t| t else null) catch return 4;
@@ -328,6 +336,8 @@ fn writeJson(w: *Io.Writer, f: Found) Io.Writer.Error!void {
     const face = f.face;
     try w.writeAll("{\"file\":");
     try json.writeString(w, f.path);
+    try w.writeByte(',');
+    try root.pipeline.writePath(w, f.path);
     try w.print(",\"index\":{d}", .{f.index});
     inline for (.{ "family", "style", "full_name", "postscript_name", "version", "copyright", "license" }) |field| {
         try w.writeAll(",\"" ++ field ++ "\":");
@@ -337,7 +347,7 @@ fn writeJson(w: *Io.Writer, f: Found) Io.Writer.Error!void {
         if (face.cff) "cff" else "truetype", face.glyphs, face.units_per_em, face.weight, face.italic, face.monospace, face.covered(),
     });
     for (face.coverage, 0..) |r, i| try w.print("{s}[{d},{d}]", .{ if (i > 0) "," else "", r.first, r.last });
-    try w.writeAll("]}\n");
+    try w.writeAll("]}");
 }
 
 fn writeInfo(w: *Io.Writer, f: Found, table: ?*const root.unicode.names.Table) Io.Writer.Error!void {

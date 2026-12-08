@@ -18,8 +18,11 @@ Text is the default output. **-j** writes JSON for programs and for shells that 
 
 # OPTIONS
 
--j, --json
-: Write one JSON array with an object per file: `file`, `format`, `codec`, `lossless`, `sample_rate`, `channels`, `bits`, `duration` (seconds), `duration_estimated`, `bit_rate`, `cover`, `tags` (`title`, `artist`, `album`, `album_artist`, `date`, `track`, `genre`, `comment`) and `file_size`. Unknown values are `null`. Field names are experimental.
+-j, --json[=lines]
+: Write one JSON array with an object per file: `file`, `format`, `codec`, `lossless`, `sample_rate`, `channels`, `bits`, `duration` (seconds), `duration_estimated`, `bit_rate`, `cover`, `tags` (`title`, `artist`, `album`, `album_artist`, `date`, `track`, `genre`, `comment`) and `file_size`. Unknown values are `null`. Field names are experimental. With `=lines`, one object a line and no array (`=array` is the default).
+
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
 --help, --version
 : Print help or version to standard output and exit 0.

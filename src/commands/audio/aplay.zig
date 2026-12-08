@@ -21,6 +21,7 @@ const help_text =
     \\  -q, --quiet         do not print what is being played
     \\      --null          play to a silent device that keeps real time
     \\                        (for testing; no sound is made)
+    \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
     \\
@@ -35,7 +36,9 @@ pub fn main(ctx: cli.Context) u8 {
     var backend: Backend = .auto;
     var quiet = false;
     var use_null = false;
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "b:q", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "backend", .arg = .required, .id = 'b' },
         .{ .name = "quiet", .id = 'q' },
         .{ .name = "null", .id = 1100 },
@@ -45,6 +48,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "aplay (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'b' => backend = std.meta.stringToEnum(Backend, o.arg.?) orelse {
@@ -56,7 +60,12 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    const files = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const files = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{})) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (files.len == 0) {
         getopt.usageError(ctx, "missing file operand", .{});
         return 2;

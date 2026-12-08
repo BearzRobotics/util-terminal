@@ -32,6 +32,7 @@ const help_text =
     \\  -f, --force           replace files that exist
     \\  -Q, --quiet           show no progress
     \\  -n, --print-command   write the ffmpeg command and do nothing
+    \\      --json-in         files from JSON records on stdin
     \\      --help            display this help and exit
     \\      --version         output version information and exit
     \\
@@ -58,7 +59,9 @@ pub fn main(ctx: cli.Context) u8 {
     var output: ?[]const u8 = null;
     var directory: ?[]const u8 = null;
 
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "t:o:d:cw:r:q:s:l:afQn", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "to", .arg = .required, .id = 't' },
         .{ .name = "output", .arg = .required, .id = 'o' },
         .{ .name = "output-dir", .arg = .required, .id = 'd' },
@@ -78,6 +81,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "vconvert (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             't' => format = std.meta.stringToEnum(convert.Format, o.arg.?) orelse {
@@ -103,7 +107,12 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    const inputs = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const inputs = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .changes_files = true })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (inputs.len == 0) {
         getopt.usageError(ctx, "missing file operand", .{});
         return 2;

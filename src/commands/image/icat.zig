@@ -52,6 +52,7 @@ const help_text =
     \\keeping its aspect ratio; smaller images are shown at their own size.
     \\      --clear           remove all images shown by the terminal
     \\  -t, --timeout=MS      terminal detection timeout (1-60000, default 500)
+    \\      --json-in         files from JSON records on stdin
     \\      --help            display this help and exit
     \\      --version         output version information and exit
     \\
@@ -74,7 +75,9 @@ pub fn main(ctx: cli.Context) u8 {
     var files_from: ?[]const u8 = null;
     var timeout_ms: i32 = 500;
 
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "p:w:H:nt:g0", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "protocol", .arg = .required, .id = 'p' },
         .{ .name = "width", .arg = .required, .id = 'w' },
         .{ .name = "height", .arg = .required, .id = 'H' },
@@ -94,6 +97,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "icat (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'p' => {
@@ -154,7 +158,17 @@ pub fn main(ctx: cli.Context) u8 {
     };
     var name_list: std.ArrayList([]const u8) = .empty;
     defer name_list.deinit(ctx.gpa);
-    name_list.appendSlice(ctx.gpa, p.operands.items) catch return 4;
+    if (json_in and files_from != null) {
+        getopt.usageError(ctx, "--json-in and --files-from exclude each other", .{});
+        return 2;
+    }
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const given = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{})) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
+    name_list.appendSlice(ctx.gpa, given) catch return 4;
     var list_data: ?[]u8 = null;
     defer if (list_data) |d| ctx.gpa.free(d);
     if (files_from) |from| {

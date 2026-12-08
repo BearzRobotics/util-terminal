@@ -23,7 +23,8 @@ const help_text =
     \\  -o, --output=FILE   write one thumbnail to FILE instead of the cache
     \\                        (a plain PNG, longest side from --size or --pixels)
     \\  -p, --pixels=N      with --output: the longest side in pixels (16-4096)
-    \\  -j, --json          write one JSON array with an object per file
+    \\  -j, --json[=lines]  write one JSON array with an object per file
+    \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
     \\
@@ -40,19 +41,22 @@ pub fn main(ctx: cli.Context) u8 {
     var force = false;
     var output: ?[]const u8 = null;
     var pixels: ?u32 = null;
-    var as_json = false;
+    var as_json: ?root.pipeline.Json = null;
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "s:fo:p:j", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "size", .arg = .required, .id = 's' },
         .{ .name = "force", .id = 'f' },
         .{ .name = "output", .arg = .required, .id = 'o' },
         .{ .name = "pixels", .arg = .required, .id = 'p' },
-        .{ .name = "json", .id = 'j' },
+        .{ .name = "json", .arg = .optional, .id = 'j' },
     });
     defer p.deinit();
     while (true) switch (p.next()) {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "ithumb (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             's' => size = thumb.Size.parse(o.arg.?) orelse {
@@ -69,11 +73,16 @@ pub fn main(ctx: cli.Context) u8 {
                 }
                 pixels = n;
             },
-            'j' => as_json = true,
+            'j' => as_json = root.pipeline.jsonValue(ctx, o.arg) orelse return 2,
             else => unreachable,
         },
     };
-    const operands = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const operands = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .changes_files = true })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (operands.len == 0) {
         getopt.usageError(ctx, "missing file operand", .{});
         return 2;
@@ -109,7 +118,7 @@ pub fn main(ctx: cli.Context) u8 {
     var buf: [4096]u8 = undefined;
     var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
     const w = &out.interface;
-    if (as_json) w.writeAll("[") catch return 4;
+    root.pipeline.begin(w, as_json) catch return 4;
     var failed = false;
     var wrote: usize = 0;
     for (operands) |path| {
@@ -117,22 +126,25 @@ pub fn main(ctx: cli.Context) u8 {
         var result_path: []const u8 = "";
         const res = makeOne(ctx, path, cache, size, force, output, pixels, &result_path_buf, &result_path);
         if (res == .failed) failed = true;
-        if (as_json) {
-            if (wrote > 0) w.writeAll(",") catch return 4;
-            w.writeAll("\n  {\"file\": ") catch return 4;
-            std.json.Stringify.value(path, .{}, w) catch return 4;
+        if (as_json != null) {
+            root.pipeline.separate(w, as_json, wrote == 0) catch return 4;
+            w.writeAll("{\"file\": ") catch return 4;
+            core.json.writeString(w, path) catch return 4;
+            w.writeAll(", ") catch return 4;
+            root.pipeline.writePath(w, path) catch return 4;
             w.print(", \"result\": \"{s}\"", .{@tagName(res)}) catch return 4;
             if (res != .failed) {
                 w.writeAll(", \"thumbnail\": ") catch return 4;
-                std.json.Stringify.value(result_path, .{}, w) catch return 4;
+                core.json.writeString(w, result_path) catch return 4;
             }
             w.writeAll("}") catch return 4;
+            root.pipeline.finish(w, as_json) catch return 4;
         } else if (res != .failed) {
             w.print("{s}\n", .{result_path}) catch return 4;
         }
         wrote += 1;
     }
-    if (as_json) w.writeAll("\n]\n") catch return 4;
+    root.pipeline.end(w, as_json) catch return 4;
     w.flush() catch return 4;
     return if (failed) 1 else 0;
 }

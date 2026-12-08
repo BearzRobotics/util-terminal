@@ -28,6 +28,7 @@ const help_text =
     \\  -0, --null          names on standard input end with NUL, not newline
     \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
     \\                        (1-60000, default 500)
+    \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
     \\
@@ -409,7 +410,9 @@ pub fn main(ctx: cli.Context) u8 {
     var recursive = false;
     var nul = false;
     var timeout_ms: i32 = 500;
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "r0t:", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "recursive", .id = 'r' },
         .{ .name = "null", .id = '0' },
         .{ .name = "timeout", .arg = .required, .id = 't' },
@@ -419,6 +422,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "iview (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'r' => recursive = true,
@@ -433,7 +437,12 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    const operands = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const operands = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .viewer = true })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
 
     var names = std.heap.ArenaAllocator.init(ctx.gpa);
     defer names.deinit();

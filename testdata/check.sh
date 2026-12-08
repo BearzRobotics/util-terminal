@@ -54,5 +54,14 @@ printf 'color1 #ff0000\nbackground #101010\n' > "$work/t.conf"
 want "themes export" "$($bin/tthemes export -f ghostty "$work/t.conf" 2>&1)" "^palette = 1=#ff0000$"
 $bin/tfonts info testdata/broken/text-named.png >/dev/null 2>&1 && { echo "FAIL fonts accepted a file that is no font"; fail=1; }
 want "vconvert command" "$($bin/tvconvert -n -o "$work/x.webm" testdata/video/pattern.mp4 2>&1)" "libvpx-vp9.*x\.webm$"
+# A shell trusts a description only if --help holds what it names.
+for d in data/structured/*.json; do
+  name=$(basename "$d" .json)
+  help=$($bin/$name --help 2>&1)
+  for flag in $(sed -n '/"identify"/,/]/ s/^ *"\(--[^"]*\)",*$/\1/p' "$d"); do
+    printf '%s\n' "$help" | grep -qF -- "$flag" || { echo "FAIL $name --help lacks $flag"; fail=1; }
+  done
+done
+
 [ $fail = 0 ] && echo "all test files read as expected"
 exit $fail

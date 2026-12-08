@@ -47,8 +47,9 @@ const help_text =
     \\      --reverse           reverse the sort order
     \\  -J, --from-json         read the JSON that vinfo --json or vgrep --json
     \\                            wrote from standard input instead of searching
-    \\  -j, --json              write a JSON array of objects (as vinfo --json);
-    \\                            with -c, {"count":N}
+    \\  -j, --json[=lines]      write a JSON array of objects (as vinfo --json);
+    \\                            with -c, {"count":N,"total":true}
+    \\      --json-in           files from JSON records on stdin
     \\      --help              display this help and exit
     \\      --version           output version information and exit
     \\
@@ -79,7 +80,7 @@ const Options = struct {
     invert: bool = false,
     count_only: bool = false,
     nul: bool = false,
-    json: bool = false,
+    json: ?root.pipeline.Json = null,
     from_json: bool = false,
     sort: ?SortKey = null,
     reverse: bool = false,
@@ -132,12 +133,14 @@ const id_reverse = 1127;
 
 pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "rvc0jJ", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "recursive", .id = 'r' },
         .{ .name = "invert", .id = 'v' },
         .{ .name = "count", .id = 'c' },
         .{ .name = "null", .id = '0' },
-        .{ .name = "json", .id = 'j' },
+        .{ .name = "json", .arg = .optional, .id = 'j' },
         .{ .name = "from-json", .id = 'J' },
         .{ .name = "min-duration", .arg = .required, .id = id_min_duration },
         .{ .name = "max-duration", .arg = .required, .id = id_max_duration },
@@ -173,13 +176,14 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |opt| switch (opt.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "vgrep (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'r' => o.recursive = true,
             'v' => o.invert = true,
             'c' => o.count_only = true,
             '0' => o.nul = true,
-            'j' => o.json = true,
+            'j' => o.json = root.pipeline.jsonValue(ctx, opt.arg) orelse return 2,
             'J' => o.from_json = true,
             id_min_duration, id_max_duration => {
                 const t = frames.parseTime(opt.arg.?) orelse return badValue(ctx, opt.arg.?);
@@ -237,7 +241,12 @@ pub fn main(ctx: cli.Context) u8 {
         getopt.usageError(ctx, "--reverse needs --sort", .{});
         return 2;
     }
-    const operands = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const operands = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .nothing = 1 })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (o.from_json and operands.len != 0) {
         getopt.usageError(ctx, "--from-json reads standard input and takes no file operands", .{});
         return 2;
@@ -248,7 +257,7 @@ pub fn main(ctx: cli.Context) u8 {
     var run: Run = .{ .ctx = ctx, .o = o, .w = &out.interface, .arena = std.heap.ArenaAllocator.init(ctx.gpa) };
     defer run.arena.deinit();
 
-    if (o.json and !o.count_only) run.w.writeByte('[') catch return 4;
+    if (!o.count_only) root.pipeline.begin(run.w, o.json) catch return 4;
     if (o.from_json) {
         run.fromJson();
     } else if (operands.len == 0) {
@@ -259,8 +268,8 @@ pub fn main(ctx: cli.Context) u8 {
     if (run.failed_output) return 4;
 
     if (o.count_only) {
-        (if (o.json) run.w.print("{{\"count\":{d}}}\n", .{run.matches}) else run.w.print("{d}\n", .{run.matches})) catch return 4;
-    } else if (o.json) run.w.writeAll("]\n") catch return 4;
+        (if (o.json != null) run.w.print("{{\"count\":{d},\"total\":true}}\n", .{run.matches}) else run.w.print("{d}\n", .{run.matches})) catch return 4;
+    } else root.pipeline.end(run.w, o.json) catch return 4;
     run.w.flush() catch return 4;
     if (run.errors) return 2;
     return if (run.matches > 0) 0 else 1;
@@ -391,7 +400,7 @@ const Run = struct {
             return;
         };
         defer r.ctx.gpa.free(bytes);
-        const files = probe.parseJson(r.arena.allocator(), bytes) catch {
+        const files = probe.parseJson(r.arena.allocator(), root.pipeline.asArray(r.arena.allocator(), bytes)) catch {
             cli.warn(r.ctx, "standard input: not a JSON array of media objects as written by vinfo or vgrep --json", .{});
             r.errors = true;
             return;
@@ -446,9 +455,10 @@ const SortCtx = struct {
 };
 
 fn writeMatch(w: *Io.Writer, o: Options, first: bool, path: []const u8, p: probe.Probe) Io.Writer.Error!void {
-    if (o.json) {
-        if (!first) try w.writeByte(',');
-        return probe.writeJson(w, path, p);
+    if (o.json != null) {
+        try root.pipeline.separate(w, o.json, first);
+        try probe.writeJson(w, path, p);
+        return root.pipeline.finish(w, o.json);
     }
     if (o.nul) {
         try w.writeAll(path);

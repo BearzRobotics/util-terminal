@@ -129,6 +129,18 @@ hints
 unicode
 : Search and inspect characters.
 
+# JSON RECORDS
+
+Text is the default everywhere. These rules are shared with util-core and util-unix, so that a shell can pipe records between them.
+
+**--json** writes one array; **--json=lines** one object a line. Every record about a file has `path`, which is `null` for standard input. A name that is not UTF-8 has U+FFFD in `path` and also `path_bytes`, all its bytes in hexadecimal. A summary record has `"total": true`.
+
+**--json-in** reads such records (an array, or one a line) and works on the files they name, taking `path_bytes` if present, else `path`. Summaries are passed over. Input that is not JSON, or a record without a path, is a usage error, and every record is checked before any file is touched. Commands that write files refuse a name that has lost bytes. File operands cannot be given as well. With no records nothing is done: the current folder is never used instead.
+
+**--from-json** (igrep, agrep, vgrep, aview, vview) is different: it takes the information in the records and does not read the files again.
+
+For each program, `share/structured/NAME.json` says how to ask for records and which columns to show.
+
 # EXIT STATUS
 
 | Status | Meaning |

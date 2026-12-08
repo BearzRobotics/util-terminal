@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "command": "tathumb",
+  "identify": [
+    "--json",
+    "--json-in"
+  ],
+  "json_args": [
+    "--info",
+    "--json"
+  ],
+  "json_in_args": [
+    "--json-in"
+  ],
+  "path_key": "path",
+  "columns": [
+    "path",
+    "type",
+    "format",
+    "width",
+    "height",
+    "bytes"
+  ],
+  "types": {
+    "bytes": "bytes"
+  }
+}

@@ -31,12 +31,13 @@ const help_text =
     \\  -h, --no-filename           several files or a directory)
     \\  -p, --pages=RANGE         only these pages: N, N-M, N- or -M
     \\  -r, --recursive           search the .pdf files below directories
-    \\  -j, --json                write a JSON array of
+    \\  -j, --json[=lines]        write a JSON array of
     \\                              {"path","page","label","line","text",
     \\                              "start","end"}
     \\      --password=PW         password of encrypted files (visible to other
     \\                              users in the process list)
     \\      --password-file=F     read the password from the first line of F
+    \\      --json-in             files from JSON records on stdin
     \\      --help                display this help and exit
     \\      --version             output version information and exit
     \\
@@ -56,6 +57,8 @@ const Job = struct {
     invert: bool,
     mode: Mode,
     json: bool,
+    /// One record a line instead of an array.
+    json_lines: bool = false,
     name: bool,
 };
 
@@ -84,14 +87,15 @@ const Sink = struct {
     fn write(s: *Sink, m: search.Match) Io.Writer.Error!void {
         const w = s.w;
         if (s.job.json) {
-            if (s.count > 1) try w.writeByte(',');
-            try w.writeAll("{\"path\":");
-            try core.json.writeString(w, s.job.path);
+            if (!s.job.json_lines and s.count > 1) try w.writeByte(',');
+            try w.writeByte('{');
+            try root.pipeline.writePath(w, s.job.path);
             try w.print(",\"page\":{d},\"label\":", .{m.page});
             try core.json.writeString(w, m.label);
             try w.print(",\"line\":{d},\"text\":", .{m.line});
             try core.json.writeString(w, m.text);
             try w.print(",\"start\":{d},\"end\":{d}}}", .{ m.start, m.end });
+            if (s.job.json_lines) try w.writeByte('\n');
             return;
         }
         if (s.job.name) {
@@ -161,7 +165,7 @@ const Run = struct {
             r.trouble = true;
         }
         if (res.output.len == 0) return;
-        if (job.json and job.mode == .lines) {
+        if (job.json and !job.json_lines and job.mode == .lines) {
             if (r.json_written and !cli.writeStdout(r.ctx.io, ",")) r.output_failed = true;
             r.json_written = true;
         }
@@ -218,10 +222,13 @@ pub fn main(ctx: cli.Context) u8 {
     var mode: Mode = .lines;
     var recursive = false;
     var json = false;
+    var json_lines = false;
     var with_name: ?bool = null;
     var range: search.Range = .{};
     var password: input.Password = .{};
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "EFivclqHhp:rj", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "extended-regexp", .id = 'E' },
         .{ .name = "fixed-strings", .id = 'F' },
         .{ .name = "ignore-case", .id = 'i' },
@@ -233,7 +240,7 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "no-filename", .id = 'h' },
         .{ .name = "pages", .arg = .required, .id = 'p' },
         .{ .name = "recursive", .id = 'r' },
-        .{ .name = "json", .id = 'j' },
+        .{ .name = "json", .arg = .optional, .id = 'j' },
         .{ .name = "password", .arg = .required, .id = 1100 },
         .{ .name = "password-file", .arg = .required, .id = 1101 },
     });
@@ -242,6 +249,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "pgrep (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'E' => syntax = .extended,
@@ -258,13 +266,27 @@ pub fn main(ctx: cli.Context) u8 {
                 return 2;
             },
             'r' => recursive = true,
-            'j' => json = true,
+            'j' => {
+                const format = root.pipeline.jsonValue(ctx, o.arg) orelse return 2;
+                json = true;
+                json_lines = format == .lines;
+            },
             1100 => password.text = o.arg.?,
             1101 => if (!password.fromFile(ctx, o.arg.?)) return 2,
             else => unreachable,
         },
     };
-    const operands = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    var operands: []const []const u8 = p.operands.items;
+    // With --json-in the one operand is the pattern.
+    if (json_in and operands.len > 0) {
+        const files = switch (root.pipeline.operands(ctx, named.allocator(), operands[1..], true, .{ .nothing = 1 })) {
+            .files => |list| list,
+            .exit => |code| return code,
+        };
+        operands = std.mem.concat(named.allocator(), []const u8, &.{ operands[0..1], files }) catch return 4;
+    }
     if (operands.len < 2) {
         getopt.usageError(ctx, "missing {s} operand", .{if (operands.len == 0) "PATTERN" else "FILE"});
         return 2;
@@ -288,9 +310,10 @@ pub fn main(ctx: cli.Context) u8 {
         .invert = invert,
         .mode = mode,
         .json = json,
+        .json_lines = json_lines,
         .name = with_name orelse (operands.len > 2 or recursive),
     } };
-    if (json and !cli.writeStdout(ctx.io, "[")) return 4;
+    if (json and !json_lines and !cli.writeStdout(ctx.io, "[")) return 4;
     for (operands[1..]) |path| {
         if (run.output_failed or (mode == .quiet and run.any)) break;
         const is_dir = !std.mem.eql(u8, path, "-") and
@@ -304,7 +327,7 @@ pub fn main(ctx: cli.Context) u8 {
             run.trouble = true;
         }
     }
-    if (json and !cli.writeStdout(ctx.io, "]\n")) return 4;
+    if (json and !json_lines and !cli.writeStdout(ctx.io, "]\n")) return 4;
     if (run.output_failed) return 4;
     // As grep: with -q a match wins over trouble elsewhere.
     if (mode == .quiet and run.any) return 0;

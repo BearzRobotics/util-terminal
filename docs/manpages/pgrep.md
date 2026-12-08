@@ -48,11 +48,14 @@ Each file is parsed in a child process (decision 0009).
 -r, --recursive
 : Search the files named `.pdf` below each directory operand. Symbolic links are not followed.
 
--j, --json
-: Write a JSON array of matching lines. Not with -c, -l or -q.
+-j, --json[=lines]
+: Write a JSON array of matching lines. Not with -c, -l or -q. With `=lines`, one object a line and no array (`=array` is the default).
 
 --password=PW, --password-file=F
 : Password of encrypted files, as for pinfo(1).
+
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
 --help, --version
 : Print help or version to standard output and exit 0.

@@ -17,10 +17,11 @@ const help_text =
     \\dates, encryption, bookmarks, attachments, form fields and signatures.
     \\Signatures are only counted, never verified. FILE '-' is standard input.
     \\
-    \\  -j, --json                write a JSON array, one object per file
+    \\  -j, --json[=lines]        write a JSON array, one object per file
     \\      --password=PW         password of an encrypted file (visible to other
     \\                              users in the process list)
     \\      --password-file=F     read the password from the first line of F
+    \\      --json-in             files from JSON records on stdin
     \\      --help                display this help and exit
     \\      --version             output version information and exit
     \\
@@ -42,10 +43,12 @@ fn work(job: Job, arena: std.mem.Allocator, w: *Io.Writer) u8 {
 }
 
 pub fn main(ctx: cli.Context) u8 {
-    var as_json = false;
+    var as_json: ?root.pipeline.Json = null;
     var password: input.Password = .{};
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "j", &.{
-        .{ .name = "json", .id = 'j' },
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
+        .{ .name = "json", .arg = .optional, .id = 'j' },
         .{ .name = "password", .arg = .required, .id = 1100 },
         .{ .name = "password-file", .arg = .required, .id = 1101 },
     });
@@ -54,28 +57,35 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "pinfo (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
-            'j' => as_json = true,
+            'j' => as_json = root.pipeline.jsonValue(ctx, o.arg) orelse return 2,
             1100 => password.text = o.arg.?,
             1101 => if (!password.fromFile(ctx, o.arg.?)) return 2,
             else => unreachable,
         },
     };
-    if (p.operands.items.len == 0) {
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const files = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{})) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
+    if (files.len == 0) {
         getopt.usageError(ctx, "missing file operand", .{});
         return 2;
     }
     var status: u8 = 0;
     var written: usize = 0;
-    if (as_json and !cli.writeStdout(ctx.io, "[")) return 4;
-    for (p.operands.items) |path| {
+    if (as_json == .array and !cli.writeStdout(ctx.io, "[")) return 4;
+    for (files) |path| {
         const bytes = input.read(ctx, path) orelse {
             status = 1;
             continue;
         };
         defer ctx.gpa.free(bytes);
-        const r = isolate.run(ctx.gpa, Job{ .path = path, .bytes = bytes, .password = password.get(), .json = as_json }, work) catch {
+        const r = isolate.run(ctx.gpa, Job{ .path = path, .bytes = bytes, .password = password.get(), .json = as_json != null }, work) catch {
             cli.warn(ctx, "out of memory", .{});
             return 1;
         };
@@ -84,11 +94,12 @@ pub fn main(ctx: cli.Context) u8 {
             status = 1;
             continue;
         }
-        const separator: []const u8 = if (written == 0) "" else if (as_json) "," else "\n";
+        const separator: []const u8 = if (written == 0) "" else if (as_json == .array) "," else if (as_json == .lines) "" else "\n";
         if (!cli.writeStdout(ctx.io, separator) or !cli.writeStdout(ctx.io, r.output)) return 4;
+        if (as_json == .lines and !cli.writeStdout(ctx.io, "\n")) return 4;
         written += 1;
     }
-    if (as_json and !cli.writeStdout(ctx.io, "]\n")) return 4;
+    if (as_json == .array and !cli.writeStdout(ctx.io, "]\n")) return 4;
     return status;
 }
 

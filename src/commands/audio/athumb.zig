@@ -28,6 +28,7 @@ const help_text =
     \\  -r, --rows=N        tallest the picture is drawn, in cells (default 20)
     \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
     \\                        (1-60000, default 500)
+    \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
     \\
@@ -45,7 +46,9 @@ pub fn main(ctx: cli.Context) u8 {
     var max_cols: u32 = 40;
     var max_rows: u32 = 20;
     var timeout_ms: i32 = 500;
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "o:ijc:r:t:", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "output", .arg = .required, .id = 'o' },
         .{ .name = "info", .id = 'i' },
         .{ .name = "json", .id = 'j' },
@@ -58,6 +61,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "athumb (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'o' => output = o.arg.?,
@@ -72,18 +76,24 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    if (p.operands.items.len != 1) {
-        if (p.operands.items.len == 0)
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const files = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .one = true, .changes_files = true })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
+    if (files.len != 1) {
+        if (files.len == 0)
             getopt.usageError(ctx, "missing file operand", .{})
         else
-            getopt.usageError(ctx, "extra operand '{s}'", .{p.operands.items[1]});
+            getopt.usageError(ctx, "extra operand '{s}'", .{files[1]});
         return 2;
     }
     if (as_json and !info_only) {
         getopt.usageError(ctx, "--json needs --info", .{});
         return 2;
     }
-    const path = p.operands.items[0];
+    const path = files[0];
 
     var arena_state = std.heap.ArenaAllocator.init(ctx.gpa);
     defer arena_state.deinit();
@@ -108,7 +118,7 @@ pub fn main(ctx: cli.Context) u8 {
 
     if (info_only) {
         const dims: ?struct { w: u32, h: u32 } = if (fmt) |_| (if (image.info.read(c.data[0..@min(c.data.len, 256 * 1024)])) |i| .{ .w = i.width, .h = i.height } else null) else null;
-        writeInfo(w, c, fmt, dims, as_json) catch return 4;
+        writeInfo(w, path, c, fmt, dims, as_json) catch return 4;
         w.flush() catch return 4;
         return 0;
     }
@@ -195,12 +205,14 @@ fn number(ctx: cli.Context, text: []const u8, max: u32) ?u32 {
     return n;
 }
 
-fn writeInfo(w: *Io.Writer, c: cover_mod.Cover, fmt: ?image.format.Format, dims: anytype, as_json: bool) Io.Writer.Error!void {
+fn writeInfo(w: *Io.Writer, path: []const u8, c: cover_mod.Cover, fmt: ?image.format.Format, dims: anytype, as_json: bool) Io.Writer.Error!void {
     const kinds = [_][]const u8{ "other", "file icon", "other file icon", "front cover", "back cover", "leaflet", "media", "lead artist", "artist", "conductor", "band", "composer", "lyricist", "recording location", "during recording", "during performance", "screen capture", "bright fish", "illustration", "band logo", "publisher logo" };
     const kind: []const u8 = if (c.kind < kinds.len) kinds[c.kind] else "other";
     const format_name: []const u8 = if (fmt) |f| f.name() else "unknown";
     if (as_json) {
-        try w.writeAll("{\"type\": ");
+        try w.writeByte('{');
+        try root.pipeline.writePath(w, path);
+        try w.writeAll(", \"type\": ");
         try std.json.Stringify.value(kind, .{}, w);
         try w.writeAll(", \"mime\": ");
         try std.json.Stringify.value(c.mime, .{}, w);

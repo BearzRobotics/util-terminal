@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "command": "tunicode",
+  "identify": [
+    "--json"
+  ],
+  "json_args": [
+    "--json"
+  ],
+  "columns": [
+    "character",
+    "code",
+    "name",
+    "category"
+  ]
+}

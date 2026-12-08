@@ -44,6 +44,9 @@ Making smaller averages the pixels each new pixel covers (transparent pixels do 
 -f, --force
 : Replace files that exist.
 
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
+
 --help, --version
 : Print help or version to standard output and exit 0.
 

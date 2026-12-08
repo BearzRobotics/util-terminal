@@ -63,6 +63,8 @@ pub const tui = struct {
     pub const flow = @import("tui/flow.zig");
 };
 
+pub const pipeline = @import("pipeline.zig");
+
 pub const files = struct {
     pub const listing = @import("files/listing.zig");
     pub const ops = @import("files/ops.zig");

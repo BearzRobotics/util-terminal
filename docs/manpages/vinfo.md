@@ -20,8 +20,11 @@ Text is the default. Values the file does not state are left out of the text out
 
 # OPTIONS
 
--j, --json
-: Write a JSON array with one object per file: `file`, `format`, `format_long`, `duration` (seconds), `size`, `bit_rate`, `streams` (`index`, `type`, `codec`, `profile`, `width`, `height`, `fps`, `pix_fmt`, `sample_rate`, `channels`, `channel_layout`, `bit_rate`, `language`, `title`), `chapters` (`start`, `end`, `title`) and `tags` (an object). Field names are experimental.
+-j, --json[=lines]
+: Write a JSON array with one object per file: `file`, `format`, `format_long`, `duration` (seconds), `size`, `bit_rate`, `streams` (`index`, `type`, `codec`, `profile`, `width`, `height`, `fps`, `pix_fmt`, `sample_rate`, `channels`, `channel_layout`, `bit_rate`, `language`, `title`), `chapters` (`start`, `end`, `title`) and `tags` (an object). Field names are experimental. With `=lines`, one object a line and no array (`=array` is the default).
+
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
 --help, --version
 : Display help or version information and exit.

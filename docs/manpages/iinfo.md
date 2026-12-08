@@ -20,8 +20,11 @@ For JPEG, PNG and WebP files that carry EXIF data, **iinfo** also prints the cam
 
 # OPTIONS
 
--j, --json
-: Write one JSON array containing one object per file. The EXIF fields are in an `exif` object (`null` when the file has none): `make`, `model`, `lens`, `software`, `taken`, `orientation`, `exposure_seconds`, `f_number`, `iso`, `focal_length_mm`, `x_resolution`, `y_resolution`, `resolution_unit`, `gps` (`latitude`, `longitude`, `altitude`). Field names are experimental.
+-j, --json[=lines]
+: Write one JSON array containing one object per file. The EXIF fields are in an `exif` object (`null` when the file has none): `make`, `model`, `lens`, `software`, `taken`, `orientation`, `exposure_seconds`, `f_number`, `iso`, `focal_length_mm`, `x_resolution`, `y_resolution`, `resolution_unit`, `gps` (`latitude`, `longitude`, `altitude`). Field names are experimental. With `=lines`, one object a line and no array (`=array` is the default).
+
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
 --help, --version
 : Print help or version to standard output and exit 0.

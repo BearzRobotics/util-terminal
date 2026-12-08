@@ -45,8 +45,9 @@ const help_text =
     \\      --reverse           reverse the sort order
     \\  -J, --from-json         read the JSON that ainfo --json or agrep --json
     \\                            wrote from standard input
-    \\  -j, --json              write a JSON array (as ainfo --json); with -c,
-    \\                            {"count":N}
+    \\  -j, --json[=lines]      write a JSON array (as ainfo --json); with -c,
+    \\                            {"count":N,"total":true}
+    \\      --json-in           files from JSON records on stdin
     \\      --help              display this help and exit
     \\      --version           output version information and exit
     \\
@@ -73,7 +74,7 @@ const Options = struct {
     invert: bool = false,
     count_only: bool = false,
     nul: bool = false,
-    json: bool = false,
+    json: ?root.pipeline.Json = null,
     from_json: bool = false,
     sort: ?SortKey = null,
     reverse: bool = false,
@@ -128,12 +129,14 @@ fn id(o: Opt) u32 {
 
 pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "rvc0jJf:", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "recursive", .id = 'r' },
         .{ .name = "invert", .id = 'v' },
         .{ .name = "count", .id = 'c' },
         .{ .name = "null", .id = '0' },
-        .{ .name = "json", .id = 'j' },
+        .{ .name = "json", .arg = .optional, .id = 'j' },
         .{ .name = "from-json", .id = 'J' },
         .{ .name = "format", .arg = .required, .id = 'f' },
         .{ .name = "codec", .arg = .required, .id = id(.codec) },
@@ -170,13 +173,14 @@ pub fn main(ctx: cli.Context) u8 {
         .opt => |opt| {
             const arg = opt.arg orelse "";
             switch (opt.id) {
+                root.pipeline.json_in_id => json_in = true,
                 getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
                 getopt.version_id => return if (cli.writeStdout(ctx.io, "agrep (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
                 'r' => o.recursive = true,
                 'v' => o.invert = true,
                 'c' => o.count_only = true,
                 '0' => o.nul = true,
-                'j' => o.json = true,
+                'j' => o.json = root.pipeline.jsonValue(ctx, opt.arg) orelse return 2,
                 'J' => o.from_json = true,
                 'f' => f.formats = filter_mod.parseFormats(arg) orelse return badValue(ctx, arg),
                 else => {},
@@ -231,7 +235,12 @@ pub fn main(ctx: cli.Context) u8 {
         getopt.usageError(ctx, "--reverse needs --sort", .{});
         return 2;
     }
-    const operands = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const operands = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .nothing = 1 })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (o.from_json and operands.len != 0) {
         getopt.usageError(ctx, "--from-json reads standard input and takes no file operands", .{});
         return 2;
@@ -242,7 +251,7 @@ pub fn main(ctx: cli.Context) u8 {
     var run: Run = .{ .ctx = ctx, .o = o, .w = &out.interface, .arena = std.heap.ArenaAllocator.init(ctx.gpa) };
     defer run.arena.deinit();
 
-    if (o.json and !o.count_only) run.w.writeByte('[') catch return 4;
+    if (!o.count_only) root.pipeline.begin(run.w, o.json) catch return 4;
     if (o.from_json) {
         run.fromJson();
     } else if (operands.len == 0) {
@@ -252,8 +261,8 @@ pub fn main(ctx: cli.Context) u8 {
     if (run.failed_output) return 4;
 
     if (o.count_only) {
-        (if (o.json) run.w.print("{{\"count\":{d}}}\n", .{run.matches}) else run.w.print("{d}\n", .{run.matches})) catch return 4;
-    } else if (o.json) run.w.writeAll("]\n") catch return 4;
+        (if (o.json != null) run.w.print("{{\"count\":{d},\"total\":true}}\n", .{run.matches}) else run.w.print("{d}\n", .{run.matches})) catch return 4;
+    } else root.pipeline.end(run.w, o.json) catch return 4;
     run.w.flush() catch return 4;
     if (run.errors) return 2;
     return if (run.matches > 0) 0 else 1;
@@ -375,7 +384,7 @@ const Run = struct {
             return;
         };
         defer r.ctx.gpa.free(bytes);
-        const files = info_mod.parseJson(r.arena.allocator(), bytes) catch {
+        const files = info_mod.parseJson(r.arena.allocator(), root.pipeline.asArray(r.arena.allocator(), bytes)) catch {
             cli.warn(r.ctx, "standard input: not a JSON array of audio objects as written by ainfo or agrep --json", .{});
             r.errors = true;
             return;
@@ -446,9 +455,10 @@ const SortCtx = struct {
 };
 
 fn writeMatch(w: *Io.Writer, o: Options, first: bool, path: []const u8, size: u64, info: info_mod.Info) Io.Writer.Error!void {
-    if (o.json) {
-        if (!first) try w.writeByte(',');
-        return info_mod.writeJson(w, path, size, info);
+    if (o.json != null) {
+        try root.pipeline.separate(w, o.json, first);
+        try info_mod.writeJson(w, path, size, info);
+        return root.pipeline.finish(w, o.json);
     }
     if (o.nul) {
         try w.writeAll(path);

@@ -29,6 +29,7 @@ const help_text =
     \\  -j, --json          write the peaks as JSON, one object for the file
     \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
     \\                        (1-60000, default 500)
+    \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
     \\
@@ -44,7 +45,9 @@ pub fn main(ctx: cli.Context) u8 {
     var norm = false;
     var as_json = false;
     var timeout_ms: i32 = 500;
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "c:r:Tnjt:", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "columns", .arg = .required, .id = 'c' },
         .{ .name = "rows", .arg = .required, .id = 'r' },
         .{ .name = "text", .id = 'T' },
@@ -57,6 +60,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "awave (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'c' => cols = number(ctx, o.arg.?, 2000) orelse return 2,
@@ -68,14 +72,20 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    if (p.operands.items.len != 1) {
-        if (p.operands.items.len == 0)
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const files = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .one = true })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
+    if (files.len != 1) {
+        if (files.len == 0)
             getopt.usageError(ctx, "missing file operand", .{})
         else
-            getopt.usageError(ctx, "extra operand '{s}'", .{p.operands.items[1]});
+            getopt.usageError(ctx, "extra operand '{s}'", .{files[1]});
         return 2;
     }
-    const path = p.operands.items[0];
+    const path = files[0];
 
     const stdout_tty = Io.File.stdout().isTty(ctx.io) catch false;
     const term = size_mod.query(Io.File.stdout());
@@ -110,7 +120,9 @@ pub fn main(ctx: cli.Context) u8 {
     const w = &out.interface;
 
     if (as_json) {
-        w.print("{{\"duration\": {d:.3}, \"sample_rate\": {d}, \"channels\": {d}, \"peaks\": [", .{ seconds, stream.rate, stream.channels }) catch return 4;
+        w.writeByte('{') catch return 4;
+        root.pipeline.writePath(w, path) catch return 4;
+        w.print(", \"duration\": {d:.3}, \"sample_rate\": {d}, \"channels\": {d}, \"peaks\": [", .{ seconds, stream.rate, stream.channels }) catch return 4;
         for (peaks, 0..) |pk, i| {
             if (i > 0) w.writeAll(", ") catch return 4;
             w.print("[{d}, {d}]", .{ pk.min, pk.max }) catch return 4;

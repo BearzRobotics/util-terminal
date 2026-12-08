@@ -37,6 +37,9 @@ On a terminal the picture is decoded (in the usual child process), turned uprigh
 -t MS, --timeout=MS
 : Longest silence to wait for the terminal (1-60000, default 500).
 
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
+
 --help, --version
 : Print help or version to standard output and exit 0.
 

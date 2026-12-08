@@ -27,7 +27,8 @@ const help_text =
     \\Reads PNG, JPEG, GIF, BMP, QOI, WebP and netpbm headers, and the EXIF data
     \\of JPEG, PNG and WebP files (camera, lens, date, exposure, orientation, GPS).
     \\
-    \\  -j, --json          write one JSON array with an object per file
+    \\  -j, --json[=lines]  write one JSON array with an object per file
+    \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
     \\
@@ -37,22 +38,30 @@ const help_text =
 ;
 
 pub fn main(ctx: cli.Context) u8 {
-    var as_json = false;
+    var as_json: ?root.pipeline.Json = null;
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "j", &.{
-        .{ .name = "json", .id = 'j' },
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
+        .{ .name = "json", .arg = .optional, .id = 'j' },
     });
     defer p.deinit();
     while (true) switch (p.next()) {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "iinfo (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
-            'j' => as_json = true,
+            'j' => as_json = root.pipeline.jsonValue(ctx, o.arg) orelse return 2,
             else => unreachable,
         },
     };
-    const files = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const files = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{})) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (files.len == 0) {
         getopt.usageError(ctx, "missing file operand", .{});
         return 2;
@@ -62,7 +71,7 @@ pub fn main(ctx: cli.Context) u8 {
     var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
     const w = &out.interface;
     var status: u8 = 0;
-    if (as_json) w.writeByte('[') catch return 4;
+    root.pipeline.begin(w, as_json) catch return 4;
     var first = true;
     for (files) |path| {
         const input = readInput(ctx, path) orelse {
@@ -77,16 +86,17 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         };
         const file: report.File = .{ .path = path, .size = input.size, .info = info, .exif = exif_mod.read(data, info.format) };
-        if (as_json) {
-            if (!first) w.writeByte(',') catch return 4;
+        if (as_json != null) {
+            root.pipeline.separate(w, as_json, first) catch return 4;
             report.writeJson(w, file) catch return 4;
+            root.pipeline.finish(w, as_json) catch return 4;
         } else {
             if (!first) w.writeByte('\n') catch return 4;
             report.writeText(w, file) catch return 4;
         }
         first = false;
     }
-    if (as_json) w.writeAll("]\n") catch return 4;
+    root.pipeline.end(w, as_json) catch return 4;
     w.flush() catch return 4;
     return status;
 }

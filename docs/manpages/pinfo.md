@@ -18,14 +18,17 @@ Each file is parsed in a child process, so a file that crashes the parser is rep
 
 # OPTIONS
 
--j, --json
-: Write a JSON array with one object per readable file.
+-j, --json[=lines]
+: Write a JSON array with one object per readable file. With `=lines`, one object a line and no array (`=array` is the default).
 
 --password=PW
 : Password of encrypted files. Other users can see it in the process list; prefer **--password-file**.
 
 --password-file=F
 : Read the password from the first line of F.
+
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
 --help, --version
 : Print help or version to standard output and exit 0.

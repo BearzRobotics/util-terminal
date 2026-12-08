@@ -22,5 +22,5 @@
             .hash = "pdfrender-0.3.0-rc.1-TqPhU9mOGACVZ2S5swI-DE25qqfc9La6vo723nu27m1j",
         },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src", "third_party", "LICENSE", "README.md", "docs/manpages" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "third_party", "LICENSE", "README.md", "docs/manpages", "data" },
 }

@@ -65,8 +65,11 @@ A file that does not state a value a criterion needs does not match it.
 -J, --from-json
 : Read the JSON array that `ainfo --json` or `agrep --json` wrote from standard input and apply the criteria to those objects. No files are opened and no operands are allowed. Unknown fields are ignored; input that is not such an array is an error (exit 2).
 
--j, --json
-: Write one JSON array of objects, each as `ainfo --json` writes it. With **-c**: `{"count":N}`. Field names are experimental.
+-j, --json[=lines]
+: Write one JSON array of objects, each as `ainfo --json` writes it. With **-c**: `{"count":N,"total":true}`. Field names are experimental. With `=lines`, one object a line and no array (`=array` is the default).
+
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
 --help, --version
 : Print help or version to standard output and exit 0.

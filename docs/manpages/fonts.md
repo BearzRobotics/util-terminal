@@ -33,8 +33,8 @@ A FONT is a file, or else words of a family and style: of the installed fonts ho
 -d, --dir=DIR
 : Look in DIR (and below) instead of the usual places; may be repeated.
 
--j, --json
-: list and info: one JSON object per line, with the full texts and the ranges of characters.
+-j, --json[=lines]
+: list and info: one JSON object per line, with the full texts and the ranges of characters. With `=lines`, one object a line and no array (`=array` is the default).
 
 -s, --size=PX
 : show: pixels to the em (8-300, default 32).

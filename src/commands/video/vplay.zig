@@ -40,6 +40,7 @@ const help_text =
     \\  -q, --quiet         do not print the summary at the end
     \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
     \\                        (1-60000, default 500)
+    \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
     \\
@@ -64,7 +65,9 @@ pub fn main(ctx: cli.Context) u8 {
     var requested: ?renderer.Backend = null;
     var timeout_ms: i32 = 500;
 
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "w:r:s:lqt:p:", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "protocol", .arg = .required, .id = 'p' },
         .{ .name = "width", .arg = .required, .id = 'w' },
         .{ .name = "fps", .arg = .required, .id = 'r' },
@@ -79,6 +82,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "vplay (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'w' => {
@@ -105,15 +109,21 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    if (p.operands.items.len == 0) {
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const files = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .one = true })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
+    if (files.len == 0) {
         getopt.usageError(ctx, "missing file operand", .{});
         return 2;
     }
-    if (p.operands.items.len > 1) {
-        getopt.usageError(ctx, "extra operand '{s}'", .{p.operands.items[1]});
+    if (files.len > 1) {
+        getopt.usageError(ctx, "extra operand '{s}'", .{files[1]});
         return 2;
     }
-    const path = p.operands.items[0];
+    const path = files[0];
 
     // What the video is.
     var arena_state = std.heap.ArenaAllocator.init(ctx.gpa);

@@ -36,6 +36,7 @@ const help_text =
     \\  -w, --width=PX      widest frame sent when playing (default 640)
     \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
     \\                        (1-60000, default 500)
+    \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
     \\
@@ -378,7 +379,9 @@ pub fn main(ctx: cli.Context) u8 {
     var from_json = false;
     var max_width: u32 = play.default_max_width;
     var timeout_ms: i32 = 500;
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "r0w:t:", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "recursive", .id = 'r' },
         .{ .name = "null", .id = '0' },
         .{ .name = "from-json", .id = 1100 },
@@ -390,6 +393,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "vview (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'r' => recursive = true,
@@ -406,7 +410,12 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    const operands = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const operands = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .viewer = true })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (from_json and operands.len != 0) {
         getopt.usageError(ctx, "--from-json reads standard input and takes no operands", .{});
         return 2;
@@ -422,7 +431,7 @@ pub fn main(ctx: cli.Context) u8 {
         const bytes = readStdin(ctx) orelse return 4;
         defer ctx.gpa.free(bytes);
         if (from_json) {
-            const files = probe.parseJson(names_arena.allocator(), bytes) catch {
+            const files = probe.parseJson(names_arena.allocator(), root.pipeline.asArray(names_arena.allocator(), bytes)) catch {
                 cli.warn(ctx, "standard input: not a JSON array of media objects as written by vinfo or vgrep --json", .{});
                 return 2;
             };

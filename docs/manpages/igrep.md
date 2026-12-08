@@ -83,8 +83,11 @@ An image without the EXIF data an EXIF criterion needs does not match it. EXIF c
 -0, --null
 : End each name with NUL instead of newline. Without it, control characters in names are shown as `?`.
 
--j, --json
-: Write one JSON array of objects, each as `iinfo --json` writes it. With **-c**: `{"count":N}`. Field names are experimental.
+-j, --json[=lines]
+: Write one JSON array of objects, each as `iinfo --json` writes it. With **-c**: `{"count":N,"total":true}`. Field names are experimental. With `=lines`, one object a line and no array (`=array` is the default).
+
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
 --help, --version
 : Print help or version to standard output and exit 0.

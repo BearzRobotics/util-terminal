@@ -22,6 +22,7 @@ const help_text =
     \\      --tiles=CxR     instead, C x R frames evenly spaced over the video,
     \\                        in a grid (at most 64 frames)
     \\  -o, --output=FILE   write FILE instead of standard output
+    \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
     \\
@@ -37,7 +38,9 @@ pub fn main(ctx: cli.Context) u8 {
     var o: frames.Options = .{};
     var at_given = false;
     var output: ?[]const u8 = null;
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "s:w:o:", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "time", .arg = .required, .id = 's' },
         .{ .name = "width", .arg = .required, .id = 'w' },
         .{ .name = "tiles", .arg = .required, .id = 1100 },
@@ -48,6 +51,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |opt| switch (opt.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "vthumb (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             's' => {
@@ -73,7 +77,12 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    const operands = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const operands = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .one = true, .changes_files = true })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (operands.len != 1) {
         if (operands.len == 0)
             getopt.usageError(ctx, "missing file operand", .{})

@@ -29,6 +29,7 @@ const help_text =
     \\      --password=PW     password of encrypted files (visible to other
     \\                          users in the process list)
     \\      --password-file=F read the password from the first line of F
+    \\      --json-in         files from JSON records on stdin
     \\      --help            display this help and exit
     \\      --version         output version information and exit
     \\
@@ -259,7 +260,9 @@ pub fn main(ctx: cli.Context) u8 {
     var force = false;
     var password: input.Password = .{};
 
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "t:o:d:p:r:f", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "to", .arg = .required, .id = 't' },
         .{ .name = "output", .arg = .required, .id = 'o' },
         .{ .name = "output-dir", .arg = .required, .id = 'd' },
@@ -274,6 +277,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "pconvert (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             't' => to = std.meta.stringToEnum(Format, o.arg.?) orelse {
@@ -303,7 +307,12 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    const files = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const files = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .changes_files = true })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (files.len == 0) {
         getopt.usageError(ctx, "missing file operand", .{});
         return 2;

@@ -27,6 +27,9 @@ The program shows what it plays on standard error and ends when the last file ha
 --null
 : Play to miniaudio's null device: nothing is heard, but playback takes the real time of the file. For tests.
 
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
+
 --help, --version
 : Print help or version to standard output and exit 0.
 

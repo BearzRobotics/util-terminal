@@ -32,8 +32,11 @@ The image is decoded in a child process, turned upright by its EXIF orientation,
 -p N, --pixels=N
 : With `--output`: the longest side, 16 to 4096.
 
--j, --json
-: Write one JSON array with an object per file: `file`, `result` (`made`, `current` or `failed`) and `thumbnail`. Field names are experimental.
+-j, --json[=lines]
+: Write one JSON array with an object per file: `file`, `result` (`made`, `current` or `failed`) and `thumbnail`. Field names are experimental. With `=lines`, one object a line and no array (`=array` is the default).
+
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
 --help, --version
 : Print help or version to standard output and exit 0.

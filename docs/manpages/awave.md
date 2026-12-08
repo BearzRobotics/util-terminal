@@ -40,6 +40,9 @@ Quiet recordings look flat; **--normalize** scales the loudest part to the full 
 -t MS, --timeout=MS
 : Longest silence to wait for the terminal while finding out whether it can show pictures (1-60000, default 500).
 
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
+
 --help, --version
 : Print help or version to standard output and exit 0.
 

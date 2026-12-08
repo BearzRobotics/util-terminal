@@ -30,6 +30,7 @@ const help_text =
     \\  -t, --text              show pages as text
     \\      --password-file=F   read the password from the first line of F
     \\                            (otherwise it is asked for)
+    \\      --json-in           files from JSON records on stdin
     \\      --help              display this help and exit
     \\      --version           output version information and exit
     \\
@@ -1788,7 +1789,9 @@ pub fn main(ctx: cli.Context) u8 {
     var password: document.input.Password = .{};
     var password_file: ?[]const u8 = null;
     var text_only = false;
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "t", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "text", .id = 't' },
         .{ .name = "password-file", .arg = .required, .id = 1100 },
     });
@@ -1797,6 +1800,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "pview (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             1100 => password_file = o.arg.?,
@@ -1804,8 +1808,14 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    if (p.operands.items.len > 1) {
-        getopt.usageError(ctx, "extra operand '{s}'", .{p.operands.items[1]});
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const files = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .one = true, .viewer = true })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
+    if (files.len > 1) {
+        getopt.usageError(ctx, "extra operand '{s}'", .{files[1]});
         return 2;
     }
     if (password_file) |f| if (!password.fromFile(ctx, f)) return 2;
@@ -1855,11 +1865,11 @@ pub fn main(ctx: cli.Context) u8 {
     defer out.deinit();
     const colour = cli.getenv(ctx, "NO_COLOR") == null;
 
-    if (p.operands.items.len == 1) app.open(p.operands.items[0]);
+    if (files.len == 1) app.open(files[0]);
     // A file named on the command line that cannot be opened at all ends the
     // program, with the reason where it can be read afterwards.
-    if (p.operands.items.len == 1 and app.doc == null and app.dialog == .message) {
-        cli.warn(ctx, "{s}: cannot be opened", .{p.operands.items[0]});
+    if (files.len == 1 and app.doc == null and app.dialog == .message) {
+        cli.warn(ctx, "{s}: cannot be opened", .{files[0]});
         return 1;
     }
 

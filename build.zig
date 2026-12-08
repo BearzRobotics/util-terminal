@@ -115,6 +115,16 @@ pub fn build(b: *std.Build) void {
         b.installArtifact(exe);
     }
 
+    // How a shell asks these for JSON (docs/decisions/0011-json-pipeline.md).
+    const described = [_][]const u8{ "aconvert", "agrep", "ainfo", "aplay", "athumb", "aview", "awave", "fonts", "icat", "iconvert", "igrep", "iinfo", "iresize", "ithumb", "iview", "pcat", "pconvert", "pgrep", "pinfo", "pview", "unicode", "vconvert", "vgrep", "vinfo", "vplay", "vthumb", "vview" };
+    for (selected) |name| {
+        for (described) |d| {
+            if (!std.mem.eql(u8, d, name)) continue;
+            const file = b.fmt("{s}.json", .{commands.exeName(name)});
+            b.getInstallStep().dependOn(&b.addInstallFileWithDir(b.path(b.fmt("data/structured/{s}", .{file})), .{ .custom = "share/structured" }, file).step);
+        }
+    }
+
     // Manual pages (Markdown, following docs/manpages/template.md).
     if (install_man) {
         for (selected) |name| {

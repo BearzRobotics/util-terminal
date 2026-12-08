@@ -5,6 +5,7 @@
 //! the bytes at hand. Knows nothing about terminals.
 
 const std = @import("std");
+const pipeline = @import("../../pipeline.zig");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const json = @import("util_core").json;
@@ -595,6 +596,8 @@ fn writeSafe(w: *Io.Writer, s: []const u8) Io.Writer.Error!void {
 pub fn writeJson(w: *Io.Writer, path: []const u8, size: u64, i: Info) Io.Writer.Error!void {
     try w.writeAll("{\"file\":");
     try json.writeString(w, path);
+    try w.writeByte(',');
+    try pipeline.writePath(w, path);
     try w.print(",\"format\":\"{s}\",\"codec\":\"{s}\",\"lossless\":{s},\"sample_rate\":", .{ i.format.name(), i.codec, if (i.lossless) "true" else "false" });
     try optU32(w, i.sample_rate);
     try w.writeAll(",\"channels\":");

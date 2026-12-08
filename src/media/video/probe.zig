@@ -8,6 +8,7 @@
 //! and checked.
 
 const std = @import("std");
+const pipeline = @import("../../pipeline.zig");
 const Io = std.Io;
 const json = @import("util_core").json;
 
@@ -342,6 +343,8 @@ pub fn kindName(k: Kind) []const u8 {
 pub fn writeJson(w: *Io.Writer, path: []const u8, p: Probe) Io.Writer.Error!void {
     try w.writeAll("{\"file\":");
     try json.writeString(w, path);
+    try w.writeByte(',');
+    try pipeline.writePath(w, path);
     try w.writeAll(",\"format\":");
     try json.writeString(w, p.format);
     try w.writeAll(",\"format_long\":");

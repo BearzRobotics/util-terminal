@@ -82,8 +82,9 @@ const help_text =
     \\                            it is slow on large collections.
     \\      --distance=N        how many of the 64 bits of the perceptual hash may
     \\                            differ within a group (0-32, default 6)
-    \\  -j, --json              write a JSON array of objects (as iinfo --json);
-    \\                            with -c, {"count":N}
+    \\  -j, --json[=lines]      write a JSON array of objects (as iinfo --json);
+    \\                            with -c, {"count":N,"total":true}
+    \\      --json-in           files from JSON records on stdin
     \\      --help              display this help and exit
     \\      --version           output version information and exit
     \\
@@ -101,7 +102,7 @@ const Options = struct {
     invert: bool = false,
     count_only: bool = false,
     nul: bool = false,
-    json: bool = false,
+    json: ?root.pipeline.Json = null,
     from_json: bool = false,
     sort: ?SortKey = null,
     reverse: bool = false,
@@ -154,13 +155,15 @@ const id_distance = 1130;
 
 pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "f:rvc0jJ", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "format", .arg = .required, .id = 'f' },
         .{ .name = "recursive", .id = 'r' },
         .{ .name = "invert", .id = 'v' },
         .{ .name = "count", .id = 'c' },
         .{ .name = "null", .id = '0' },
-        .{ .name = "json", .id = 'j' },
+        .{ .name = "json", .arg = .optional, .id = 'j' },
         .{ .name = "from-json", .id = 'J' },
         .{ .name = "min-width", .arg = .required, .id = id_min_width },
         .{ .name = "max-width", .arg = .required, .id = id_max_width },
@@ -199,6 +202,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |opt| switch (opt.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "igrep (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'f' => o.filter.formats = filter_mod.parseFormats(opt.arg.?) orelse {
@@ -209,7 +213,7 @@ pub fn main(ctx: cli.Context) u8 {
             'v' => o.invert = true,
             'c' => o.count_only = true,
             '0' => o.nul = true,
-            'j' => o.json = true,
+            'j' => o.json = root.pipeline.jsonValue(ctx, opt.arg) orelse return 2,
             'J' => o.from_json = true,
             id_min_width, id_max_width, id_min_height, id_max_height, id_min_pixels, id_max_pixels, id_min_iso, id_max_iso, id_min_dpi, id_max_dpi, id_min_frames, id_max_frames => {
                 const n = std.fmt.parseInt(u64, opt.arg.?, 10) catch {
@@ -279,8 +283,12 @@ pub fn main(ctx: cli.Context) u8 {
         },
     };
 
-    if (o.format_string != null and o.json) {
+    if (o.format_string != null and o.json != null) {
         getopt.usageError(ctx, "--format-string cannot be used with --json", .{});
+        return 2;
+    }
+    if (o.duplicates and o.json == .lines) {
+        getopt.usageError(ctx, "--duplicates writes groups, which --json=lines cannot", .{});
         return 2;
     }
     if (o.duplicates and (o.from_json or o.sort != null or o.format_string != null)) {
@@ -301,8 +309,13 @@ pub fn main(ctx: cli.Context) u8 {
     };
     defer ctx.gpa.free(run.header);
 
-    if (o.json and !o.count_only) run.w.writeByte('[') catch return 4;
-    const operands = p.operands.items;
+    if (!o.count_only) root.pipeline.begin(run.w, o.json) catch return 4;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const operands = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .nothing = 1 })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (o.from_json) {
         if (operands.len != 0) {
             getopt.usageError(ctx, "--from-json reads standard input and takes no file operands", .{});
@@ -319,8 +332,8 @@ pub fn main(ctx: cli.Context) u8 {
     const found = if (o.duplicates) run.groups else run.matches;
 
     if (o.count_only) {
-        (if (o.json) run.w.print("{{\"count\":{d}}}\n", .{found}) else run.w.print("{d}\n", .{found})) catch return 4;
-    } else if (o.json) run.w.writeAll("]\n") catch return 4;
+        (if (o.json != null) run.w.print("{{\"count\":{d},\"total\":true}}\n", .{found}) else run.w.print("{d}\n", .{found})) catch return 4;
+    } else root.pipeline.end(run.w, o.json) catch return 4;
     run.w.flush() catch return 4;
     if (run.errors) return 2;
     return if (found > 0) 0 else 1;
@@ -446,7 +459,7 @@ const Run = struct {
         defer r.ctx.gpa.free(bytes);
         var arena = std.heap.ArenaAllocator.init(r.ctx.gpa);
         defer arena.deinit();
-        const files = report.parseJson(arena.allocator(), bytes) catch |e| {
+        const files = report.parseJson(arena.allocator(), root.pipeline.asArray(arena.allocator(), bytes)) catch |e| {
             switch (e) {
                 error.InvalidJson => cli.warn(r.ctx, "standard input: not a JSON array of image objects as written by iinfo or igrep --json", .{}),
                 error.OutOfMemory => cli.warn(r.ctx, "out of memory", .{}),
@@ -519,7 +532,7 @@ const Run = struct {
 
     fn writeGroup(r: *Run, root_index: usize, parent: []usize, ok: []const bool, first_group: bool) Io.Writer.Error!void {
         const items = r.held.items;
-        if (r.o.json) {
+        if (r.o.json != null) {
             if (!first_group) try r.w.writeByte(',');
             try r.w.writeByte('[');
         }
@@ -527,7 +540,7 @@ const Run = struct {
         for (root_index..items.len) |n| {
             if (!ok[n] or find(parent, n) != root_index) continue;
             const h = items[n];
-            if (r.o.json) {
+            if (r.o.json != null) {
                 if (seen > 0) try r.w.writeByte(',');
                 try report.writeJson(r.w, .{ .path = h.path, .size = h.size, .info = h.info, .exif = h.exif });
             } else {
@@ -535,7 +548,7 @@ const Run = struct {
             }
             seen += 1;
         }
-        if (r.o.json) try r.w.writeByte(']') else try r.w.writeByte(if (r.o.nul) 0 else '\n');
+        if (r.o.json != null) try r.w.writeByte(']') else try r.w.writeByte(if (r.o.nul) 0 else '\n');
     }
 
     fn oomNull(r: *Run) ?phash.Hash {
@@ -743,10 +756,10 @@ fn writeFormatted(w: *Io.Writer, o: Options, fmt: []const u8, shown: []const u8,
 }
 
 fn writeMatch(w: *Io.Writer, o: Options, first: bool, shown: []const u8, size: u64, info: info_mod.Info, x: ?root.media.image.exif.Exif) Io.Writer.Error!void {
-    if (o.json) {
-        if (!first) try w.writeByte(',');
+    if (o.json != null) {
+        try root.pipeline.separate(w, o.json, first);
         try report.writeJson(w, .{ .path = shown, .size = size, .info = info, .exif = x });
-        return;
+        return root.pipeline.finish(w, o.json);
     }
     if (o.format_string) |fmt| return writeFormatted(w, o, fmt, shown, size, info, x);
     if (o.nul) {
@@ -760,7 +773,7 @@ fn writeMatch(w: *Io.Writer, o: Options, first: bool, shown: []const u8, size: u
 
 test "plain output hides control bytes, -0 keeps names exact, json is an object list" {
     const t = std.testing;
-    var buf: [512]u8 = undefined;
+    var buf: [1024]u8 = undefined;
     const i: info_mod.Info = .{ .format = .png, .width = 2, .height = 1 };
 
     var w = Io.Writer.fixed(&buf);
@@ -772,8 +785,8 @@ test "plain output hides control bytes, -0 keeps names exact, json is an object 
     try t.expectEqualStrings("a\nb\x00", w.buffered());
 
     w = Io.Writer.fixed(&buf);
-    try writeMatch(&w, .{ .json = true }, true, "x.png", 7, i, null);
-    try writeMatch(&w, .{ .json = true }, false, "y.png", 8, i, null);
+    try writeMatch(&w, .{ .json = .array }, true, "x.png", 7, i, null);
+    try writeMatch(&w, .{ .json = .array }, false, "y.png", 8, i, null);
     try t.expect(std.mem.startsWith(u8, w.buffered(), "{\"file\":\"x.png\""));
     try t.expect(std.mem.indexOf(u8, w.buffered(), "},{\"file\":\"y.png\"") != null);
 }

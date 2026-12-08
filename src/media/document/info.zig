@@ -3,6 +3,7 @@
 //! made by the file. Call it inside `isolate.run`.
 
 const std = @import("std");
+const pipeline = @import("../../pipeline.zig");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const core = @import("util_core");
@@ -129,6 +130,40 @@ pub fn date(arena: Allocator, s: []const u8) Allocator.Error![]const u8 {
     return out.items;
 }
 
+/// Seconds since 1970 of a date as `date` writes it. Null unless it has the
+/// time to the second and says which zone that is in.
+pub fn epoch(s: []const u8) ?i64 {
+    if (s.len < 20 or s[4] != '-' or s[7] != '-' or s[10] != ' ' or s[13] != ':' or s[16] != ':') return null;
+    const number = struct {
+        fn at(t: []const u8) ?i64 {
+            for (t) |c| if (!std.ascii.isDigit(c)) return null;
+            return std.fmt.parseInt(i64, t, 10) catch null;
+        }
+    }.at;
+    const year = number(s[0..4]) orelse return null;
+    const month = number(s[5..7]) orelse return null;
+    const day = number(s[8..10]) orelse return null;
+    const hour = number(s[11..13]) orelse return null;
+    const minute = number(s[14..16]) orelse return null;
+    const second = number(s[17..19]) orelse return null;
+    if (month < 1 or month > 12 or day < 1 or day > 31 or hour > 23 or minute > 59 or second > 60) return null;
+    var offset: i64 = 0;
+    const zone = s[19..];
+    if (!std.mem.eql(u8, zone, "Z")) {
+        if ((zone.len != 3 and zone.len != 6) or (zone[0] != '+' and zone[0] != '-')) return null;
+        offset = (number(zone[1..3]) orelse return null) * 3600;
+        if (zone.len == 6) offset += (number(zone[4..6]) orelse return null) * 60;
+        if (zone[0] == '-') offset = -offset;
+    }
+    // Days from the civil date, counting years from March.
+    const y = if (month <= 2) year - 1 else year;
+    const era = @divFloor(y, 400);
+    const of_era = y - era * 400;
+    const of_year = @divFloor(153 * (if (month > 2) month - 3 else month + 9) + 2, 5) + day - 1;
+    const days = era * 146097 + of_era * 365 + @divFloor(of_era, 4) - @divFloor(of_era, 100) + of_year - 719468;
+    return days * 86400 + hour * 3600 + minute * 60 + second - offset;
+}
+
 /// A name for common page sizes, or null.
 pub fn paperName(width: f64, height: f64) ?[]const u8 {
     const sizes = [_]struct { n: []const u8, w: f64, h: f64 }{
@@ -184,8 +219,8 @@ fn line(w: *Io.Writer, label: []const u8, value: []const u8) Io.Writer.Error!voi
 
 /// One JSON object.
 pub fn writeJson(w: *Io.Writer, path: []const u8, i: Info) Io.Writer.Error!void {
-    try w.writeAll("{\"path\":");
-    try core.json.writeString(w, path);
+    try w.writeByte('{');
+    try pipeline.writePath(w, path);
     try w.writeAll(",\"version\":");
     try core.json.writeString(w, i.version);
     try w.print(",\"pages\":{d},\"page_width\":{d:.2},\"page_height\":{d:.2},\"sizes_vary\":{}", .{ i.pages, i.page_width, i.page_height, i.sizes_vary });
@@ -193,6 +228,12 @@ pub fn writeJson(w: *Io.Writer, path: []const u8, i: Info) Io.Writer.Error!void 
         try w.writeAll(",\"" ++ name ++ "\":");
         const v: []const u8 = @field(i, name);
         if (v.len == 0) try w.writeAll("null") else try core.json.writeString(w, v);
+    }
+    inline for (.{ "created", "modified" }) |name| {
+        if (epoch(@field(i, name))) |seconds|
+            try w.print(",\"" ++ name ++ "_epoch\":{d}", .{seconds})
+        else
+            try w.writeAll(",\"" ++ name ++ "_epoch\":null");
     }
     try w.print(",\"encrypted\":{},\"damaged\":{},\"tagged\":{},\"bookmarks\":{d},\"attachments\":{d},\"form_fields\":{d},\"signatures\":{d},\"size\":{d}}}", .{ i.encrypted, i.repaired, i.tagged, i.bookmarks, i.attachments, i.form_fields, i.signatures, i.size });
 }
@@ -207,6 +248,16 @@ test "PDF dates" {
     try t.expectEqualStrings("2026-11", try date(a, "D:202611"));
     try t.expectEqualStrings("yesterday", try date(a, "yesterday"));
     try t.expectEqualStrings("D:xx", try date(a, "D:xx"));
+}
+
+test "dates as seconds" {
+    const t = std.testing;
+    try t.expectEqual(@as(?i64, 0), epoch("1970-01-01 00:00:00Z"));
+    try t.expectEqual(@as(?i64, 951868800), epoch("2000-03-01 00:00:00Z"));
+    try t.expectEqual(@as(?i64, 18000), epoch("1970-01-01 00:00:00-05:00"));
+    try t.expectEqual(@as(?i64, null), epoch("2026-11-27 12:30:05"));
+    try t.expectEqual(@as(?i64, null), epoch("2026-11"));
+    try t.expectEqual(@as(?i64, null), epoch("yesterday, about noon"));
 }
 
 test "paper names ignore orientation" {

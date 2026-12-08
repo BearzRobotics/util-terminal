@@ -29,6 +29,7 @@ const help_text =
     \\  -d, --output-dir=DIR    write copies into DIR
     \\  -S, --suffix=TEXT       name suffix (default -resized)
     \\  -f, --force             replace files that exist
+    \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
     \\      --version       output version information and exit
     \\
@@ -52,7 +53,9 @@ pub fn main(ctx: cli.Context) u8 {
     var out_dir: ?[]const u8 = null;
     var suffix: []const u8 = "-resized";
     var force = false;
+    var json_in = false;
     var p = getopt.Parser.init(ctx, "W:H:p:eo:d:S:f", &.{
+        .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "width", .arg = .required, .id = 'W' },
         .{ .name = "height", .arg = .required, .id = 'H' },
         .{ .name = "percent", .arg = .required, .id = 'p' },
@@ -68,6 +71,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
+            root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "iresize (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'W' => width = number(ctx, o.arg.?, max_side) orelse return 2,
@@ -90,7 +94,12 @@ pub fn main(ctx: cli.Context) u8 {
             else => unreachable,
         },
     };
-    const operands = p.operands.items;
+    var named: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer named.deinit();
+    const operands = switch (root.pipeline.operands(ctx, named.allocator(), p.operands.items, json_in, .{ .changes_files = true })) {
+        .files => |list| list,
+        .exit => |code| return code,
+    };
     if (operands.len == 0) {
         getopt.usageError(ctx, "missing file operand", .{});
         return 2;

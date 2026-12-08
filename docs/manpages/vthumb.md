@@ -32,6 +32,9 @@ Frames come from **ffmpeg**, and the length of the video from **ffprobe** (both 
 -o FILE, --output=FILE
 : Write FILE instead of standard output. An existing file is replaced.
 
+--json-in
+: Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
+
 --help, --version
 : Display help or version information and exit.
 

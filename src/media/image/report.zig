@@ -4,6 +4,7 @@
 //! block iinfo prints.
 
 const std = @import("std");
+const pipeline = @import("../../pipeline.zig");
 const Io = std.Io;
 const json = @import("util_core").json;
 const info_mod = @import("info.zig");
@@ -24,6 +25,8 @@ pub fn writeJson(w: *Io.Writer, f: File) Io.Writer.Error!void {
     const i = f.info;
     try w.writeAll("{\"file\":");
     try json.writeString(w, f.path);
+    try w.writeByte(',');
+    try pipeline.writePath(w, f.path);
     try w.print(",\"format\":\"{s}\",\"width\":{d},\"height\":{d},\"pixels\":{d},\"color\":", .{ i.format.name(), i.width, i.height, i.pixels() });
     try json.writeOptString(w, i.color);
     try w.writeAll(",\"bits_per_pixel\":");
