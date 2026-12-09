@@ -76,5 +76,7 @@ for d in data/structured/*.json; do
   done
 done
 
+if [ -z "$p" ]; then testdata/check-structured.sh "$bin" || fail=1; fi
+
 [ $fail = 0 ] && echo "all test files read as expected"
 exit $fail
