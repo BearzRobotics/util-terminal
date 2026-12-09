@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- `vplay` and `vview` print the controls (Space, q, Esc) on the bottom row, under the picture.
+
+- `vplay` and `vview`: frames no longer flash (two image ids are used in turn, so a picture is always on screen), and the default frame width is 960 pixels instead of 640; `--width` changes it.
 
 - `vplay` and `vview`: the picture is centred with black around it, and the opening frames are no longer skipped while ffmpeg starts.
 - `iview`, `vview`, `aview` and `pview`: **y** copies the file's path, **P** quits and prints it, **F2** renames, **F8** moves to the trash. `fm` has **y** and **P** too, and renames and trashes from its full view.

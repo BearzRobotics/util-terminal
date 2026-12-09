@@ -14,7 +14,7 @@ As part of the multicall binary: `util-terminal vplay [OPTIONS] ...`. The standa
 
 **vplay** shows a video in the terminal. In a terminal without the Kitty graphics protocol, and inside tmux or screen, each frame is made of characters, two pixels to a cell; what follows about sending and waiting applies to the Kitty protocol. ffprobe reads the size and frame rate, and **ffmpeg** (a child process, so the file is never parsed by this program) decodes, scales and converts the frames to raw RGBA on a pipe. Each frame is sent to the terminal as raw pixels under one image id, replacing the one before, and is followed by a question the terminal answers in order; the answer says the frame has been taken, so the player never runs ahead of the terminal. A frame that is a whole frame late when its turn comes is dropped, so the picture keeps its time. The video is shown on the alternate screen, which is restored when it ends.
 
-Raw pixels are used because they need no decoding in the terminal; PNG frames would make some terminals decode each frame in a separate process. The default frame width of 640 pixels is a compromise; **test bench** shows what your terminal can take, and **--width** changes it.
+Raw pixels are used because they need no decoding in the terminal; PNG frames would make some terminals decode each frame in a separate process. The default frame width of 960 pixels is a compromise; **test bench** shows what your terminal can take, and **--width** changes it.
 
 There is **no sound** yet. The picture is shown at the size that fits the terminal, keeping the aspect ratio; the terminal scales the frames up to it.
 
@@ -24,7 +24,7 @@ There is **no sound** yet. The picture is shown at the size that fits the termin
 : `auto` (default), `kitty` or `ansi` (characters).
 
 -w PX, --width=PX
-: The widest frame sent, in pixels (16-7680, default 640). A larger frame is sharper and slower to send.
+: The widest frame sent, in pixels (16-7680, default 960). A larger frame is sharper and slower to send.
 
 -r N, --fps=N
 : Frames per second to show (1-60). Default: the video's own rate, but at most 30.

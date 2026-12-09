@@ -36,7 +36,7 @@ pub const Cells = struct { cols: u32, rows: u32, cell_width: u32, cell_height: u
 /// Largest frame width tried when the user does not say. Chosen for what
 /// terminals take (see `test bench`); a bigger frame is smoother in detail but
 /// slower to send.
-pub const default_max_width: u32 = 640;
+pub const default_max_width: u32 = 960;
 
 /// Fit a `video_w` x `video_h` picture to the terminal's cells (one row stays
 /// free for the cursor line), then cap the frame size at `max_width` pixels

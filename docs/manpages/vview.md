@@ -36,7 +36,7 @@ Keys: **j**/**k** or the arrow keys move; **PgUp**/**PgDn** page; **g**/**G** or
 : Read the JSON array written by `vinfo --json` or `vgrep --json` from standard input.
 
 -w PX, --width=PX
-: The widest frame sent when playing, in pixels (16-7680, default 640). See vplay(1).
+: The widest frame sent when playing, in pixels (16-7680, default 960). See vplay(1).
 
 -t MS, --timeout=MS
 : Longest silence to wait for the terminal (1-60000, default 500).

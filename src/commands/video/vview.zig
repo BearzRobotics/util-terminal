@@ -34,7 +34,7 @@ const help_text =
     \\  -0, --null          names on standard input end with NUL, not newline
     \\      --from-json     read the JSON array that vinfo or vgrep --json
     \\                        writes from standard input (nothing is probed)
-    \\  -w, --width=PX      widest frame sent when playing (default 640)
+    \\  -w, --width=PX      widest frame sent when playing (default 960)
     \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
     \\                        (1-60000, default 500)
     \\      --json-in       take the files from JSON records on standard input

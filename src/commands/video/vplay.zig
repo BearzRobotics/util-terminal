@@ -27,7 +27,7 @@ const help_text =
     \\Play a video in the terminal: with Kitty graphics, else made of characters.
     \\Needs ffprobe and ffmpeg from FFmpeg. There is no sound yet.
     \\
-    \\  -w, --width=PX      widest frame sent, in pixels (default 640); larger
+    \\  -w, --width=PX      widest frame sent, in pixels (default 960); larger
     \\                        frames look sharper and are slower to send
     \\  -r, --fps=N         frames per second to show (default: the video's own,
     \\                        at most 30; at most 60)
@@ -233,6 +233,13 @@ fn commandIn(bytes: []const u8) Command {
     return command;
 }
 
+/// The keys, on the last row under the picture, in grey on black.
+fn showControls(session: *Session, paused: bool) void {
+    session.write("\x1b[999;1H\x1b[48;2;0;0;0m\x1b[38;2;160;160;160m\x1b[2K") catch return;
+    session.write(if (paused) " Paused    Space resume    q or Esc quit" else " Space pause    q or Esc quit") catch return;
+    session.write("\x1b[0m") catch {};
+}
+
 fn nowMs(io: Io, since: Io.Timestamp) f64 {
     return @as(f64, @floatFromInt(since.durationTo(Io.Timestamp.now(io, .awake)).toNanoseconds())) / 1e6;
 }
@@ -271,14 +278,22 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
     // shows there.
     session.write(if (alt_screen) "\x1b[?1049h\x1b[?25l" else "\x1b[?25l") catch return .io;
     session.write("\x1b[48;2;0;0;0m\x1b[2J\x1b[H\x1b[0m") catch return .io;
+    if (characters == null) showControls(session, false);
     defer {
         var b: [128]u8 = undefined;
         var w = Io.Writer.fixed(&b);
-        if (characters == null) kitty.writeDeleteImage(&w, picture_id, true, .none) catch {};
+        if (characters == null) {
+            kitty.writeDeleteImage(&w, picture_id, true, .none) catch {};
+            kitty.writeDeleteImage(&w, picture_id +% 1, true, .none) catch {};
+        }
         session.write(w.buffered()) catch {};
         session.write(if (alt_screen) "\x1b[?25h\x1b[?1049l" else "\x1b[2J\x1b[H") catch {};
     }
 
+    // Two image ids, used in turn: the next frame is complete under one id
+    // before the other is deleted, so that no moment shows no picture (a
+    // terminal may take a picture away while its replacement is still arriving).
+    var flip = false;
     var outcome: Outcome = .ok;
     var round: u32 = 0;
     while (true) : (round += 1) {
@@ -328,6 +343,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
             typed.len = 0;
             if (command == .pause) {
                 const t_pause = Io.Timestamp.now(ctx.io, .awake);
+                showControls(session, true);
                 while (true) {
                     const m = session.read(&key, 200) catch |e| switch (e) {
                         error.Interrupted => {
@@ -343,6 +359,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
                     if (command != .none) break;
                 }
                 paused_ms += nowMs(ctx.io, t_pause);
+                showControls(session, false);
             }
             if (command == .quit) {
                 ended_by_key = true;
@@ -389,12 +406,12 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
                 .height = lay.height,
                 .columns = lay.side.columns,
                 .rows = lay.side.rows,
-                .id = picture_id,
+                .id = if (flip) picture_id +% 1 else picture_id,
                 .keep_cursor = true,
                 .quiet = false,
                 .report_errors = true,
             }) catch return .failed;
-            const answer = kg.exchangeKeeping(session, req.written(), o, picture_id, null, &reply_buf, &typed) catch |e| {
+            const answer = kg.exchangeKeeping(session, req.written(), o, if (flip) picture_id +% 1 else picture_id, null, &reply_buf, &typed) catch |e| {
                 outcome = if (e == error.Interrupted) .interrupted else .io;
                 break :frame_loop;
             };
@@ -403,6 +420,11 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
                 outcome = .refused;
                 break :frame_loop;
             };
+            var gone: [64]u8 = undefined;
+            var gw = Io.Writer.fixed(&gone);
+            kitty.writeDeleteImage(&gw, if (flip) picture_id else picture_id +% 1, true, .none) catch {};
+            session.write(gw.buffered()) catch {};
+            flip = !flip;
             stats.shown += 1;
             n += 1;
         }
