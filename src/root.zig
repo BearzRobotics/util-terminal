@@ -86,6 +86,7 @@ pub const media = struct {
         pub const print = @import("media/document/print.zig");
         pub const marks = @import("media/document/marks.zig");
         pub const notes = @import("media/document/notes.zig");
+        pub const words = @import("media/document/words.zig");
         pub const from_images = @import("media/document/from_images.zig");
         pub const raster = @import("media/document/raster.zig");
         pub const text = @import("media/document/text.zig");

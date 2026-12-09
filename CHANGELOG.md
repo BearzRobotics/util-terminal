@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `pview`: highlighting chooses words with the keyboard and keeps to its column, and **x** puts a box anywhere on the page.
 - EPUB books: `pinfo`, `pgrep` and `pcat` read them, with chapters in place of pages (decision 0015).
 - WebP, interlaced PNG and CMYK JPEG are shown, decoded by `ffmpeg` when it is installed.
 - `fm`: opening a picture, or any file with the preview on, fills the screen, and the arrows go through the folder.

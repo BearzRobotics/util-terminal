@@ -24,7 +24,13 @@ The document is parsed in child processes (decision 0009). Search ignores the ca
 
 ## Highlights and notes
 
-**h** highlights and **a** attaches a note. During a search they act on the current match. Otherwise they first let lines be chosen: Up and Down move, Space starts stretching the choice, **h** or **a** finishes and Esc gives up. Dragging the mouse over lines chooses them too. A choice stays on one page. On a page without text, **a** makes a note on the page as a whole.
+**h** highlights and **a** attaches a note. During a search they act on the current match. Otherwise a cursor appears, to choose with, much as in a terminal's copy mode:
+
+- On a page shown as a picture the cursor goes from word to word: Left and Right (also **h**, **l**, **b**, **w**) along the text, Up and Down (**k**, **j**) within the column, Home and End (**0**, **$**) to the ends of the line. **v** or Space starts a selection, **V** takes whole lines, and **Enter** or **y** highlights (**a** adds a note). Columns are found from where the words lie, which can guess wrong.
+- **x** changes to a box that goes anywhere on the page, whatever its text: for scans, figures and pages whose text is jumbled. The arrows move it a cell at a time (**H**, **J**, **K**, **L** five), **v** fixes a corner and the arrows then stretch it. A page without text starts with the box.
+- Shown as text, Up and Down choose whole lines.
+
+Esc or **q** gives up. Dragging the mouse chooses words (lines, as text). A choice stays on one page.
 
 **l** lists the highlights and notes: Enter goes to one, **e** edits its note and **d** deletes it. A highlight with a note has an orange tab in the margin (in page pictures).
 
@@ -104,7 +110,7 @@ As for pinfo(1). Control characters in the document are shown as `?`, so a file 
 - A page is drawn when turned to; a complex one takes a moment.
 - Alt keys need a terminal that sends them as an escape prefix.
 - Character widths come from a short table, so some scripts may not line up.
-- Whole lines or a search match are highlighted, not any range of words; one colour.
+- Highlights have one colour.
 - No copying within pview; use Shift with the mouse to use the terminal's selection.
 - Notes cannot be saved into an encrypted or damaged PDF; they stay in the notes file.
 - Saving into a signed PDF adds to it after the signature, which a reader may report.

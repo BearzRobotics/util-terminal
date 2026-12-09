@@ -16,6 +16,8 @@ As part of the multicall binary: `util-terminal pgrep [OPTIONS] ...`. The standa
 
 Each file is parsed in a child process (decision 0009).
 
+EPUB books are searched too: the number printed is the chapter, a line is a paragraph, and the JSON label is the chapter title. **-r** includes `.epub` files.
+
 # OPTIONS
 
 -E, --extended-regexp

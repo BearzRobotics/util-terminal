@@ -18,6 +18,8 @@ On a terminal with Kitty, iTerm2 or Sixel graphics, pages are drawn as pictures,
 
 Each file is parsed, and each page drawn, in a child process (decision 0009).
 
+EPUB books are printed too, always as text, with chapters in place of pages (also for **-p**).
+
 # OPTIONS
 
 -p, --pages=RANGE

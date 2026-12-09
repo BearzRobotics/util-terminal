@@ -12,6 +12,7 @@ const root = @import("../../root.zig");
 const document = root.media.document;
 const match_marks = document.marks;
 const notes = document.notes;
+const words_mod = document.words;
 const keys = root.tui.input;
 const Screen = root.tui.screen.Screen;
 const size_mod = root.terminal.size;
@@ -103,6 +104,7 @@ const key_help =
     \\c                 continuous scrolling on or off
     \\b                 bookmarks
     \\h  a  l           highlight, note, list of notes
+    \\  choosing:       arrows or hjkl, v select, V lines, x box, Enter
     \\Ctrl-O            open        q     quit
 ;
 
@@ -132,14 +134,39 @@ const max_blocks = 16;
 /// Most pages on screen, and so held, at once.
 const max_slots = 6;
 
-/// Lines of one page being chosen, to highlight or to note.
+/// What is being chosen on one page, to highlight or to note. On a drawn page
+/// the cursor goes from word to word; shown as text, from line to line. Or a
+/// box is put anywhere on a drawn page, whatever its text.
 const Selection = struct {
     page: usize,
-    cursor: usize,
+    cursor: usize = 0,
     /// The other end, once the choice is being stretched.
     anchor: ?usize = null,
+    /// Whole lines, of words.
+    linewise: bool = false,
+    box: ?Box = null,
     /// What Enter does.
     intent: enum { highlight, note } = .highlight,
+};
+
+/// The box cursor, and where its other corner was put.
+const Box = struct {
+    at: notes.Rect,
+    anchor: ?notes.Rect = null,
+
+    fn area(b: Box) notes.Rect {
+        const o = b.anchor orelse return b.at;
+        return .{ .x0 = @min(o.x0, b.at.x0), .y0 = @min(o.y0, b.at.y0), .x1 = @max(o.x1, b.at.x1), .y1 = @max(o.y1, b.at.y1) };
+    }
+
+    /// Move by (dx, dy), keeping the size and staying on the page.
+    fn move(b: *Box, dx: f32, dy: f32) void {
+        const w = b.at.x1 - b.at.x0;
+        const h = b.at.y1 - b.at.y0;
+        const x = std.math.clamp(b.at.x0 + dx, 0, @max(0, 1 - w));
+        const y = std.math.clamp(b.at.y0 + dy, 0, @max(0, 1 - h));
+        b.at = .{ .x0 = x, .y0 = y, .x1 = @min(1, x + w), .y1 = @min(1, y + h) };
+    }
 };
 
 /// A row of the list of notes.
@@ -245,6 +272,7 @@ const App = struct {
     /// By page, once asked for: the marks in the PDF, and the lines.
     in_pdf: []?[]const notes.Mark = &.{},
     line_cache: []?[]const notes.Line = &.{},
+    word_cache: []?[]const words_mod.Word = &.{},
     select: ?Selection = null,
     /// Where the mouse button went down, on a line of a page.
     pressed: ?Selection = null,
@@ -314,9 +342,15 @@ const App = struct {
                     return a.message("Open", "out of memory", .{});
                 };
                 @memset(line_cache, null);
+                const word_cache = arena.allocator().alloc(?[]const words_mod.Word, d.page_count) catch {
+                    arena.deinit();
+                    return a.message("Open", "out of memory", .{});
+                };
+                @memset(word_cache, null);
                 a.arena.deinit();
                 a.in_pdf = in_pdf;
                 a.line_cache = line_cache;
+                a.word_cache = word_cache;
                 a.texts = texts;
                 a.arena = arena;
                 a.doc = d;
@@ -485,6 +519,62 @@ const App = struct {
         return l;
     }
 
+    fn wordsOf(a: *App, page: usize) []const words_mod.Word {
+        if (page >= a.word_cache.len) return &.{};
+        if (a.word_cache[page]) |w| return w;
+        const w = words_mod.pageWords(a.ctx.gpa, a.arena.allocator(), a.bytes, a.password.get(), page) catch return &.{};
+        a.word_cache[page] = w;
+        return w;
+    }
+
+    /// The first and last of what is chosen.
+    fn chosenSpan(a: *App, sel: Selection) [2]usize {
+        const other = sel.anchor orelse sel.cursor;
+        var span = [2]usize{ @min(other, sel.cursor), @max(other, sel.cursor) };
+        if (sel.linewise and a.mode != .text) {
+            const words = a.wordsOf(sel.page);
+            if (span[1] < words.len) span = .{ words_mod.lineStart(words, span[0]), words_mod.lineEnd(words, span[1]) };
+        }
+        return span;
+    }
+
+    /// The places of what is chosen, one for each line, and its text.
+    fn chosen(a: *App, sel: Selection, arena: std.mem.Allocator, rects: *std.ArrayList(notes.Rect), quote: *std.ArrayList(u8)) !void {
+        if (sel.box) |b| return rects.append(arena, b.area());
+        const span = a.chosenSpan(sel);
+        if (a.mode == .text) {
+            const lines = a.linesOf(sel.page);
+            for (span[0]..span[1] + 1) |i| {
+                if (i >= lines.len or rects.items.len == notes.max_rects) break;
+                const r = lines[i].rect orelse continue;
+                try rects.append(arena, r);
+                if (quote.items.len + lines[i].text.len < notes.max_text) {
+                    if (quote.items.len > 0) try quote.append(arena, ' ');
+                    try quote.appendSlice(arena, lines[i].text);
+                }
+            }
+            return;
+        }
+        const words = a.wordsOf(sel.page);
+        var line: ?u32 = null;
+        for (span[0]..span[1] + 1) |i| {
+            if (i >= words.len) break;
+            const word = words[i];
+            if (line == word.line) {
+                const r = &rects.items[rects.items.len - 1];
+                r.* = .{ .x0 = @min(r.x0, word.rect.x0), .y0 = @min(r.y0, word.rect.y0), .x1 = @max(r.x1, word.rect.x1), .y1 = @max(r.y1, word.rect.y1) };
+            } else {
+                if (rects.items.len == notes.max_rects) break;
+                try rects.append(arena, word.rect);
+                line = word.line;
+            }
+            if (quote.items.len + word.text.len < notes.max_text) {
+                if (quote.items.len > 0) try quote.append(arena, ' ');
+                try quote.appendSlice(arena, word.text);
+            }
+        }
+    }
+
     fn marksInPdf(a: *App, page: usize) []const notes.Mark {
         if (page >= a.in_pdf.len) return &.{};
         if (a.in_pdf[page]) |m| return m;
@@ -500,6 +590,8 @@ const App = struct {
             h.update(std.mem.asBytes(&sel.cursor));
             const anchor = sel.anchor orelse sel.cursor;
             h.update(std.mem.asBytes(&anchor));
+            h.update(&.{@intFromBool(sel.linewise)});
+            if (sel.box) |b| h.update(std.mem.asBytes(&b.area()));
         };
         return h.final();
     }
@@ -525,25 +617,40 @@ const App = struct {
         }
         const sel = a.select orelse return;
         if (sel.page != page) return;
-        const lines = a.linesOf(page);
-        const anchor = sel.anchor orelse sel.cursor;
-        for (@min(anchor, sel.cursor)..@max(anchor, sel.cursor) + 1) |i| {
-            if (i >= lines.len) break;
-            if (lines[i].rect) |r| notes.paint(rgba, width, height, &.{r}, .cursor);
-        }
+        var arena: std.heap.ArenaAllocator = .init(a.ctx.gpa);
+        defer arena.deinit();
+        var rects: std.ArrayList(notes.Rect) = .empty;
+        var quote: std.ArrayList(u8) = .empty;
+        a.chosen(sel, arena.allocator(), &rects, &quote) catch return;
+        notes.paint(rgba, width, height, rects.items, .cursor);
+    }
+
+    /// The rows of its page that a place takes.
+    fn rowsOfRect(a: *App, page: usize, r: notes.Rect) [2]usize {
+        const picture = a.slotFor(page).drawn orelse return .{ 0, 0 };
+        const h: f32 = @floatFromInt(picture.height);
+        const y0: usize = @intFromFloat(r.y0 * h);
+        const y1: usize = @intFromFloat(r.y1 * h);
+        return .{ y0 / a.cell_height, (y1 -| 1) / a.cell_height };
     }
 
     /// The rows of its page that line `i` takes.
     fn rowsOfLine(a: *App, page: usize, i: usize) [2]usize {
         if (a.mode == .text) return .{ i, i };
         const lines = a.linesOf(page);
-        const picture = a.slotFor(page).drawn orelse return .{ 0, 0 };
         if (i >= lines.len) return .{ 0, 0 };
-        const r = lines[i].rect orelse return .{ 0, 0 };
-        const h: f32 = @floatFromInt(picture.height);
-        const y0: usize = @intFromFloat(r.y0 * h);
-        const y1: usize = @intFromFloat(r.y1 * h);
-        return .{ y0 / a.cell_height, (y1 -| 1) / a.cell_height };
+        return a.rowsOfRect(page, lines[i].rect orelse return .{ 0, 0 });
+    }
+
+    /// Bring what the cursor is on into view.
+    fn showCursor(a: *App) void {
+        const sel = a.select orelse return;
+        const rows = if (sel.box) |b| a.rowsOfRect(sel.page, b.at) else if (a.mode == .text) .{ sel.cursor, sel.cursor } else blk: {
+            const words = a.wordsOf(sel.page);
+            if (sel.cursor >= words.len) return;
+            break :blk a.rowsOfRect(sel.page, words[sel.cursor].rect);
+        };
+        a.ensureVisible(sel.page, rows[0], rows[1]);
     }
 
     /// Scroll, if need be, so that rows `first` to `last` of `page` show.
@@ -571,24 +678,57 @@ const App = struct {
         return null;
     }
 
-    /// Highlight, or note: the current match of a search, else choose lines.
+    /// Highlight, or note: the current match of a search, else choose.
     fn beginMark(a: *App, with_note: bool) void {
         if (a.doc == null or a.pageCount() == 0) return;
         if (a.select != null) return a.finishSelection(with_note);
         if (a.marking and a.match_line != null) return a.markMatch(with_note);
-        // The first line on screen.
+        var sel: Selection = .{ .page = a.pageInView(), .intent = if (with_note) .note else .highlight };
+        // The first line or word on screen.
         for (a.parts[0..a.parts_len]) |part| {
-            const lines = a.linesOf(part.page);
-            for (lines, 0..) |l, i| {
-                if (l.rect == null) continue;
-                const rows = a.rowsOfLine(part.page, i);
+            sel.page = part.page;
+            if (a.mode == .text) {
+                for (a.linesOf(part.page), 0..) |l, i| {
+                    if (l.rect == null or i < part.first or i >= part.first + part.rows) continue;
+                    sel.cursor = i;
+                    a.select = sel;
+                    return;
+                }
+            } else for (a.wordsOf(part.page), 0..) |word, i| {
+                const rows = a.rowsOfRect(part.page, word.rect);
                 if (rows[0] < part.first or rows[1] >= part.first + part.rows) continue;
-                a.select = .{ .page = part.page, .cursor = i, .intent = if (with_note) .note else .highlight };
+                sel.cursor = i;
+                a.select = sel;
                 return;
             }
         }
-        if (!with_note) return a.note("no text to highlight here; a makes a note on the page", .{});
-        a.askNote(.{ .page = @intCast(a.pageInView()), .rects = &.{} });
+        if (with_note) return a.askNote(.{ .page = @intCast(a.pageInView()), .rects = &.{} });
+        // No text to go by: a box can still be put anywhere on a picture.
+        if (a.mode == .text) return a.note("no text to highlight here", .{});
+        sel.page = a.pageInView();
+        sel.box = a.newBox(sel);
+        a.select = sel;
+    }
+
+    /// A box two cells wide and one high: where the word cursor is, else in
+    /// the middle of what shows.
+    fn newBox(a: *App, sel: Selection) ?Box {
+        const picture = a.slotFor(sel.page).drawn orelse return null;
+        const w = @as(f32, @floatFromInt(2 * a.cell_width)) / @as(f32, @floatFromInt(picture.width));
+        const h = @as(f32, @floatFromInt(a.cell_height)) / @as(f32, @floatFromInt(picture.height));
+        var x: f32 = 0.5;
+        var y: f32 = 0.5;
+        for (a.parts[0..a.parts_len]) |part| if (part.page == sel.page) {
+            y = (@as(f32, @floatFromInt(part.first)) + @as(f32, @floatFromInt(part.rows)) / 2) * h;
+        };
+        const words = a.wordsOf(sel.page);
+        if (sel.cursor < words.len) {
+            x = words[sel.cursor].rect.x0;
+            y = words[sel.cursor].rect.y0;
+        }
+        var box: Box = .{ .at = .{ .x0 = 0, .y0 = 0, .x1 = @min(w, 1), .y1 = @min(h, 1) } };
+        box.move(x, y);
+        return box;
     }
 
     fn markMatch(a: *App, with_note: bool) void {
@@ -611,18 +751,10 @@ const App = struct {
     fn finishSelection(a: *App, with_note: bool) void {
         const sel = a.select orelse return;
         a.select = null;
-        const lines = a.linesOf(sel.page);
-        const anchor = sel.anchor orelse sel.cursor;
         const arena = a.marks_arena.allocator();
         var rects: std.ArrayList(notes.Rect) = .empty;
         var quote: std.ArrayList(u8) = .empty;
-        for (@min(anchor, sel.cursor)..@max(anchor, sel.cursor) + 1) |i| {
-            if (i >= lines.len or rects.items.len == notes.max_rects) break;
-            const r = lines[i].rect orelse continue;
-            rects.append(arena, r) catch return;
-            if (quote.items.len > 0) quote.append(arena, ' ') catch return;
-            if (quote.items.len + lines[i].text.len <= notes.max_text) quote.appendSlice(arena, lines[i].text) catch return;
-        }
+        a.chosen(sel, arena, &rects, &quote) catch return;
         if (rects.items.len == 0) return;
         const mark: notes.Mark = .{ .page = @intCast(sel.page), .rects = rects.items, .quote = quote.items };
         if (with_note) a.askNote(mark) else a.addMark(mark);
@@ -640,29 +772,18 @@ const App = struct {
         if (a.saveNotes()) a.note("{s} on page {d}", .{ if (mark.note.len > 0) "noted" else "highlighted", mark.page + 1 });
     }
 
+    /// Keys while choosing, much as in a terminal's copy mode.
     fn selectionKey(a: *App, key: keys.Key) bool {
-        var sel = a.select orelse return false;
-        const down = switch (key) {
-            .down => true,
-            .up => false,
-            .char => |c| switch (c) {
-                'j' => true,
-                'k' => false,
-                ' ' => {
-                    a.select.?.anchor = if (sel.anchor == null) sel.cursor else null;
-                    return true;
-                },
-                'h' => {
-                    a.finishSelection(false);
-                    return true;
-                },
-                'a' => {
-                    a.finishSelection(true);
-                    return true;
-                },
-                'q' => return false,
-                else => return true,
-            },
+        const sel = &(a.select orelse return false);
+        const Way = enum { left, right, up, down, start, end };
+        var far: f32 = 1;
+        const way: Way = switch (key) {
+            .left => .left,
+            .right => .right,
+            .up => .up,
+            .down => .down,
+            .home => .start,
+            .end => .end,
             .enter => {
                 a.finishSelection(sel.intent == .note);
                 return true;
@@ -671,25 +792,92 @@ const App = struct {
                 a.select = null;
                 return true;
             },
+            .char => |c| blk: {
+                if (c == 'H' or c == 'J' or c == 'K' or c == 'L') far = 5;
+                switch (c) {
+                    'h', 'b', 'H' => break :blk .left,
+                    'l', 'w', 'L' => break :blk .right,
+                    'k', 'K' => break :blk .up,
+                    'j', 'J' => break :blk .down,
+                    '0' => break :blk .start,
+                    '$' => break :blk .end,
+                    'y' => a.finishSelection(sel.intent == .note),
+                    'a' => a.finishSelection(true),
+                    'q' => a.select = null,
+                    'v', ' ' => if (sel.box) |*b| {
+                        b.anchor = if (b.anchor == null) b.at else null;
+                    } else {
+                        sel.anchor = if (sel.anchor == null) sel.cursor else null;
+                        sel.linewise = false;
+                    },
+                    'V' => if (sel.box == null) {
+                        sel.linewise = !sel.linewise;
+                        sel.anchor = if (sel.linewise) sel.anchor orelse sel.cursor else null;
+                    },
+                    'x' => if (a.mode == .text) {
+                        a.note("a box needs the page as a picture (p or w)", .{});
+                    } else if (sel.box == null) {
+                        sel.box = a.newBox(sel.*);
+                        sel.anchor = null;
+                        a.showCursor();
+                    } else if (a.wordsOf(sel.page).len > 0) {
+                        sel.box = null;
+                        a.showCursor();
+                    },
+                    else => {},
+                }
+                return true;
+            },
             else => return false,
         };
-        const next = if (down) a.lineFrom(sel.page, sel.cursor + 1, true) else if (sel.cursor > 0) a.lineFrom(sel.page, sel.cursor - 1, false) else null;
+
+        if (sel.box) |*b| {
+            const picture = a.slotFor(sel.page).drawn orelse return true;
+            const dx = far * @as(f32, @floatFromInt(a.cell_width)) / @as(f32, @floatFromInt(picture.width));
+            const dy = far * @as(f32, @floatFromInt(a.cell_height)) / @as(f32, @floatFromInt(picture.height));
+            switch (way) {
+                .left => b.move(-dx, 0),
+                .right => b.move(dx, 0),
+                .up => b.move(0, -dy),
+                .down => b.move(0, dy),
+                .start => b.move(-1, 0),
+                .end => b.move(1, 0),
+            }
+            a.showCursor();
+            return true;
+        }
+
+        const text = a.mode == .text;
+        const words = if (text) &.{} else a.wordsOf(sel.page);
+        const next: ?usize = switch (way) {
+            .up, .down => if (text)
+                (if (way == .down) a.lineFrom(sel.page, sel.cursor + 1, true) else if (sel.cursor > 0) a.lineFrom(sel.page, sel.cursor - 1, false) else null)
+            else if (sel.cursor < words.len)
+                words_mod.vertical(words, sel.cursor, way == .down, (words[sel.cursor].rect.x0 + words[sel.cursor].rect.x1) / 2)
+            else
+                null,
+            .left => if (!text and sel.cursor > 0) sel.cursor - 1 else null,
+            .right => if (!text and sel.cursor + 1 < words.len) sel.cursor + 1 else null,
+            .start => if (!text and sel.cursor < words.len) words_mod.lineStart(words, sel.cursor) else null,
+            .end => if (!text and sel.cursor < words.len) words_mod.lineEnd(words, sel.cursor) else null,
+        };
         if (next) |i| {
             sel.cursor = i;
-        } else if (sel.anchor == null) {
+        } else if (sel.anchor == null and way != .start and way != .end) {
             // On to the neighbouring page; a mark stays on one page.
+            const down = way == .down or way == .right;
             if (down and sel.page + 1 < a.pageCount()) {
-                if (a.lineFrom(sel.page + 1, 0, true)) |i| sel = .{ .page = sel.page + 1, .cursor = i, .intent = sel.intent };
+                const first = if (text) a.lineFrom(sel.page + 1, 0, true) else if (a.wordsOf(sel.page + 1).len > 0) @as(?usize, 0) else null;
+                if (first) |i| sel.* = .{ .page = sel.page + 1, .cursor = i, .intent = sel.intent };
             } else if (!down and sel.page > 0) {
-                const count = a.linesOf(sel.page - 1).len;
-                if (count > 0) if (a.lineFrom(sel.page - 1, count - 1, false)) |i| {
-                    sel = .{ .page = sel.page - 1, .cursor = i, .intent = sel.intent };
-                };
+                const count = if (text) a.linesOf(sel.page - 1).len else a.wordsOf(sel.page - 1).len;
+                if (count > 0) {
+                    const last = if (text) a.lineFrom(sel.page - 1, count - 1, false) else count - 1;
+                    if (last) |i| sel.* = .{ .page = sel.page - 1, .cursor = i, .intent = sel.intent };
+                }
             }
         }
-        a.select = sel;
-        const rows = a.rowsOfLine(sel.page, sel.cursor);
-        a.ensureVisible(sel.page, rows[0], rows[1]);
+        a.showCursor();
         return true;
     }
 
@@ -709,6 +897,10 @@ const App = struct {
             const fx = (@as(f32, @floatFromInt(x -| area.x)) + 0.5) * @as(f32, @floatFromInt(a.cell_width)) / @as(f32, @floatFromInt(picture.width));
             const fy = (@as(f32, @floatFromInt(row)) + 0.5) * @as(f32, @floatFromInt(a.cell_height)) / @as(f32, @floatFromInt(picture.height));
             const reach = @as(f32, @floatFromInt(a.cell_height)) / @as(f32, @floatFromInt(picture.height));
+            if (a.mode != .text) {
+                const i = words_mod.nearest(a.wordsOf(part.page), fx, fy, reach) orelse return null;
+                return .{ .page = part.page, .cursor = i };
+            }
             var best: ?usize = null;
             var least: f32 = std.math.floatMax(f32);
             for (lines, 0..) |l, i| {
@@ -1123,6 +1315,8 @@ const App = struct {
 
     fn setMode(a: *App, mode: Mode) void {
         if (mode != .text and a.method == null) return a.note("this terminal shows no pictures", .{});
+        // What was being chosen is counted differently in the other view.
+        a.select = null;
         a.mode = mode;
         a.top = 0;
         a.left = 0;
@@ -1628,7 +1822,12 @@ const App = struct {
             left = std.fmt.bufPrint(&found, "{s}  {s}  {s}  page {d}: {s}", .{ previous_button.label, next_button.label, done_button.label, a.match_page + 1, a.query[0..a.query_len] }) catch left;
         }
         if (a.note_len > 0 and !a.marking) left = a.note_buf[0..a.note_len];
-        if (a.select != null) left = "Up/Down move  Space stretch  h highlight  a note  Esc cancel";
+        if (a.select) |sel| left = if (sel.box != null)
+            "Box: arrows move (HJKL far)  v corner  Enter mark  a note  x words  Esc"
+        else if (a.mode == .text)
+            "Up/Down move  v stretch  Enter highlight  a note  Esc cancel"
+        else
+            "Arrows move  v select  V lines  x box  Enter mark  a note  Esc";
         _ = s.text(1, y, s.cols -| (right.len + 2), left, .status, 0);
         _ = s.text(s.cols -| right.len, y, right.len, right, .status, 0);
     }

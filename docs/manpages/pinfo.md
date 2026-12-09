@@ -16,6 +16,8 @@ As part of the multicall binary: `util-terminal pinfo [OPTIONS] ...`. The standa
 
 Each file is parsed in a child process, so a file that crashes the parser is reported and the next one is read (decision 0009).
 
+EPUB books are read too: title, authors, language, publisher, and the number of chapters.
+
 # OPTIONS
 
 -j, --json[=lines]
