@@ -15,6 +15,9 @@ pub const Layout = struct {
     /// Where the terminal shows it, in cells.
     columns: u32,
     rows: u32,
+    /// Cells to the left of and above it, to centre it.
+    x: u32 = 0,
+    y: u32 = 0,
     /// The box of `columns` by `rows` as the terminal is told it.
     side: size.Side = .{},
 
@@ -50,7 +53,7 @@ pub fn layout(video_w: u32, video_h: u32, term: Cells, max_width: u32) Layout {
     const cap_w = @min(@min(video_w, shown.width), max_width);
     const sent = scale.fit(video_w, video_h, cap_w, std.math.maxInt(u32) / 2);
     const side = size.oneSide(video_w, video_h, .{ .cols = columns, .rows = rows }, term.cell_width, term.cell_height, term.cell_known);
-    return .{ .width = even(sent.width), .height = even(sent.height), .columns = columns, .rows = rows, .side = side };
+    return .{ .width = even(sent.width), .height = even(sent.height), .columns = columns, .rows = rows, .x = (@max(term.cols, columns) - columns) / 2, .y = (@max(term.rows, 2) - 1 -| rows) / 2, .side = side };
 }
 
 fn scaleUp(w: u32, h: u32, max_w: u32, max_h: u32) scale.Size {
@@ -113,6 +116,9 @@ test "layout: a wide video in a wide terminal is capped, shown at the box size" 
     // The box is 2000 x 980 pixels: the video fits by height, 1742 x 980.
     try t.expectEqual(@as(u32, 49), l.rows);
     try t.expectEqual(@as(u32, 175), l.columns);
+    // Centred: 25 columns left over, none of the rows.
+    try t.expectEqual(@as(u32, 12), l.x);
+    try t.expectEqual(@as(u32, 0), l.y);
 }
 
 test "layout: a small video is not sent larger than it is, and stays inside the terminal" {

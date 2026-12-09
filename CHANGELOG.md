@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `vplay` and `vview`: the picture is centred with black around it, and the opening frames are no longer skipped while ffmpeg starts.
 - `iview`, `vview`, `aview` and `pview`: **y** copies the file's path, **P** quits and prints it, **F2** renames, **F8** moves to the trash. `fm` has **y** and **P** too, and renames and trashes from its full view.
 - `vplay`, `vview`, `aview` and `aplay` no longer freeze when playback is stopped before the end.
 - `vplay`'s summary says how the frames were sent.

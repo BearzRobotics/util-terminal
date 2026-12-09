@@ -266,8 +266,11 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
         return .refused;
     };
 
-    // Alternate screen, cursor hidden, home.
-    session.write(if (alt_screen) "\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H" else "\x1b[?25l\x1b[2J\x1b[H") catch return .io;
+    // Alternate screen, cursor hidden, home, and black around the picture: a
+    // colour of its own, so that no background picture or see-through window
+    // shows there.
+    session.write(if (alt_screen) "\x1b[?1049h\x1b[?25l" else "\x1b[?25l") catch return .io;
+    session.write("\x1b[48;2;0;0;0m\x1b[2J\x1b[H\x1b[0m") catch return .io;
     defer {
         var b: [128]u8 = undefined;
         var w = Io.Writer.fixed(&b);
@@ -287,7 +290,9 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
             return .failed;
         };
         const stdout = child.stdout.?;
-        const t_start = Io.Timestamp.now(ctx.io, .awake);
+        // Counted from the first frame: ffmpeg takes a while to start, and
+        // that must not make the opening frames late.
+        var t_start = Io.Timestamp.now(ctx.io, .awake);
         const interval_ms: f64 = 1000.0 / @as(f64, @floatFromInt(fps));
         var n: u64 = 0; // frame number in this pass
         var paused_ms: f64 = 0;
@@ -303,6 +308,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
                 got += r;
             }
             if (got < frame_len) break :frame_loop; // end of the video
+            if (!got_any) t_start = Io.Timestamp.now(ctx.io, .awake);
             got_any = true;
 
             // Keys: those that came with the last frame's reply, and new ones.
@@ -354,7 +360,9 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
             if (now < due) ctx.io.sleep(Io.Duration.fromNanoseconds(@intFromFloat((due - now) * 1e6)), .awake) catch {};
 
             req.clearRetainingCapacity();
-            req.writer.writeAll("\x1b[H") catch return .failed;
+            // Pictures of characters start each line at the left edge.
+            const at: [2]u32 = if (characters == null) .{ lay.y + 1, lay.x + 1 } else .{ 1, 1 };
+            req.writer.print("\x1b[{d};{d}H", .{ at[0], at[1] }) catch return .failed;
             if (characters) |colors| {
                 renderer.ansi.write(&req.writer, frame, lay.width, lay.height, colors, 0) catch return .failed;
                 session.write(req.written()) catch {
