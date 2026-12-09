@@ -17,5 +17,6 @@ pub fn main(init: std.process.Init) !u8 {
         .gpa = init.gpa,
         .environ = init.environ_map,
     };
+    @import("root.zig").media.image.decode.external_io = init.io;
     return cli.finish(ctx, commands.get(options.command)(ctx));
 }

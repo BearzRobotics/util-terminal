@@ -15,6 +15,7 @@ const help_text =
     \\Usage: pinfo [OPTION]... FILE...
     \\Show what PDF files say about themselves: pages, sizes, title, author,
     \\dates, encryption, bookmarks, attachments, form fields and signatures.
+    \\For an EPUB book: title, authors, language, publisher and chapters.
     \\Signatures are only counted, never verified. FILE '-' is standard input.
     \\
     \\  -j, --json[=lines]        write a JSON array, one object per file
@@ -37,6 +38,12 @@ const Job = struct { path: []const u8, bytes: []const u8, password: []const u8, 
 
 /// Runs in the child.
 fn work(job: Job, arena: std.mem.Allocator, w: *Io.Writer) u8 {
+    const book = root.media.document.book;
+    if (book.looksLike(job.bytes)) {
+        const got = book.info(arena, job.bytes) catch |e| return input.code(e);
+        (if (job.json) book.writeInfoJson(w, job.path, got) else book.writeInfo(w, job.path, got)) catch return input.out_of_memory;
+        return 0;
+    }
     const got = info.read(arena, job.bytes, job.password) catch |e| return input.code(e);
     (if (job.json) info.writeJson(w, job.path, got) else info.writeText(w, job.path, got)) catch return input.out_of_memory;
     return 0;

@@ -18,7 +18,9 @@ Copy and move act on the marked entries, or on the one under the cursor, and off
 
 **p** turns the other panel into a preview of what the cursor is on: a folder's contents, the start of a text file, details of images, PDFs, audio and video, and, with Kitty graphics, a picture (the image, the first page, the cover or a frame).
 
-Opening a file starts the matching viewer: iview(1) for images, pview(1) for PDFs, aview(1) for audio, vplay(1) for video, and `$PAGER` (else `less`) for text. **F4** starts `$VISUAL`, `$EDITOR` or `nano`. A file is never run.
+Opening a picture, or any file while the preview is on, shows it on the whole screen. The arrows (also **h**, **j**, **k**, **l**, Space and the wheel) go through the files of the folder; **Enter** opens the one shown with its viewer, and **Esc** or **q** returns to the list with the cursor on it. A file with nothing to show is drawn as a sheet of paper with its extension. Pictures need Kitty graphics; without it iview(1) is started instead.
+
+Otherwise opening a file starts the matching viewer: iview(1) for images, pview(1) for PDFs, aview(1) for audio, vplay(1) for video, and `$PAGER` (else `less`) for text. **F4** starts `$VISUAL`, `$EDITOR` or `nano`. A file is never run.
 
 # OPTIONS
 

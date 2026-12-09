@@ -31,6 +31,9 @@ want "pdf search" "$($bin/${p}pgrep fox testdata/document/pages.pdf 2>&1)" "^2:A
 want "pdf text" "$($bin/${p}pcat -p2 testdata/document/pages.pdf 2>&1)" "^A second page"
 want "pdf password" "$($bin/${p}pgrep --password=secret fox testdata/document/locked.pdf 2>&1)" "^1:The quick"
 $bin/${p}pinfo testdata/document/locked.pdf >/dev/null 2>&1 && { echo "FAIL locked.pdf opened without a password"; fail=1; }
+want "book info" "$($bin/${p}pinfo testdata/document/book.epub 2>&1)" "title: +Test Book"
+want "book search" "$($bin/${p}pgrep Hyphenated testdata/document/book.epub 2>&1)" "^2:A second chapter"
+want "book text" "$($bin/${p}pcat -p2 testdata/document/book.epub 2>&1)" "^The second chapter$"
 $bin/${p}pinfo testdata/broken/text-named.pdf >/dev/null 2>&1 && { echo "FAIL text-named.pdf accepted"; fail=1; }
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT

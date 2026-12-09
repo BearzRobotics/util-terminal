@@ -17,7 +17,8 @@ const help_text =
     \\Usage: pgrep [OPTION]... PATTERN FILE|DIRECTORY...
     \\Print the lines of PDF files that match PATTERN, each after its page
     \\number. Lines are lines of the page's text in reading order, so a phrase
-    \\broken over two lines is not found.
+    \\broken over two lines is not found. In an EPUB book the number is the
+    \\chapter's, a line is a paragraph, and the JSON label is its title.
     \\
     \\  -E, --extended-regexp     PATTERN is an extended regular expression
     \\  -F, --fixed-strings       PATTERN is plain text
@@ -30,7 +31,7 @@ const help_text =
     \\  -H, --with-filename       name the file on every line (the default with
     \\  -h, --no-filename           several files or a directory)
     \\  -p, --pages=RANGE         only these pages: N, N-M, N- or -M
-    \\  -r, --recursive           search the .pdf files below directories
+    \\  -r, --recursive           search the .pdf and .epub files below
     \\  -j, --json[=lines]        write a JSON array of
     \\                              {"path","page","label","line","text",
     \\                              "start","end"}
@@ -189,7 +190,7 @@ const Run = struct {
     }
 };
 
-/// The .pdf files below `path`, sorted. Links are not followed.
+/// The .pdf and .epub files below `path`, sorted. Links are not followed.
 fn pdfNames(ctx: cli.Context, path: []const u8) ![][]u8 {
     var names: std.ArrayList([]u8) = .empty;
     errdefer {
@@ -202,7 +203,8 @@ fn pdfNames(ctx: cli.Context, path: []const u8) ![][]u8 {
     defer walker.deinit();
     const prefix = std.mem.trimEnd(u8, path, "/");
     while (try walker.next(ctx.io)) |entry| {
-        if (entry.kind != .file or !std.ascii.endsWithIgnoreCase(entry.basename, ".pdf")) continue;
+        if (entry.kind != .file) continue;
+        if (!std.ascii.endsWithIgnoreCase(entry.basename, ".pdf") and !std.ascii.endsWithIgnoreCase(entry.basename, ".epub")) continue;
         const full = try std.fmt.allocPrint(ctx.gpa, "{s}/{s}", .{ prefix, entry.path });
         errdefer ctx.gpa.free(full);
         try names.append(ctx.gpa, full);

@@ -15,6 +15,11 @@ util-terminal uses these libraries:
   LGPL-2.1-or-later WITH Simple-Library-Usage-exception
   https://github.com/BearzRobotics/pdfrender-zig
 
+- ebook-zig (reading EPUB books), with the xml-zig and Unicode tables it
+  carries under their own licences
+  LGPL-2.1-or-later WITH a linking exception
+  https://github.com/BearzRobotics/ebook-zig
+
 - util-core, under the licence in its package
   https://github.com/BearzRobotics/util-core
 

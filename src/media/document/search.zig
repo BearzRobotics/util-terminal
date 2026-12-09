@@ -6,6 +6,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const core = @import("util_core");
 const pdf = @import("pdf");
+const book = @import("book.zig");
 
 pub const Syntax = enum { basic, extended, fixed };
 
@@ -93,6 +94,7 @@ pub const Report = struct {
 /// Call `sink.match(Match)` for every matching line of `range`; it returns
 /// false to stop.
 pub fn search(arena: Allocator, bytes: []const u8, password: []const u8, pattern: *const Pattern, range: Range, invert: bool, sink: anytype) !Report {
+    if (book.looksLike(bytes)) return searchBook(arena, bytes, pattern, range, invert, sink);
     var doc = try pdf.Document.open(arena, bytes, .{ .password = password });
     const list = try pdf.pages.PageList.build(&doc);
     const labels = try pdf.labels.read(arena, &doc);
@@ -120,6 +122,33 @@ pub fn search(arena: Allocator, bytes: []const u8, password: []const u8, pattern
             if (label.len == 0) label = try labels.label(arena, n);
             const at = found orelse .{ 0, 0 };
             if (!sink.match(Match{ .page = n + 1, .line = number, .label = label, .text = line, .start = at[0], .end = at[1] })) return report;
+        }
+    }
+    return report;
+}
+
+/// As `search`, with chapters for pages and the chapter's title as the label.
+fn searchBook(arena: Allocator, bytes: []const u8, pattern: *const Pattern, range: Range, invert: bool, sink: anytype) !Report {
+    var b = try book.Book.open(arena, bytes);
+    var finder = try Finder.init(arena, pattern);
+    var report: Report = .{};
+    var n: usize = range.first - 1;
+    while (n < b.chapters.len and n < range.last) : (n += 1) {
+        const paragraphs = b.paragraphs(arena, n) catch |e| {
+            if (e == error.OutOfMemory) return error.OutOfMemory;
+            report.failed_pages += 1;
+            continue;
+        };
+        var number: usize = 0;
+        for (paragraphs) |paragraph| {
+            var lines = std.mem.splitScalar(u8, paragraph.text, '\n');
+            while (lines.next()) |line| {
+                number += 1;
+                const found = finder.find(line);
+                if ((found != null) == invert) continue;
+                const at = found orelse .{ 0, 0 };
+                if (!sink.match(Match{ .page = n + 1, .line = number, .label = b.title(n), .text = line, .start = at[0], .end = at[1] })) return report;
+            }
         }
     }
     return report;

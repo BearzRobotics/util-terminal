@@ -47,6 +47,11 @@ const image_extensions = [_][]const u8{
     "png", "jpg", "jpeg", "gif", "bmp", "webp", "qoi", "tif", "tiff", "tga", "pcx", "pnm", "pbm", "pgm", "ppm", "pam",
 };
 
+fn isFile(io: Io, path: []const u8) bool {
+    const stat = Io.Dir.cwd().statFile(io, path, .{}) catch return false;
+    return stat.kind == .file;
+}
+
 fn isImageName(name: []const u8) bool {
     const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return false;
     for (image_extensions) |e| {
@@ -451,6 +456,8 @@ pub fn main(ctx: cli.Context) u8 {
     var list: std.ArrayList(Entry) = .empty;
     defer list.deinit(ctx.gpa);
     const stdin_is_tty = Io.File.stdin().isTty(ctx.io) catch true;
+    // The name to start on.
+    var chosen: ?[]const u8 = null;
     if (operands.len == 0 and !stdin_is_tty) {
         var rbuf: [4096]u8 = undefined;
         var stdin = Io.File.stdin().readerStreaming(ctx.io, &rbuf);
@@ -467,6 +474,19 @@ pub fn main(ctx: cli.Context) u8 {
         }
     } else if (operands.len == 0) {
         addOperand(ctx, &names, &list, ".", recursive);
+    } else if (operands.len == 1 and isFile(ctx.io, operands[0])) {
+        // One picture: the others in its folder come with it.
+        const name = std.fs.path.basename(operands[0]);
+        addOperand(ctx, &names, &list, std.fs.path.dirname(operands[0]) orelse ".", false);
+        for (list.items) |e| {
+            if (std.mem.eql(u8, std.fs.path.basename(e.path), name)) {
+                chosen = name;
+                break;
+            }
+        } else {
+            list.clearRetainingCapacity();
+            addOperand(ctx, &names, &list, operands[0], false);
+        }
     } else for (operands) |path| addOperand(ctx, &names, &list, path, recursive);
     if (list.items.len == 0) {
         cli.warn(ctx, "no images to browse", .{});
@@ -498,6 +518,9 @@ pub fn main(ctx: cli.Context) u8 {
         if (e.arena) |*ar| ar.deinit();
     };
     app.refilter();
+    if (chosen) |name| for (app.visible.items, 0..) |index, i| {
+        if (std.mem.eql(u8, std.fs.path.basename(app.entries[index].path), name)) app.sel = i;
+    };
     app.readSize();
 
     session.write("\x1b[?1049h\x1b[?25l") catch return 4;

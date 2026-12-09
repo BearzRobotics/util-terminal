@@ -121,7 +121,13 @@ const Options = struct {
 
 /// The page count and, if asked, the text; null after a diagnostic.
 fn open(ctx: cli.Context, o: Options, path: []const u8, bytes: []const u8, text: bool, form_feed: bool, trouble: *bool) ?document.print.Result {
+    if (!text and document.book.looksLike(bytes)) {
+        cli.warn(ctx, "{s}: books can only be converted to text", .{path});
+        trouble.* = true;
+        return null;
+    }
     const got = document.print.run(ctx.gpa, .{
+        .books = text,
         .bytes = bytes,
         .password = o.password,
         .range = o.range,

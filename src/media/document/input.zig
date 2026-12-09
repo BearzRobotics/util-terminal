@@ -32,7 +32,7 @@ pub fn code(e: anyerror) u8 {
 pub fn succeeded(ctx: cli.Context, path: []const u8, status: isolate.Status) bool {
     const why: []const u8 = switch (status) {
         .exited => |c| switch (c) {
-            not_pdf => "not a PDF file",
+            not_pdf => "not a PDF or EPUB file",
             needs_password => "encrypted: give the password with --password or --password-file",
             unsupported_encryption => "encrypted in a way that is not supported",
             out_of_memory => "out of memory",

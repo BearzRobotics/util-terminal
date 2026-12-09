@@ -175,6 +175,10 @@ const App = struct {
     hidden: bool = false,
     sort: listing.Sort = .name,
     previewing: bool = false,
+    /// One file fills the screen, and the arrows go through the folder.
+    full: bool = false,
+    /// Keys that arrived while a picture was being sent.
+    typed: kg.Typed = .{},
 
     bar: Menus = .{ .menus = &menus },
     dialog: Dialog = .none,
@@ -336,7 +340,64 @@ const App = struct {
         const path = a.currentPath() orelse return;
         defer a.ctx.gpa.free(path);
         if (e.is_dir) return a.enter(a.panel(), path);
+        if (a.previewing or a.showsHere(path)) {
+            a.full = true;
+            return;
+        }
         a.view(path);
+    }
+
+    /// A picture is shown in this program, where it can be gone past.
+    fn showsHere(a: *App, path: []const u8) bool {
+        if (a.method == null) return false;
+        var head: [4096]u8 = undefined;
+        const bytes = preview.readHead(a.ctx.io, path, &head) orelse return false;
+        return preview.classify(std.fs.path.basename(path), bytes) == .image;
+    }
+
+    /// To the next file of the folder in that direction, passing folders.
+    fn step(a: *App, by: isize) void {
+        const p = a.panel();
+        var i: isize = @intCast(p.cursor);
+        while (true) {
+            i += by;
+            if (i < 0 or i >= p.entries.len) return;
+            if (!p.entries[@intCast(i)].is_dir) break;
+        }
+        p.cursor = @intCast(i);
+    }
+
+    fn fullKey(a: *App, key: keys.Key) void {
+        switch (key) {
+            .up, .left, .page_up => a.step(-1),
+            .down, .right, .page_down => a.step(1),
+            .home => for (0..a.panel().entries.len) |_| a.step(-1),
+            .end => for (0..a.panel().entries.len) |_| a.step(1),
+            .escape, .backspace => a.full = false,
+            .enter => {
+                const path = a.currentPath() orelse return;
+                defer a.ctx.gpa.free(path);
+                if (a.showsHere(path)) {
+                    a.full = false;
+                    return;
+                }
+                a.view(path);
+                // The other program drew over the screen: make it again.
+                a.shown_key = 0;
+            },
+            .char => |c| switch (c) {
+                'k', 'h' => a.step(-1),
+                'j', 'l', ' ' => a.step(1),
+                'q' => a.full = false,
+                else => {},
+            },
+            .mouse => |m| switch (m.kind) {
+                .wheel_up => a.step(-1),
+                .wheel_down => a.step(1),
+                else => {},
+            },
+            else => {},
+        }
     }
 
     // ---- other programs ----
@@ -652,7 +713,7 @@ const App = struct {
                 if (e.is_dir) return a.open();
                 const path = a.currentPath() orelse return;
                 defer a.ctx.gpa.free(path);
-                a.view(path);
+                if (a.showsHere(path)) a.full = true else a.view(path);
             },
             .edit => a.edit(),
             .copy => a.askTransfer(false),
@@ -756,6 +817,7 @@ const App = struct {
             },
         }
         if (key != .mouse) a.note_len = 0;
+        if (a.full) return a.fullKey(key);
         switch (a.bar.handle(key, a.cols)) {
             .consumed => return,
             .chosen => |action| return a.act(action),
@@ -960,6 +1022,7 @@ const App = struct {
 
     /// Inside the panel that shows the preview.
     fn previewArea(a: *const App) Area {
+        if (a.full) return .{ .x = 0, .y = 0, .cols = a.cols, .rows = a.rows -| 1 };
         const left = a.cols / 2;
         const x: usize = if (a.active == 0) left else 0;
         const w: usize = if (a.active == 0) a.cols - left else left;
@@ -967,7 +1030,7 @@ const App = struct {
     }
 
     fn previewKey(a: *App) u64 {
-        if (!a.previewing) return 0;
+        if (!a.previewing and !a.full) return 0;
         const p = a.panel();
         const e = p.current() orelse return 1;
         var h = std.hash.Wyhash.init(2);
@@ -988,7 +1051,7 @@ const App = struct {
         a.dropImage();
         _ = a.shown_arena.reset(.free_all);
         a.shown = .{};
-        if (!a.previewing) return;
+        if (!a.previewing and !a.full) return;
         const path = a.currentPath() orelse return;
         defer a.ctx.gpa.free(path);
         const area = a.previewArea();
@@ -996,7 +1059,7 @@ const App = struct {
         a.shown = preview.make(a.ctx.gpa, a.shown_arena.allocator(), a.ctx.io, path, .{
             .width = if (pictures) @intCast(area.cols * a.cell_width) else 0,
             // Leave rows for what is said about the file.
-            .height = if (pictures) @intCast((area.rows -| 9) * a.cell_height) else 0,
+            .height = if (pictures) @intCast((area.rows -| @as(usize, if (a.full) 0 else 9)) * a.cell_height) else 0,
             .hidden = a.hidden,
         }) catch .{};
         const picture = a.shown.picture orelse return;
@@ -1006,7 +1069,7 @@ const App = struct {
         defer out.deinit();
         renderer.render(&out.writer, .kitty, prepared.image(), .{ .store = a.image_id, .reply_id = a.image_id }) catch return;
         var reply_buf: [1024]u8 = undefined;
-        const reply = kg.exchange(a.session, out.written(), .{ .idle_timeout_ms = 3000 }, a.image_id, null, &reply_buf) catch return;
+        const reply = kg.exchangeKeeping(a.session, out.written(), .{ .idle_timeout_ms = 3000 }, a.image_id, null, &reply_buf, &a.typed) catch return;
         if (reply) |r| if (!r.ok) return;
         a.image_held = true;
     }
@@ -1024,18 +1087,19 @@ const App = struct {
     fn pictureArea(a: *const App) ?Area {
         const picture = a.shown.picture orelse return null;
         const area = a.previewArea();
-        const used = @min(a.shown.lines.len, 8) + 1;
+        const used = if (a.full) 0 else @min(a.shown.lines.len, 8) + 1;
         const cols = @min((picture.width + a.cell_width - 1) / a.cell_width, area.cols);
         const rows = @min((picture.height + a.cell_height - 1) / a.cell_height, area.rows -| used);
         if (cols == 0 or rows == 0) return null;
-        return .{ .x = area.x + (area.cols - cols) / 2, .y = area.y + used, .cols = cols, .rows = rows };
+        const down = if (a.full) (area.rows - rows) / 2 else used;
+        return .{ .x = area.x + (area.cols - cols) / 2, .y = area.y + down, .cols = cols, .rows = rows };
     }
 
     /// Place the picture on the cells left for it, round menus and dialogs.
     fn placePicture(a: *App, w: *Io.Writer, screen: *const Screen) Io.Writer.Error!void {
         if (!a.image_held) return;
         try w.print("\x1b_Ga=d,d=i,i={d},q=2\x1b\\", .{a.image_id});
-        if (a.stale_image or !a.previewing) return;
+        if (a.stale_image or (!a.previewing and !a.full)) return;
         const area = a.pictureArea() orelse return;
         const picture = a.shown.picture.?;
         var out: [16]root.tui.screen.Rect = undefined;
@@ -1060,6 +1124,7 @@ const App = struct {
 
     fn draw(a: *App, s: *Screen) void {
         s.fill(0, 0, s.cols, s.rows, ' ', .text);
+        if (a.full) return a.drawFull(s);
         const left = s.cols / 2;
         for (0..2) |side| {
             const x: usize = if (side == 0) 0 else left;
@@ -1195,6 +1260,63 @@ const App = struct {
         const rows = if (picture != null) @min(a.shown.lines.len, 8) else @min(a.shown.lines.len, area.rows);
         for (a.shown.lines[0..rows], 0..) |line, i| _ = s.text(area.x + 1, area.y + i, area.cols -| 2, line, .text, 0);
         if (picture) |r| s.fill(r.x, r.y, r.cols, r.rows, ' ', .page);
+        // Something to look at where there is nothing to show.
+        if (picture == null and (a.shown.kind == .other or a.shown.kind == .special))
+            a.drawIcon(s, area.x + area.cols / 2 -| 5, area.y + rows + 1);
+    }
+
+    fn drawFull(a: *App, s: *Screen) void {
+        if (s.rows < 3) return;
+        const area = a.previewArea();
+        if (a.stale_image or a.shown_key != a.previewKey()) {
+            _ = s.text(area.cols / 2 -| 1, area.rows / 2, 3, "...", .dim, 0);
+        } else if (a.pictureArea()) |r| {
+            s.fill(r.x, r.y, r.cols, r.rows, ' ', .page);
+        } else if (a.shown.kind == .text) {
+            for (a.shown.lines[0..@min(a.shown.lines.len, area.rows)], 0..) |line, i| _ = s.text(1, i, s.cols -| 2, line, .text, 0);
+        } else {
+            const top = area.rows / 2 -| 6;
+            a.drawIcon(s, s.cols / 2 -| 5, top);
+            for (a.shown.lines[0..@min(a.shown.lines.len, area.rows -| (top + 8))], 0..) |line, i|
+                _ = s.text(s.cols / 2 -| 16, top + 8 + i, s.cols -| 2, line, .text, 0);
+        }
+
+        const y = s.rows - 1;
+        s.fill(0, y, s.cols, 1, ' ', .status);
+        if (a.note_len > 0) {
+            _ = s.text(1, y, s.cols -| 2, a.note_buf[0..a.note_len], .status, 0);
+            return;
+        }
+        const p = a.panel();
+        const e = p.current() orelse return;
+        var number: usize = 0;
+        var total: usize = 0;
+        for (p.entries, 0..) |entry, i| {
+            if (entry.is_dir) continue;
+            total += 1;
+            if (i <= p.cursor) number += 1;
+        }
+        var buf: [400]u8 = undefined;
+        const text = std.fmt.bufPrint(&buf, "{d}/{d}  {s}", .{ number, total, clip(e.name, 200) }) catch "";
+        const used = s.text(1, y, s.cols -| 2, text, .status, 0);
+        const help = "Arrows other files   Enter open   Esc back";
+        if (s.cols > used + help.len + 4) _ = s.text(s.cols - help.len - 1, y, help.len, help, .status, 0);
+    }
+
+    /// A sheet of paper with a turned corner, named by the file's extension.
+    fn drawIcon(a: *App, s: *Screen, x: usize, y: usize) void {
+        const e = a.panel().current() orelse return;
+        const extension = std.fs.path.extension(e.name);
+        var label: [6]u8 = @splat(' ');
+        const word: []const u8 = if (extension.len > 1 and extension.len <= 7) extension[1..] else "FILE";
+        const at = (label.len - word.len) / 2;
+        for (word, 0..) |c, i| label[at + i] = if (c < 0x80 and std.ascii.isPrint(c)) std.ascii.toUpper(c) else '?';
+        var middle: [32]u8 = undefined;
+        const named = std.fmt.bufPrint(&middle, "│ {s}│", .{label}) catch return;
+        const lines = [_][]const u8{ "┌──────┐", "│      └┐", "│       │", named, "│       │", "└───────┘" };
+        for (lines, 0..) |line, row| {
+            if (y + row + 1 < s.rows) _ = s.text(x, y + row, 10, line, .text, 0);
+        }
     }
 
     fn drawStatus(a: *App, s: *Screen) void {
@@ -1545,7 +1667,7 @@ pub fn main(ctx: cli.Context) u8 {
             session.write(out.written()) catch return 4;
             dirty = false;
         }
-        const due = app.previewing and app.shown_key != app.previewKey();
+        const due = (app.previewing or app.full) and app.shown_key != app.previewKey();
         const n = session.read(&inbuf, if (due) 120 else 250) catch |e| {
             if (e == error.Interrupted) break;
             return 4;
@@ -1553,6 +1675,14 @@ pub fn main(ctx: cli.Context) u8 {
         if (n == 0) {
             if (due) {
                 app.makePreview();
+                // Keys pressed while the picture went out.
+                var waiting: []const u8 = app.typed.buf[0..app.typed.len];
+                while (keys.next(waiting)) |k| {
+                    waiting = waiting[k.len..];
+                    app.handle(k.key);
+                }
+                app.typed.len = 0;
+                app.stale_image = app.shown_key != app.previewKey();
                 dirty = true;
                 continue;
             }

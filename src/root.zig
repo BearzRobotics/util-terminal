@@ -77,6 +77,7 @@ pub const files = struct {
 
 pub const media = struct {
     pub const document = struct {
+        pub const book = @import("media/document/book.zig");
         pub const isolate = @import("media/document/isolate.zig");
         pub const input = @import("media/document/input.zig");
         pub const info = @import("media/document/info.zig");

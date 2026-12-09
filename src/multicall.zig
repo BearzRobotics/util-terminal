@@ -23,6 +23,7 @@ pub fn main(init: std.process.Init) !u8 {
         .environ = init.environ_map,
     };
 
+    @import("root.zig").media.image.decode.external_io = init.io;
     const invoked = baseName(args[0]);
     if (commands.findByExe(enabled, options.program_prefix, invoked)) |found| {
         ctx.name = invoked;

@@ -44,3 +44,7 @@ optional: nothing outside the video and audio commands requires them, and
 ## Update 2026-12-06: embedded audio decoders
 
 Simple, permissively licensed C decoders are embedded where they cover common formats: dr_wav, dr_flac and minimp3 (`third_party/audio`) for WAV, FLAC and MP3, run only in a forked child process that sends PCM through a pipe. ffmpeg stays the optional fallback for every other format and for files the native decoders refuse. Video is not embedded. See `third_party/audio/PROVENANCE.util-terminal.md`.
+
+## Update 2026-12-08: images our decoder cannot read
+
+WebP, interlaced PNG and CMYK JPEG are decoded by `ffmpeg` when the built-in decoder refuses them and `ffmpeg` is installed (`media/image/external.zig`), after a user hit a WebP file. The reader is named by the file's signature, only the pipe protocol is allowed, the pixel limit is passed on, and any error means no picture. Animated WebP is not read.

@@ -19,8 +19,9 @@ const size = root.terminal.size;
 const help_text =
     \\Usage: pcat [OPTION]... FILE...
     \\Print the pages of PDF files: as pictures on a terminal with Kitty, iTerm2
-    \\or Sixel graphics, otherwise (also in a pipe) as text. FILE '-' reads
-    \\standard input.
+    \\or Sixel graphics, otherwise (also in a pipe) as text. EPUB books are
+    \\always text, with chapters in place of pages. FILE '-' reads standard
+    \\input.
     \\
     \\  -p, --pages=RANGE     only these pages: N, N-M, N- or -M
     \\  -t, --text            print text even where pictures could be shown
@@ -117,11 +118,16 @@ const Run = struct {
             return;
         };
         defer r.ctx.gpa.free(bytes);
+        // A book has no page to draw here: it is printed as text.
+        const is_book = document.book.looksLike(bytes);
+        const columns: usize = if (r.stdout_tty) (if (size.query(Io.File.stdout())) |s| @min(s.cols, 80) else 80) else 0;
         const got = document.print.run(r.ctx.gpa, .{
             .bytes = bytes,
             .password = r.password,
             .range = r.range,
-            .text = r.pictures == null,
+            .text = r.pictures == null or is_book,
+            .books = true,
+            .width = columns,
             .form_feed = !r.stdout_tty,
         }) catch {
             cli.warn(r.ctx, "{s}: out of memory", .{path});
@@ -138,15 +144,15 @@ const Run = struct {
             r.trouble = true;
         }
         if (r.range.first > got.pages) {
-            cli.warn(r.ctx, "{s}: no page {d} (the document has {d})", .{ path, r.range.first, got.pages });
+            cli.warn(r.ctx, "{s}: no {s} {d} (it has {d})", .{ path, if (is_book) "chapter" else "page", r.range.first, got.pages });
             r.trouble = true;
             return;
         }
-        if (r.pictures) |*pictures| {
+        if (!is_book) if (r.pictures) |*pictures| {
             var n = r.range.first - 1;
             while (n < @min(r.range.last, got.pages)) : (n += 1) try r.picture(pictures, path, bytes, n);
             return;
-        }
+        };
         if (got.text.len == 0) return;
         if (r.printed and r.stdout_tty) r.w.writeByte('\n') catch return error.Output;
         r.w.writeAll(got.text) catch return error.Output;

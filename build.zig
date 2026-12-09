@@ -33,7 +33,8 @@ pub fn build(b: *std.Build) void {
     const selected = selectCommands(b);
 
     const core_mod = b.dependency("util_core", .{ .target = target, .optimize = optimize }).module("util_core");
-    const pdfrender = b.dependency("pdfrender", .{ .target = target, .optimize = optimize });
+    const pdfrender = b.dependency("pdfrender", .{ .target = target, .optimize = optimize, .ebook = true });
+    const ebook_mod = b.dependency("ebook", .{ .target = target, .optimize = optimize }).module("ebook");
     const zigimg_mod = pdfrender.module("zigimg");
     const pdf_mod = b.dependency("pdf", .{ .target = target, .optimize = optimize }).module("pdf");
     const kitty_mod = b.dependency("kitty", .{ .target = target, .optimize = optimize }).module("kitty");
@@ -42,6 +43,8 @@ pub fn build(b: *std.Build) void {
         .{ .name = "util_core", .module = core_mod },
         .{ .name = "zigimg", .module = zigimg_mod },
         .{ .name = "pdf", .module = pdf_mod },
+        .{ .name = "ebook", .module = ebook_mod },
+        .{ .name = "ebookrender", .module = pdfrender.module("ebookrender") },
         .{ .name = "pdfrender", .module = pdfrender.module("pdfrender") },
         .{ .name = "canvas", .module = pdfrender.module("canvas") },
         .{ .name = "truetype", .module = pdfrender.module("truetype") },
@@ -79,6 +82,8 @@ pub fn build(b: *std.Build) void {
     lib.addImport("kitty", kitty_mod);
     lib.addImport("zigimg", zigimg_mod);
     lib.addImport("pdf", pdf_mod);
+    lib.addImport("ebook", ebook_mod);
+    lib.addImport("ebookrender", pdfrender.module("ebookrender"));
     lib.addImport("pdfrender", pdfrender.module("pdfrender"));
     lib.addImport("canvas", pdfrender.module("canvas"));
     lib.addImport("truetype", pdfrender.module("truetype"));

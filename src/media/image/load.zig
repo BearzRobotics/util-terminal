@@ -54,7 +54,7 @@ pub fn describe(e: Error) []const u8 {
         error.Unreadable => "cannot be read",
         error.FileTooBig => "larger than 64 MiB",
         error.NotAnImage => "not a recognised image format",
-        error.Unsupported => "cannot be decoded (damaged, or a variant this build does not read)",
+        error.Unsupported => "cannot be decoded (damaged, or a kind that needs ffmpeg)",
         error.TooBig => "has more than 100 megapixels",
         error.OutOfMemory => "out of memory",
     };

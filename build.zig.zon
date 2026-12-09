@@ -18,8 +18,14 @@
         // PDF page renderer, which also carries the patched zigimg used for
         // images (decisions 0003 and 0009).
         .pdfrender = .{
-            .url = "https://github.com/BearzRobotics/pdfrender-zig/releases/download/v0.3.0-rc.3/pdfrender-0.3.0-rc.3.tar.gz",
-            .hash = "pdfrender-0.3.0-rc.3-TqPhU68sGQCq2qqCnLPYZzSILGBHKZq48KV23Fa43yTY",
+            .url = "https://github.com/BearzRobotics/pdfrender-zig/releases/download/v0.3.0-rc.4/pdfrender-0.3.0-rc.4.tar.gz",
+            .hash = "pdfrender-0.3.0-rc.4-TqPhUwo2GQBQTb5Emymt-cX8j-rVYYZFSFzxlyvm9FfS",
+        },
+        // EPUB reading (decision 0015): the release pdfrender-zig draws
+        // books from, so that there is one copy.
+        .ebook = .{
+            .url = "https://github.com/BearzRobotics/ebook-zig/releases/download/v0.1.0-rc.5/ebook-0.1.0-rc.5.tar.gz",
+            .hash = "ebook-0.1.0-rc.5-aK2GCf8vGwCdK-Hfy6yVUev_GaNg_RMIsjvTW0Y0pA2Q",
         },
         // The Kitty graphics protocol (decision 0014).
         .kitty = .{

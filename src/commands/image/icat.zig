@@ -505,7 +505,7 @@ fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitte
     const decoded = image.decode.decode(ctx.gpa, data) catch |e| {
         switch (e) {
             error.Unsupported => if (fmt == .webp)
-                cli.warn(ctx, "{s}: WebP images are not supported (no decoder)", .{path})
+                cli.warn(ctx, "{s}: reading WebP needs ffmpeg (animated WebP cannot be read)", .{path})
             else
                 cli.warn(ctx, "{s}: cannot decode this {s} file (damaged or an unsupported variant)", .{ path, fmt.name() }),
             error.TooBig => cli.warn(ctx, "{s}: image is larger than {d} megapixels", .{ path, image.decode.max_pixels / 1_000_000 }),

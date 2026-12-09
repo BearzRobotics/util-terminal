@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- pdf-zig 0.12.0 and pdfrender-zig 0.3.0-rc.3: mesh shadings, transparency groups with soft masks and clipping to text are now drawn. `NOTICE` and `pview`'s About box name both, as their licence asks.
+- EPUB books: `pinfo`, `pgrep` and `pcat` read them, with chapters in place of pages (decision 0015).
+- WebP, interlaced PNG and CMYK JPEG are shown, decoded by `ffmpeg` when it is installed.
+- `fm`: opening a picture, or any file with the preview on, fills the screen, and the arrows go through the folder.
+- `iview FILE` can step through the other pictures of the file's folder.
+- pdf-zig 0.12.0 and pdfrender-zig 0.3.0-rc.4 (which also draws the "fi" ligature): mesh shadings, transparency groups with soft masks and clipping to text are now drawn. `NOTICE` and `pview`'s About box name both, as their licence asks.
 - **Fixed:** `test screen` failed a correct Kitty on both autowrap checks; `hints` kept the `)` of a Markdown link, and copied after a mistyped capital; `clipboard paste -T` succeeded silently for a type that is not there; the documented `hints` tmux binding pasted a newline.
 - `util-terminal --help` lists the commands; `--version`, `-h` and `help` work.
 - **Fixed:** turned (phone) and non-square-pixel video played squashed; cover art counted as video; arrow keys quit `vplay` and keys typed during playback were lost; a conversion starting past the end made an empty file.

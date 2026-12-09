@@ -15,6 +15,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const zigimg = @import("zigimg");
 const format_mod = @import("format.zig");
+const external = @import("external.zig");
 
 pub const Error = error{ Unsupported, TooBig, OutOfMemory };
 
@@ -36,8 +37,18 @@ pub const max_pixels: usize = 100 * 1000 * 1000;
 /// the decoder itself may turn it off; programs should leave it on.
 pub var isolate_decoding: bool = true;
 
+/// Set by a program to let ffmpeg decode what this decoder cannot.
+pub var external_io: ?std.Io = null;
+
 /// Decode any allowlisted format. For animated files this is the first frame.
 pub fn decode(allocator: std.mem.Allocator, bytes: []const u8) Error!Decoded {
+    return own(allocator, bytes) catch |e| switch (e) {
+        error.Unsupported => external.run(allocator, external_io orelse return e, bytes),
+        else => e,
+    };
+}
+
+fn own(allocator: std.mem.Allocator, bytes: []const u8) Error!Decoded {
     if (!trusted(bytes)) return error.Unsupported;
     // zigimg takes its memory as the header asks, so the header is read first:
     // a file of a few bytes can claim a picture of gigabytes.

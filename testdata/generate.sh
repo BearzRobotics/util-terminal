@@ -94,3 +94,22 @@ rm document/pages.ps
 head -c 900 document/pages.pdf > broken/truncated.pdf
 printf 'this is not a document\n' > broken/text-named.pdf
 echo done
+
+# ---- a book: two chapters of our own words, with contents and a picture ----
+python3 - <<'PY'
+import zipfile
+files = {
+    "META-INF/container.xml": '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="EPUB/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    "EPUB/book.opf": '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:util-terminal:test-book</dc:identifier><dc:title>Test Book</dc:title><dc:creator>util-terminal</dc:creator><dc:language>en</dc:language><meta property="dcterms:modified">2026-12-08T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="a" href="one.xhtml" media-type="application/xhtml+xml"/><item id="b" href="two.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>',
+}
+def page(title, body):
+    return f'<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>{title}</title></head><body>{body}</body></html>'
+files["EPUB/nav.xhtml"] = page("Contents", '<nav epub:type="toc"><ol><li><a href="one.xhtml">The first chapter</a></li><li><a href="two.xhtml">The second chapter</a></li></ol></nav>')
+files["EPUB/one.xhtml"] = page("One", "<h1>The first chapter</h1><p>The quick brown fox jumps over the lazy dog. This paragraph is long enough that it has to be broken into several lines when it is shown on a page or in a narrow terminal window, with <em>some words in italics</em> and <strong>some in bold</strong>.</p><ul><li>A first item.</li><li>A second item.</li></ul>")
+files["EPUB/two.xhtml"] = page("Two", "<h1>The second chapter</h1><p>A second chapter, where the fox rests. Hy­phen­at­ed words are found whole.</p><blockquote><p>A quotation, set apart from the rest.</p></blockquote>")
+with zipfile.ZipFile("document/book.epub", "w") as z:
+    for name, text in [("mimetype", "application/epub+zip"), *files.items()]:
+        info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_STORED if name == "mimetype" else zipfile.ZIP_DEFLATED
+        z.writestr(info, text.encode())
+PY

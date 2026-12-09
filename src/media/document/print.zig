@@ -10,6 +10,7 @@ const isolate = @import("isolate.zig");
 const input = @import("input.zig");
 const safe = @import("text.zig");
 const Range = @import("search.zig").Range;
+const book = @import("book.zig");
 
 pub const Job = struct {
     bytes: []const u8,
@@ -20,6 +21,10 @@ pub const Job = struct {
     /// End each page with a form feed, as for a pipe; otherwise put a blank
     /// line between pages, as for reading.
     form_feed: bool = false,
+    /// Take EPUB books too, with chapters for pages.
+    books: bool = false,
+    /// Break the lines of a book at this many characters; 0 does not.
+    width: usize = 0,
 };
 
 /// Child exit code beside those of `input`: some page could not be read.
@@ -33,6 +38,7 @@ fn work(job: Job, arena: Allocator, w: *Io.Writer) u8 {
 }
 
 fn extract(job: Job, arena: Allocator, w: *Io.Writer) !bool {
+    if (job.books and book.looksLike(job.bytes)) return extractBook(job, arena, w);
     var doc = try pdf.Document.open(arena, job.bytes, .{ .password = job.password });
     const list = try pdf.pages.PageList.build(&doc);
     try w.print("{d}\n", .{list.entries.len});
@@ -56,6 +62,29 @@ fn extract(job: Job, arena: Allocator, w: *Io.Writer) !bool {
             continue;
         }
         all = false;
+        if (job.form_feed) try w.writeByte('\x0c');
+    }
+    return all;
+}
+
+fn extractBook(job: Job, arena: Allocator, w: *Io.Writer) !bool {
+    var b = try book.Book.open(arena, job.bytes);
+    try w.print("{d}\n", .{b.chapters.len});
+    if (!job.text) return true;
+    var all = true;
+    const first = job.range.first - 1;
+    var n = first;
+    while (n < @min(job.range.last, b.chapters.len)) : (n += 1) {
+        if (n > first and !job.form_feed) try w.writeByte('\n');
+        if (b.paragraphs(arena, n)) |paragraphs| {
+            for (paragraphs, 0..) |paragraph, i| {
+                if (i > 0 and !(paragraph.tight and paragraphs[i - 1].tight)) try w.writeByte('\n');
+                try book.writeWrapped(w, paragraph.text, job.width);
+            }
+        } else |e| {
+            if (e == error.OutOfMemory) return error.OutOfMemory;
+            all = false;
+        }
         if (job.form_feed) try w.writeByte('\x0c');
     }
     return all;
