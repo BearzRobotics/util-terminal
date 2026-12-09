@@ -8,6 +8,7 @@ const Io = std.Io;
 const linux = std.os.linux;
 const format = @import("format.zig");
 const decode = @import("decode.zig");
+const stop = @import("../stop.zig").stop;
 
 /// The picture, or `error.Unsupported` if ffmpeg is missing, refuses it or
 /// reports any error.
@@ -46,7 +47,7 @@ pub fn run(gpa: std.mem.Allocator, io: Io, bytes: []const u8) decode.Error!decod
         .stdout = .pipe,
         .stderr = .ignore,
     }) catch return error.Unsupported;
-    defer child.kill(io);
+    defer stop(&child, io);
     var buf: [65536]u8 = undefined;
     var reader = child.stdout.?.readerStreaming(io, &buf);
     const out = reader.interface.allocRemaining(gpa, .limited(decode.max_pixels * 4 + 256)) catch |e| return switch (e) {

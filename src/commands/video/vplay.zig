@@ -188,7 +188,7 @@ pub fn main(ctx: cli.Context) u8 {
     session.close();
 
     if (!quiet) {
-        cli.warn(ctx, "{d} frames shown, {d} dropped ({d}x{d} at {d} frames/s)", .{ stats.shown, stats.dropped, lay.width, lay.height, fps });
+        cli.warn(ctx, "{d} frames shown, {d} dropped ({d}x{d} at {d} frames/s, {s})", .{ stats.shown, stats.dropped, lay.width, lay.height, fps, if (stats.method) |m| @tagName(m) else "as characters" });
     }
     return switch (outcome) {
         .ok => 0,
@@ -205,7 +205,9 @@ fn badValue(ctx: cli.Context, arg: []const u8) u8 {
     return 2;
 }
 
-pub const Stats = struct { shown: u64 = 0, dropped: u64 = 0 };
+pub const Stats = struct {
+    /// How the last frame travelled.
+    method: ?transfer.Method = null, shown: u64 = 0, dropped: u64 = 0 };
 pub const Outcome = enum { ok, failed, no_ffmpeg, io, refused, interrupted };
 
 
@@ -370,6 +372,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
             var payload: []const u8 = frame;
             if (ready.method == .zlib) payload = ready.zipped.?;
             if (ready.method == .shared_memory) payload = ready.object.?.name();
+            stats.method = ready.method;
             kitty.writeImage(&req.writer, payload, .{
                 .format = if (ready.method != .inline_data and ready.solid) .rgb else .rgba,
                 .zlib = ready.method == .zlib,
@@ -395,7 +398,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
             stats.shown += 1;
             n += 1;
         }
-        child.kill(ctx.io);
+        root.media.stop.stop(&child, ctx.io);
         if (outcome != .ok) return outcome;
         if (ended_by_key) return .ok;
         if (!got_any) {

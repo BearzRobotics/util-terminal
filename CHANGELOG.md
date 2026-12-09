@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `vplay`, `vview`, `aview` and `aplay` no longer freeze when playback is stopped before the end.
+- `vplay`'s summary says how the frames were sent.
 - `pview` shows EPUB books as pages, with contents, search, highlights and notes; `fm` previews and opens them. "Bookmarks" is now called "Contents".
 - `pview`: highlighting chooses words with the keyboard and keeps to its column, and **x** puts a box anywhere on the page.
 - EPUB books: `pinfo`, `pgrep` and `pcat` read them, with chapters in place of pages (decision 0015).

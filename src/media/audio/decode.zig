@@ -15,6 +15,7 @@ const builtin = @import("builtin");
 const Io = std.Io;
 const linux = std.os.linux;
 const ua = @import("ua.zig");
+const stop = @import("../stop.zig").stop;
 
 pub const Error = error{ Unsupported, NotInstalled, PathTooLong, NoChild, OutOfMemory };
 
@@ -132,9 +133,12 @@ pub const Stream = struct {
                 return reap(n.pid, !read_to_end);
             },
             .ffmpeg => |*f| {
-                if (!read_to_end) f.child.kill(f.io);
+                if (!read_to_end) {
+                    stop(&f.child, f.io);
+                    return true;
+                }
                 const term = f.child.wait(f.io) catch return false;
-                return !read_to_end or term.success();
+                return term.success();
             },
         }
     }

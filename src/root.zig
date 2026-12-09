@@ -76,6 +76,7 @@ pub const files = struct {
 };
 
 pub const media = struct {
+    pub const stop = @import("media/stop.zig");
     pub const document = struct {
         pub const book = @import("media/document/book.zig");
         pub const book_pages = @import("media/document/book_pages.zig");

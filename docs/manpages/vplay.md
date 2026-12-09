@@ -52,7 +52,7 @@ There is **no sound** yet. The picture is shown at the size that fits the termin
 
 # OUTPUT
 
-The picture goes to the terminal. At the end one line on standard error gives the frames shown and dropped and the size and rate used.
+The picture goes to the terminal. At the end one line on standard error gives the frames shown and dropped and the size and rate used, and how the frames were sent.
 
 Keys: **q**, **Esc** or **Ctrl-C** quit; **space** pauses and resumes.
 
