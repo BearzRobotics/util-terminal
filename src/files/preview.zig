@@ -33,6 +33,8 @@ const video_extensions = [_][]const u8{ "mp4", "mkv", "webm", "mov", "avi", "m4v
 /// What a regular file is, from its name and first bytes.
 pub fn classify(name: []const u8, head: []const u8) Kind {
     if (std.mem.startsWith(u8, head, "%PDF-")) return .pdf;
+    // A book is shown and opened as a document is.
+    if (isBook(head)) return .pdf;
     if (hasExtension(name, &audio_extensions)) return .audio;
     // ".ts" is also TypeScript.
     if (hasExtension(name, &video_extensions) and !isText(head)) return .video;
@@ -41,6 +43,11 @@ pub fn classify(name: []const u8, head: []const u8) Kind {
         if ((f != .tga and f != .pcx) or hasExtension(name, &.{ "tga", "pcx" })) return .image;
     }
     return if (isText(head)) .text else .other;
+}
+
+/// An EPUB file names itself in its first entry.
+fn isBook(head: []const u8) bool {
+    return media.document.book.looksLike(head) and std.mem.indexOf(u8, head[0..@min(head.len, 128)], "application/epub+zip") != null;
 }
 
 /// No zero bytes, few other controls, and UTF-8 (but for a cut last
@@ -149,7 +156,7 @@ pub fn make(gpa: Allocator, arena: Allocator, io: Io, path: []const u8, o: Optio
             if (wants_picture) result.picture = try fit(gpa, arena, loaded.pixels, o);
         },
         .pdf => {
-            try lines.add("PDF document, {s}", .{size});
+            try lines.add("{s}, {s}", .{ if (isBook(head)) "EPUB book" else "PDF document", size });
             try pdf(gpa, arena, io, path, o, &lines, &result);
         },
         .audio => {

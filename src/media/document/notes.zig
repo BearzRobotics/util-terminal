@@ -16,6 +16,8 @@ const Allocator = std.mem.Allocator;
 const pdf = @import("pdf");
 const isolate = @import("isolate.zig");
 const input = @import("input.zig");
+const book = @import("book.zig");
+const book_pages = @import("book_pages.zig");
 
 pub const header = "# pview notes 1";
 pub const file_suffix = ".notes";
@@ -164,6 +166,19 @@ fn linesWork(job: Job, arena: Allocator, w: *Io.Writer) u8 {
 }
 
 fn findLines(job: Job, arena: Allocator, w: *Io.Writer) !void {
+    if (book.looksLike(job.bytes)) {
+        var page = try book_pages.Page.open(arena, job.bytes, job.page);
+        for (try page.lines(arena)) |line| {
+            var box: [4]f64 = .{ line.words[0].x0, line.words[0].y0, line.words[0].x1, line.words[0].y1 };
+            for (line.words) |r| box = .{ @min(box[0], r.x0), @min(box[1], r.y0), @max(box[2], r.x1), @max(box[3], r.y1) };
+            try w.writeByte(1);
+            try writeRect(w, box);
+            const kept = line.text[0..@min(line.text.len, max_text)];
+            try w.writeInt(u32, @intCast(kept.len), .little);
+            try w.writeAll(kept);
+        }
+        return;
+    }
     var doc = try pdf.Document.open(arena, job.bytes, .{ .password = job.password });
     const list = try pdf.pages.PageList.build(&doc);
     const page = pdf.pages.page(&doc, list, job.page) orelse return;

@@ -10,6 +10,8 @@ const Allocator = std.mem.Allocator;
 const pdf = @import("pdf");
 const isolate = @import("isolate.zig");
 const input = @import("input.zig");
+const book = @import("book.zig");
+const book_pages = @import("book_pages.zig");
 
 pub const Bookmark = struct {
     /// Page index, 0-based.
@@ -36,7 +38,29 @@ fn work(job: Job, arena: Allocator, w: *Io.Writer) u8 {
     return 0;
 }
 
+/// As `extract`, for the pages of a book.
+fn extractBook(job: Job, arena: Allocator, w: *Io.Writer) !void {
+    // Only the texts are asked for here; `load` measures a book by itself.
+    const end = job.first +| job.count;
+    try w.writeInt(u32, @intCast(end), .little);
+    try w.writeInt(u32, @intCast(job.count), .little);
+    for (job.first..end) |n| {
+        var text: std.ArrayList(u8) = .empty;
+        var page = book_pages.Page.open(arena, job.bytes, n) catch null;
+        if (page) |*p| {
+            for (try p.lines(arena)) |line| {
+                if (text.items.len > 0) try text.append(arena, '\n');
+                try text.appendSlice(arena, line.text);
+            }
+        } else try text.appendSlice(arena, unreadable_page);
+        try w.writeInt(u32, @intCast(text.items.len), .little);
+        try w.writeAll(text.items);
+    }
+    try w.writeInt(u32, 0, .little);
+}
+
 fn extract(job: Job, arena: Allocator, w: *Io.Writer) !void {
+    if (book.looksLike(job.bytes)) return extractBook(job, arena, w);
     var doc = try pdf.Document.open(arena, job.bytes, .{ .password = job.password });
     const list = try pdf.pages.PageList.build(&doc);
     try w.writeInt(u32, @intCast(list.entries.len), .little);
@@ -118,6 +142,12 @@ pub const Outcome = union(enum) {
 
 /// Open a document. What is returned lives in `arena`.
 pub fn load(gpa: Allocator, arena: Allocator, bytes: []const u8, password: []const u8) Allocator.Error!Outcome {
+    if (book.looksLike(bytes)) {
+        const measured = try book_pages.measure(gpa, arena, bytes) orelse return .{ .failed = "not a PDF file, or a book that cannot be read" };
+        const marks = try arena.alloc(Bookmark, measured.bookmarks.len);
+        for (marks, measured.bookmarks) |*m, from| m.* = .{ .page = from.page, .depth = from.depth, .title = from.title };
+        return .{ .loaded = .{ .page_count = measured.page_count, .bookmarks = marks } };
+    }
     const r = try isolate.run(gpa, Job{ .bytes = bytes, .password = password }, work);
     defer gpa.free(r.output);
     switch (r.status) {

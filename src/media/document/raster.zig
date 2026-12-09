@@ -8,6 +8,8 @@ const render = @import("pdfrender");
 const canvas = @import("canvas");
 const imgcodec = @import("imgcodec");
 const isolate = @import("isolate.zig");
+const book = @import("book.zig");
+const book_pages = @import("book_pages.zig");
 
 /// Most pixels one page is drawn with; keeps the reply within
 /// `isolate.max_output`.
@@ -76,28 +78,44 @@ fn work(job: Job, arena: Allocator, w: *Io.Writer) u8 {
     return 0;
 }
 
-fn draw(job: Job, arena: Allocator, w: *Io.Writer) !void {
-    // This process may be lost, so images are decoded in it.
-    imgcodec.isolate_decoding = false;
-    const doc = try render.Document.openFromMemoryWithPassword(arena, job.bytes, job.password);
-    const size = render.pageSize(doc, job.page) orelse return error.NoSuchPage;
-    const scale = scaleFor(size.w, size.h, job.bounds) orelse return error.BadSize;
-    const width: c_int = @intFromFloat(@max(1, @floor(size.w * scale)));
-    const height: c_int = @intFromFloat(@max(1, @floor(size.h * scale)));
-    const surface = canvas.Surface.imageCreate(.argb32, width, height);
+fn drawBook(job: Job, arena: Allocator, w: *Io.Writer) !void {
+    var sheet = try book_pages.Page.open(arena, job.bytes, job.page);
+    const scale = scaleFor(book_pages.width, book_pages.height, job.bounds) orelse return error.BadSize;
+    const surface, const cr = try blank(book_pages.width * scale, book_pages.height * scale);
+    sheet.draw(cr, scale);
+    try send(surface, w);
+}
+
+/// A white surface of about this many pixels.
+fn blank(w: f64, h: f64) !struct { *canvas.Surface, *canvas.Context } {
+    const surface = canvas.Surface.imageCreate(.argb32, @intFromFloat(@max(1, @floor(w))), @intFromFloat(@max(1, @floor(h))));
     if (surface.w == 0 or surface.h == 0) return error.OutOfMemory;
     const cr = canvas.Context.create(surface);
     cr.setSourceRgb(1, 1, 1);
     cr.paint();
-    var diag = render.Diag.init(arena);
-    try render.renderPage(arena, doc, job.page, cr, scale, &diag);
+    return .{ surface, cr };
+}
 
+fn send(surface: *canvas.Surface, w: *Io.Writer) Io.Writer.Error!void {
     try w.writeInt(u32, @intCast(surface.w), .little);
     try w.writeInt(u32, @intCast(surface.h), .little);
     for (surface.pixels[0 .. surface.w * surface.h]) |p| {
         // Painted over white, so opaque: no un-premultiplying to do.
         try w.writeAll(&.{ @truncate(p >> 16), @truncate(p >> 8), @truncate(p), 255 });
     }
+}
+
+fn draw(job: Job, arena: Allocator, w: *Io.Writer) !void {
+    if (book.looksLike(job.bytes)) return drawBook(job, arena, w);
+    // This process may be lost, so images are decoded in it.
+    imgcodec.isolate_decoding = false;
+    const doc = try render.Document.openFromMemoryWithPassword(arena, job.bytes, job.password);
+    const size = render.pageSize(doc, job.page) orelse return error.NoSuchPage;
+    const scale = scaleFor(size.w, size.h, job.bounds) orelse return error.BadSize;
+    const surface, const cr = try blank(size.w * scale, size.h * scale);
+    var diag = render.Diag.init(arena);
+    try render.renderPage(arena, doc, job.page, cr, scale, &diag);
+    try send(surface, w);
 }
 
 pub const Picture = struct {

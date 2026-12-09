@@ -8,6 +8,8 @@ const Allocator = std.mem.Allocator;
 const pdf = @import("pdf");
 const isolate = @import("isolate.zig");
 const input = @import("input.zig");
+const book = @import("book.zig");
+const book_pages = @import("book_pages.zig");
 
 /// Most places marked on one page.
 pub const max_spans = 4096;
@@ -33,7 +35,39 @@ fn work(job: Job, arena: Allocator, w: *Io.Writer) u8 {
     return 0;
 }
 
+/// Matches in a book: within a line, as in a PDF.
+fn findInBook(job: Job, arena: Allocator, w: *Io.Writer) !void {
+    var page = try book_pages.Page.open(arena, job.bytes, job.page);
+    var written: usize = 0;
+    for (try page.lines(arena), 0..) |line, n| {
+        var from: usize = 0;
+        while (std.ascii.findIgnoreCase(line.text[from..], job.needle)) |found| {
+            const start = from + found;
+            const end = start + @max(job.needle.len, 1);
+            // The words the match touches.
+            var at: usize = 0;
+            var box: ?[4]f32 = null;
+            for (line.words) |word| {
+                if (at < end and at + word.text.len > start) {
+                    const b = box orelse [4]f32{ word.x0, word.y0, word.x1, word.y1 };
+                    box = .{ @min(b[0], word.x0), @min(b[1], word.y0), @max(b[2], word.x1), @max(b[3], word.y1) };
+                }
+                at += word.text.len + 1;
+            }
+            if (box) |b| {
+                if (written == max_spans) return;
+                written += 1;
+                try w.writeInt(u32, @intCast(n), .little);
+                for (b) |v| try w.writeInt(u32, @bitCast(v), .little);
+            }
+            from = @min(end, line.text.len);
+        }
+    }
+}
+
 fn find(job: Job, arena: Allocator, w: *Io.Writer) !void {
+    if (job.needle.len == 0) return;
+    if (book.looksLike(job.bytes)) return findInBook(job, arena, w);
     var doc = try pdf.Document.open(arena, job.bytes, .{ .password = job.password });
     const list = try pdf.pages.PageList.build(&doc);
     const page = pdf.pages.page(&doc, list, job.page) orelse return;

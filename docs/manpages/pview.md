@@ -36,6 +36,8 @@ Esc or **q** gives up. Dragging the mouse chooses words (lines, as text). A choi
 
 They are kept in a file beside the document, named after it with `.notes` added, and the document is not changed. **Notes, Save into the PDF** writes them into the document as PDF annotations, which other readers show; they then leave the notes file. The file keeps its old bytes and gains the annotations at its end. Highlights and notes already in a PDF are shown and listed (marked `[PDF]`), but pview does not edit or delete them.
 
+EPUB books are shown too, laid out on pages of one fixed size, so that page numbers and notes keep their places. **b** lists the contents the file holds (a PDF without such a list has none, even if it prints a contents page). A book's notes cannot be saved into it.
+
 # OPTIONS
 
 -t, --text
@@ -65,7 +67,7 @@ They are kept in a file beside the document, named after it with `.notes` added,
 | n or F3, N | next, previous match |
 | Esc | end the search |
 | c | continuous scrolling on or off |
-| b | bookmarks |
+| b | contents |
 | h, a, l | highlight, add a note, list them |
 | p, w, t | whole page, page width, text |
 | Ctrl-O | open another file |

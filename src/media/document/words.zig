@@ -13,6 +13,8 @@ const pdf = @import("pdf");
 const isolate = @import("isolate.zig");
 const input = @import("input.zig");
 const notes = @import("notes.zig");
+const book = @import("book.zig");
+const book_pages = @import("book_pages.zig");
 
 const Rect = notes.Rect;
 
@@ -97,7 +99,23 @@ fn work(job: Job, arena: Allocator, w: *Io.Writer) u8 {
     return 0;
 }
 
+fn writeWord(w: *Io.Writer, line: usize, rect: [4]f32, text: []const u8) Io.Writer.Error!void {
+    try w.writeInt(u32, @intCast(line), .little);
+    for (rect) |v| try w.writeInt(u32, @bitCast(v), .little);
+    const kept = text[0..@min(text.len, max_word)];
+    try w.writeInt(u16, @intCast(kept.len), .little);
+    try w.writeAll(kept);
+}
+
 fn find(job: Job, arena: Allocator, w: *Io.Writer) !void {
+    if (book.looksLike(job.bytes)) {
+        // A book's lines are in reading order already.
+        var page = try book_pages.Page.open(arena, job.bytes, job.page);
+        for (try page.lines(arena), 0..) |line, n| {
+            for (line.words) |word| try writeWord(w, n, .{ word.x0, word.y0, word.x1, word.y1 }, word.text);
+        }
+        return;
+    }
     var doc = try pdf.Document.open(arena, job.bytes, .{ .password = job.password });
     const list = try pdf.pages.PageList.build(&doc);
     const page = pdf.pages.page(&doc, list, job.page) orelse return;
@@ -154,10 +172,7 @@ fn find(job: Job, arena: Allocator, w: *Io.Writer) !void {
     try order(arena, pieces.items, &ordered, 0);
     for (ordered.items, 0..) |piece, n| {
         for (words.items[piece.first..piece.end]) |word| {
-            try w.writeInt(u32, @intCast(n), .little);
-            for ([_]f32{ word.rect.x0, word.rect.y0, word.rect.x1, word.rect.y1 }) |v| try w.writeInt(u32, @bitCast(v), .little);
-            try w.writeInt(u16, @intCast(word.text.len), .little);
-            try w.writeAll(word.text);
+            try writeWord(w, n, .{ word.rect.x0, word.rect.y0, word.rect.x1, word.rect.y1 }, word.text);
         }
     }
 }

@@ -59,7 +59,7 @@ fn menusFor(comptime continuous: []const u8) [6]Menus.Menu {
             .{ .label = "Width", .hint = "w", .action = .fit_width },
             .{ .label = "Text", .hint = "t", .action = .as_text },
             .{ .label = continuous, .hint = "c", .action = .continuous },
-            .{ .label = "Bookmarks...", .hint = "b", .action = .bookmarks },
+            .{ .label = "Contents...", .hint = "b", .action = .bookmarks },
         } },
         .{ .title = "Search", .items = &.{
             .{ .label = "Find...", .hint = "Ctrl-F", .action = .find },
@@ -102,7 +102,7 @@ const key_help =
     \\Esc               end the search
     \\p  w  t           whole page, page width, text
     \\c                 continuous scrolling on or off
-    \\b                 bookmarks
+    \\b                 contents
     \\h  a  l           highlight, note, list of notes
     \\  choosing:       arrows or hjkl, v select, V lines, x box, Enter
     \\Ctrl-O            open        q     quit
@@ -1416,11 +1416,11 @@ const App = struct {
             .fit_page => a.setMode(.page),
             .fit_width => a.setMode(.width),
             .as_text => a.setMode(.text),
-            .info => if (a.doc) |d| a.message("Document", "{s}\n\npages:      {d}\nbookmarks:  {d}\n\npinfo(1) shows more.", .{ baseName(a.path()), d.page_count, d.bookmarks.len }),
+            .info => if (a.doc) |d| a.message("Document", "{s}\n\npages:      {d}\ncontents:   {d} entries\n\npinfo(1) shows more.", .{ baseName(a.path()), d.page_count, d.bookmarks.len }),
             .bookmarks => if (a.doc != null and a.doc.?.bookmarks.len > 0) {
                 a.chosen_mark = 0;
                 a.dialog = .bookmarks;
-            } else a.note("this document has no bookmarks", .{}),
+            } else a.note("this file holds no list of contents", .{}),
             .find => a.startPrompt(.find),
             .find_next => a.find(true),
             .find_previous => a.find(false),
@@ -1439,8 +1439,11 @@ const App = struct {
             .highlight => a.beginMark(false),
             .add_note => a.beginMark(true),
             .list_notes => a.openNotes(),
-            .save_into_pdf => a.askSave(),
-            .about => a.message("About", "pview (util-terminal) {s}\nUses pdf-zig, (c) 2026 Dakota James Owen Keeler,\nand pdfrender-zig, (c) 2026 its authors.", .{root.version}),
+            .save_into_pdf => if (document.book.looksLike(a.bytes))
+                a.note("this is a book: its notes stay in the file beside it", .{})
+            else
+                a.askSave(),
+            .about => a.message("About", "pview (util-terminal) {s}\nUses pdf-zig, (c) 2026 Dakota James Owen Keeler,\npdfrender-zig, (c) 2026 its authors, and ebook-zig.", .{root.version}),
         }
     }
 
@@ -1863,7 +1866,7 @@ const App = struct {
     fn drawBookmarks(a: *App, s: *Screen) void {
         const d = a.listBox();
         const marks = a.doc.?.bookmarks;
-        s.box(d.x, d.y, d.w, d.h, "Bookmarks", .dialog);
+        s.box(d.x, d.y, d.w, d.h, "Contents", .dialog);
         const visible = d.h - 2;
         const top = a.listTop(visible);
         for (0..visible) |row| {
@@ -2044,13 +2047,14 @@ pub fn main(ctx: cli.Context) u8 {
     defer app.forgetPicture();
     var fonts: std.heap.ArenaAllocator = .init(ctx.gpa);
     defer fonts.deinit();
+    // Needed to lay out a book, with pictures or without.
+    document.raster.loadFonts(ctx.io, fonts.allocator());
     if (graphics) {
         const chosen = (transfer.choose(&session, ctx.gpa, .auto, cli.getenv(ctx, "SSH_CONNECTION") != null, true, 1000) catch |e|
             return if (e == error.Interrupted) 130 else 4) orelse .inline_data;
         app.method = transfer.orCompressed(&session, ctx.gpa, chosen, 1000) catch |e|
             return if (e == error.Interrupted) 130 else 4;
         app.mode = .page;
-        document.raster.loadFonts(ctx.io, fonts.allocator());
         // An id of this run's own, so other pictures are left alone.
         app.image_id = 0x50_0000 + (@as(u32, @intCast(std.os.linux.getpid())) & 0x7_ffff) * (max_slots * 2);
     }

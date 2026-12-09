@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `pview` shows EPUB books as pages, with contents, search, highlights and notes; `fm` previews and opens them. "Bookmarks" is now called "Contents".
 - `pview`: highlighting chooses words with the keyboard and keeps to its column, and **x** puts a box anywhere on the page.
 - EPUB books: `pinfo`, `pgrep` and `pcat` read them, with chapters in place of pages (decision 0015).
 - WebP, interlaced PNG and CMYK JPEG are shown, decoded by `ffmpeg` when it is installed.
