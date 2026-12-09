@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.1.0-rc.1 (pre-release)
+## 0.1.0-rc.2 (pre-release)
 - `vplay` and `vview` print the controls (Space, q, Esc) on the bottom row, under the picture.
+- util-core 0.4.1 (was 0.4.0).
 
 - `vplay` and `vview`: frames no longer flash (two image ids are used in turn, so a picture is always on screen), and the default frame width is 960 pixels instead of 640; `--width` changes it.
 

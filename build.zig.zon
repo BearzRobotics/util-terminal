@@ -1,13 +1,13 @@
 .{
     .name = .util_terminal,
     .fingerprint = 0x28133b529975917f,
-    .version = "0.1.0-rc.1",
+    .version = "0.1.0-rc.2",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // A tagged release (decision 0002).
         .util_core = .{
-            .url = "https://github.com/BearzRobotics/util-core/archive/refs/tags/v0.4.0.tar.gz",
-            .hash = "util_core-0.4.0-yZFABK8lRgBwIR4_wgjheQDZeQL-W7Tuoh-uI7mR_8fS",
+            .url = "https://github.com/BearzRobotics/util-core/archive/refs/tags/v0.4.1.tar.gz",
+            .hash = "util_core-0.4.1-yZFABOcoRgCFcn-96NqxG8einva7X3fZo0mzIuvuc4Lt",
         },
         // The release pdfrender-zig uses, so that there is one copy
         // (decision 0009).
