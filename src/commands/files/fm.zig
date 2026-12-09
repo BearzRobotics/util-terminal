@@ -53,6 +53,7 @@ const key_help =
     \\F5 c  F6 m       copy; move
     \\F2 r  F7 n       rename; new folder
     \\F8 d Del         move to the trash
+    \\y  P             copy the full path; quit and print it
     \\.  s             hidden files; sort order
     \\~  =             home; same folder in both panels
     \\F10              menus
@@ -171,6 +172,9 @@ const App = struct {
     ctx: cli.Context,
     session: *Session,
     panels: [2]Panel,
+    paths: *root.files.actions.Actions,
+    /// A rename or trashing was started in the full view, to return to.
+    back_to_full: bool = false,
     active: usize = 0,
     hidden: bool = false,
     sort: listing.Sort = .name,
@@ -328,6 +332,18 @@ const App = struct {
     }
 
     /// The full path of the entry under the cursor, from `gpa`.
+    /// Copy the path of the file under the cursor, or leave and print it.
+    fn pathAction(a: *App, command: root.files.actions.Command) void {
+        const path = a.currentPath() orelse return;
+        defer a.ctx.gpa.free(path);
+        switch (a.paths.start(command, path)) {
+            .quit => a.quit = true,
+            .send => |bytes| a.session.write(bytes) catch {},
+            else => {},
+        }
+        if (a.paths.status()) |said| a.note("{s}", .{said});
+    }
+
     fn currentPath(a: *App) ?[]u8 {
         const p = a.panel();
         const e = p.current() orelse return null;
@@ -374,6 +390,8 @@ const App = struct {
             .home => for (0..a.panel().entries.len) |_| a.step(-1),
             .end => for (0..a.panel().entries.len) |_| a.step(1),
             .escape, .backspace => a.full = false,
+            .f2 => a.actFromFull(.rename),
+            .f8, .delete => a.actFromFull(.trash),
             .enter => {
                 const path = a.currentPath() orelse return;
                 defer a.ctx.gpa.free(path);
@@ -389,6 +407,10 @@ const App = struct {
                 'k', 'h' => a.step(-1),
                 'j', 'l', ' ' => a.step(1),
                 'q' => a.full = false,
+                'r' => a.actFromFull(.rename),
+                'd' => a.actFromFull(.trash),
+                'y' => a.pathAction(.copy_path),
+                'P' => a.pathAction(.print_path),
                 else => {},
             },
             .mouse => |m| switch (m.kind) {
@@ -796,6 +818,22 @@ const App = struct {
     }
 
     fn handle(a: *App, key: keys.Key) void {
+        a.handleKey(key);
+        if (a.back_to_full and a.dialog == .none) {
+            a.back_to_full = false;
+            a.full = a.panel().current() != null;
+            a.shown_key = 0;
+        }
+    }
+
+    /// Leave the full view for a dialog about the file, and come back.
+    fn actFromFull(a: *App, action: Action) void {
+        a.full = false;
+        a.back_to_full = true;
+        a.act(action);
+    }
+
+    fn handleKey(a: *App, key: keys.Key) void {
         switch (a.dialog) {
             .none => {},
             .prompt => |purpose| return a.promptKey(purpose, key),
@@ -859,6 +897,8 @@ const App = struct {
                     a.move(1);
                 },
                 '*' => a.act(.mark_invert),
+                'y' => a.pathAction(.copy_path),
+                'P' => a.pathAction(.print_path),
                 'p' => a.act(.preview),
                 '/' => a.act(.jump),
                 'g' => a.act(.go_to),
@@ -1590,6 +1630,9 @@ pub fn main(ctx: cli.Context) u8 {
         } else |e| if (e == error.Interrupted) return 130;
     }
 
+    var paths: root.files.actions.Actions = .{ .io = ctx.io, .gpa = ctx.gpa, .arena = ctx.gpa };
+    // After the terminal is given back: defers run last first.
+    defer paths.printPicked();
     var session = Session.open(ctx.io) catch {
         cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
@@ -1601,6 +1644,7 @@ pub fn main(ctx: cli.Context) u8 {
     app.* = .{
         .ctx = ctx,
         .session = &session,
+        .paths = &paths,
         .panels = .{ .{ .arena = .init(ctx.gpa) }, .{ .arena = .init(ctx.gpa) } },
         .hidden = hidden,
         .pending_arena = .init(ctx.gpa),

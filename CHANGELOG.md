@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `iview`, `vview`, `aview` and `pview`: **y** copies the file's path, **P** quits and prints it, **F2** renames, **F8** moves to the trash. `fm` has **y** and **P** too, and renames and trashes from its full view.
 - `vplay`, `vview`, `aview` and `aplay` no longer freeze when playback is stopped before the end.
 - `vplay`'s summary says how the frames were sent.
 - `pview` shows EPUB books as pages, with contents, search, highlights and notes; `fm` previews and opens them. "Bookmarks" is now called "Contents".

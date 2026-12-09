@@ -38,6 +38,8 @@ They are kept in a file beside the document, named after it with `.notes` added,
 
 EPUB books are shown too, laid out on pages of one fixed size, so that page numbers and notes keep their places. **b** lists the contents the file holds (a PDF without such a list has none, even if it prints a contents page). A book's notes cannot be saved into it.
 
+**y** copies the full path of the file to the clipboard (the terminal must allow it, with OSC 52). **P** quits and prints the path on standard output, so `cp "$(pview paper.pdf)" /elsewhere` works. **F2** renames the file, never over another, and **F8** or Delete moves it to the trash after asking. A renamed document takes its notes file along; after moving it to the trash `pview` exits.
+
 # OPTIONS
 
 -t, --text

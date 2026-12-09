@@ -73,6 +73,7 @@ pub const files = struct {
     pub const ops = @import("files/ops.zig");
     pub const trash = @import("files/trash.zig");
     pub const preview = @import("files/preview.zig");
+    pub const actions = @import("files/actions.zig");
 };
 
 pub const media = struct {

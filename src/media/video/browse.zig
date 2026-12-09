@@ -17,6 +17,9 @@ pub const Key = union(enum) {
     escape,
     backspace,
     quit,
+    f2,
+    f8,
+    delete,
     /// Any other single byte (printable or not).
     byte: u8,
 };
@@ -49,7 +52,8 @@ pub fn nextKey(bytes: []const u8) ?Parsed {
         'D' => .left,
         'H' => .home,
         'F' => .end,
-        '~' => if (std.mem.eql(u8, params, "5")) .page_up else if (std.mem.eql(u8, params, "6")) .page_down else if (std.mem.eql(u8, params, "1") or std.mem.eql(u8, params, "7")) .home else if (std.mem.eql(u8, params, "4") or std.mem.eql(u8, params, "8")) .end else .{ .byte = 0 },
+        '~' => if (std.mem.eql(u8, params, "5")) .page_up else if (std.mem.eql(u8, params, "6")) .page_down else if (std.mem.eql(u8, params, "1") or std.mem.eql(u8, params, "7")) .home else if (std.mem.eql(u8, params, "4") or std.mem.eql(u8, params, "8")) .end else if (std.mem.eql(u8, params, "3")) .delete else if (std.mem.eql(u8, params, "12")) .f2 else if (std.mem.eql(u8, params, "19")) .f8 else .{ .byte = 0 },
+        'Q' => if (bytes[1] == 'O') .f2 else .{ .byte = 0 },
         else => .{ .byte = 0 },
     };
     return .{ .key = key, .len = len };
@@ -156,6 +160,10 @@ test "nextKey: letters, enter, arrows, paging, lone escape" {
     try t.expectEqual(Key.home, nextKey("\x1b[1~").?.key);
     try t.expectEqual(Key.end, nextKey("\x1b[F").?.key);
     try t.expectEqual(Key.escape, nextKey("\x1b").?.key);
+    try t.expectEqual(Key.f2, nextKey("\x1bOQ").?.key);
+    try t.expectEqual(Key.f2, nextKey("\x1b[12~").?.key);
+    try t.expectEqual(Key.f8, nextKey("\x1b[19~").?.key);
+    try t.expectEqual(Key.delete, nextKey("\x1b[3~").?.key);
     try t.expectEqual(Key.escape, nextKey("\x1bx").?.key);
     try t.expect(nextKey("") == null);
     // An unknown sequence is consumed whole and does nothing.

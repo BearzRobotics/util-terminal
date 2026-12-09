@@ -20,6 +20,8 @@ An image is read and decoded only when you stop on it for a moment (150 ms), in 
 
 Keys: **j**/**k** or the arrow keys move; **PgUp**/**PgDn** page; **g**/**G** or **Home**/**End** go to the first and last; **/** starts a filter (every word you type must be in the name, any case; **Enter** keeps it, **Esc** clears it); **Enter** shows the image large; **q** or **Esc** quits (in the large view, goes back; with a filter, Esc clears that first).
 
+**y** copies the full path of the file to the clipboard (the terminal must allow it, with OSC 52). **P** quits and prints the path on standard output, so `cp "$(iview)" /elsewhere` works. **F2** renames the file, never over another, and **F8** or Delete moves it to the trash after asking.
+
 # OPTIONS
 
 -r, --recursive

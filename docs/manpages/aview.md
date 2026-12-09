@@ -24,6 +24,8 @@ Details and covers are read only for the file you stop on, after a short pause, 
 
 Names come from the operands (directories are searched for audio files, with **-r** also below them), or from standard input, one per line, when it is not a terminal and no operand is given. With no operand and a terminal for input, the current directory is used. **--from-json** reads what `ainfo --json` or `agrep --json` writes, so a selection made with `agrep` can be browsed without reading the files again.
 
+**y** copies the full path of the file to the clipboard (the terminal must allow it, with OSC 52). **P** quits and prints the path on standard output, so `cp "$(aview)" /elsewhere` works. **F2** renames the file, never over another, and **F8** or Delete moves it to the trash after asking.
+
 # KEYS
 
 j, k, Up, Down

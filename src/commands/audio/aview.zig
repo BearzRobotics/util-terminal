@@ -17,6 +17,7 @@ const decode = root.media.audio.decode;
 const ua = root.media.audio.ua;
 const wave = root.media.audio.wave;
 const image = root.media.image;
+const actions = root.files.actions;
 const browse = root.media.video.browse;
 const renderer = root.protocol.renderer;
 const size_mod = root.terminal.size;
@@ -48,7 +49,8 @@ const help_text =
     \\words in the name (Enter keeps it, Esc clears it). Enter plays the
     \\selected file and queues the ones below it; a adds the selected file to
     \\the queue, c clears the queue; space or p pauses, n plays the next in the
-    \\queue, s stops; q or Esc quits.
+    \\queue, s stops; q or Esc quits. y copies the file's full path, P quits
+    \\and prints it, F2 renames, F8 or Delete moves it to the trash.
     \\
     \\Cover pictures are drawn with Kitty, iTerm2 or Sixel graphics, else made of
     \\characters.
@@ -80,6 +82,8 @@ const Cover = struct { w: u32, h: u32, rgba: []const u8 };
 
 const Entry = struct {
     path: []const u8,
+    /// Moved to the trash while we ran.
+    gone: bool = false,
     size: u64 = 0,
     /// Owns `info` (unless from JSON) and `cover`.
     arena: ?std.heap.ArenaAllocator = null,
@@ -138,6 +142,7 @@ const App = struct {
     ctx: cli.Context,
     session: *Session,
     entries: []Entry,
+    files: *actions.Actions,
     visible: std.ArrayList(usize) = .empty,
     sel: usize = 0,
     top: usize = 0,
@@ -166,10 +171,29 @@ const App = struct {
     fn refilter(a: *App) void {
         a.visible.clearRetainingCapacity();
         for (a.entries, 0..) |e, i| {
-            if (browse.matches(e.path, a.queryText())) a.visible.append(a.ctx.gpa, i) catch break;
+            if (!e.gone and browse.matches(e.path, a.queryText())) a.visible.append(a.ctx.gpa, i) catch break;
         }
         a.sel = 0;
         a.top = 0;
+    }
+
+    /// Do what a key that acts on the file asked for. True to leave.
+    fn apply(a: *App, result: actions.Result) bool {
+        switch (result) {
+            .none => {},
+            .quit => return true,
+            .send => |bytes| a.session.write(bytes) catch {},
+            .renamed => |path| if (a.current()) |e| {
+                e.path = path;
+            },
+            .trashed => if (a.current()) |e| {
+                const at = a.sel;
+                e.gone = true;
+                a.refilter();
+                a.sel = @min(at, a.visible.items.len -| 1);
+            },
+        }
+        return false;
     }
 
     fn current(a: *App) ?*Entry {
@@ -311,7 +335,7 @@ const App = struct {
     /// Play the next queued entry that works; false if the queue ran out.
     fn playNext(a: *App) bool {
         while (a.queue.pop()) |idx| {
-            if (a.start(idx)) return true;
+            if (!a.entries[idx].gone and a.start(idx)) return true;
         }
         return false;
     }
@@ -439,6 +463,9 @@ const App = struct {
         if (a.typing) {
             var nb: [160]u8 = undefined;
             try w.print(" filter: {s}_", .{browse.fitName(&nb, a.queryText())});
+        } else if (a.files.status()) |said| {
+            var nb: [160]u8 = undefined;
+            try w.print(" {s}", .{browse.fitName(&nb, said)});
         } else if (a.message_len > 0) {
             var nb: [160]u8 = undefined;
             try w.print(" {s}", .{browse.fitName(&nb, a.message[0..a.message_len])});
@@ -662,12 +689,21 @@ pub fn main(ctx: cli.Context) u8 {
         }
     }
 
+    var files: actions.Actions = .{
+        .io = ctx.io,
+        .gpa = ctx.gpa,
+        .arena = names_arena.allocator(),
+        .home = cli.getenv(ctx, "HOME") orelse "",
+        .xdg_data_home = cli.getenv(ctx, "XDG_DATA_HOME"),
+    };
+    // After the terminal is given back: defers run last first.
+    defer files.printPicked();
     var session = Session.open(ctx.io) catch {
         cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
     };
     defer session.close();
-    var app: App = .{ .ctx = ctx, .session = &session, .entries = list.items, .covers = covers, .display = display, .null_device = null_device };
+    var app: App = .{ .ctx = ctx, .session = &session, .entries = list.items, .files = &files, .covers = covers, .display = display, .null_device = null_device };
     defer app.visible.deinit(ctx.gpa);
     defer app.queue.items.deinit(ctx.gpa);
     defer app.stop();
@@ -717,6 +753,13 @@ pub fn main(ctx: cli.Context) u8 {
         var rest: []const u8 = inbuf[0..n];
         while (browse.nextKey(rest)) |k| {
             rest = rest[k.len..];
+            if (app.files.busy() or !app.typing) {
+                if (app.files.browserKey(k.key, if (app.current()) |e| e.path else null)) |result| {
+                    if (app.apply(result)) break :loop;
+                    changed = true;
+                    continue;
+                }
+            }
             if (app.typing) {
                 switch (k.key) {
                     .enter => app.typing = false,

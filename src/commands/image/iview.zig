@@ -11,6 +11,7 @@ const cli = core.cli;
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const image = root.media.image;
+const actions = root.files.actions;
 const browse = root.media.video.browse;
 const renderer = root.protocol.renderer;
 const size_mod = root.terminal.size;
@@ -37,6 +38,9 @@ const help_text =
     \\large, q or Esc quits. In the large view: space, n or the right arrow for
     \\the next image, backspace, p or the left arrow for the previous, q or Esc
     \\to go back.
+    \\
+    \\In either: y copies the file's full path, P quits and prints it, F2
+    \\renames, F8 or Delete moves it to the trash.
     \\
     \\Exit status: 0 quit normally; 1 nothing to browse; 2 usage error; 4
     \\terminal I/O error.
@@ -66,6 +70,8 @@ const max_cached = 12;
 
 const Entry = struct {
     path: []const u8,
+    /// Moved to the trash while we ran.
+    gone: bool = false,
     /// Owns everything below.
     arena: ?std.heap.ArenaAllocator = null,
     tried: bool = false,
@@ -85,12 +91,15 @@ const App = struct {
     ctx: cli.Context,
     session: *Session,
     entries: []Entry,
+    files: *actions.Actions,
     visible: std.ArrayList(usize) = .empty,
     sel: usize = 0,
     top: usize = 0,
     query: [128]u8 = undefined,
     query_len: usize = 0,
     typing: bool = false,
+    /// Leave the program, from the large view.
+    leaving: bool = false,
     cached: usize = 0,
     term: size_mod.Size = undefined,
 
@@ -101,10 +110,29 @@ const App = struct {
     fn refilter(a: *App) void {
         a.visible.clearRetainingCapacity();
         for (a.entries, 0..) |e, i| {
-            if (browse.matches(e.path, a.queryText())) a.visible.append(a.ctx.gpa, i) catch break;
+            if (!e.gone and browse.matches(e.path, a.queryText())) a.visible.append(a.ctx.gpa, i) catch break;
         }
         a.sel = 0;
         a.top = 0;
+    }
+
+    /// Do what a key that acts on the file asked for. True to leave.
+    fn apply(a: *App, result: actions.Result) bool {
+        switch (result) {
+            .none => {},
+            .quit => return true,
+            .send => |bytes| a.session.write(bytes) catch {},
+            .renamed => |path| if (a.current()) |e| {
+                e.path = path;
+            },
+            .trashed => if (a.current()) |e| {
+                const at = a.sel;
+                e.gone = true;
+                a.refilter();
+                a.sel = @min(at, a.visible.items.len -| 1);
+            },
+        }
+        return false;
     }
 
     fn current(a: *App) ?*Entry {
@@ -221,7 +249,7 @@ const App = struct {
         if (a.typing) {
             try w.print(" filter: {s}_", .{browse.fitName(&nb, a.queryText())});
         } else {
-            try w.print(" {s}", .{browse.fitName(&nb, left)});
+            try w.print(" {s}", .{browse.fitName(&nb, a.files.status() orelse left)});
         }
         const count = a.visible.items.len;
         var rb: [48]u8 = undefined;
@@ -316,7 +344,7 @@ const App = struct {
         renderer.clear(&w.writer, a.display.backend, .none) catch {};
         if (full) w.writer.writeAll("\x1b[2J") catch {};
         a.drawList(&w.writer) catch return;
-        a.drawStatus(&w.writer, "j/k move  / filter  Enter view  q quit") catch return;
+        a.drawStatus(&w.writer, "Enter view  / filter  y copy path  F2 rename  F8 trash  q quit") catch return;
         a.drawPane(&w.writer) catch return;
         a.session.write(w.written()) catch {};
     }
@@ -369,9 +397,18 @@ const App = struct {
     fn largeKey(a: *App, bytes: []const u8) ?bool {
         var rest = bytes;
         var moved = false;
-        const count = a.visible.items.len;
+        var count = a.visible.items.len;
         while (browse.nextKey(rest)) |k| {
             rest = rest[k.len..];
+            if (a.files.browserKey(k.key, if (a.current()) |e| e.path else null)) |result| {
+                if (a.apply(result)) {
+                    a.leaving = true;
+                    return true;
+                }
+                count = a.visible.items.len;
+                moved = true;
+                continue;
+            }
             switch (k.key) {
                 .escape => return true,
                 .right, .down => {
@@ -507,12 +544,21 @@ pub fn main(ctx: cli.Context) u8 {
         },
     };
 
+    var files: actions.Actions = .{
+        .io = ctx.io,
+        .gpa = ctx.gpa,
+        .arena = names.allocator(),
+        .home = cli.getenv(ctx, "HOME") orelse "",
+        .xdg_data_home = cli.getenv(ctx, "XDG_DATA_HOME"),
+    };
+    // After the terminal is given back: defers run last first.
+    defer files.printPicked();
     var session = Session.open(ctx.io) catch {
         cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
     };
     defer session.close();
-    var app: App = .{ .ctx = ctx, .session = &session, .entries = list.items, .display = renderer.Display.of(&detected) };
+    var app: App = .{ .ctx = ctx, .session = &session, .entries = list.items, .files = &files, .display = renderer.Display.of(&detected) };
     defer app.visible.deinit(ctx.gpa);
     defer for (app.entries) |*e| {
         if (e.arena) |*ar| ar.deinit();
@@ -553,6 +599,13 @@ pub fn main(ctx: cli.Context) u8 {
         var rest: []const u8 = inbuf[0..n];
         while (browse.nextKey(rest)) |k| {
             rest = rest[k.len..];
+            if (app.files.busy() or !app.typing) {
+                if (app.files.browserKey(k.key, if (app.current()) |e| e.path else null)) |result| {
+                    if (app.apply(result)) break :loop;
+                    changed = true;
+                    continue;
+                }
+            }
             if (app.typing) {
                 switch (k.key) {
                     .enter => app.typing = false,
@@ -608,7 +661,7 @@ pub fn main(ctx: cli.Context) u8 {
             if (app.sel != old) changed = true;
         }
         if (view) {
-            if (!app.large()) break :loop;
+            if (!app.large() or app.leaving) break :loop;
             app.readSize();
             app.redraw(true);
             pending = false;

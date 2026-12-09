@@ -22,6 +22,8 @@ Opening a picture, or any file while the preview is on, shows it on the whole sc
 
 Otherwise opening a file starts the matching viewer: iview(1) for images, pview(1) for PDFs, aview(1) for audio, vplay(1) for video, and `$PAGER` (else `less`) for text. **F4** starts `$VISUAL`, `$EDITOR` or `nano`. A file is never run.
 
+**y** copies the full path of the file under the cursor to the clipboard (OSC 52), and **P** quits and prints it, so `cp "$(fm)" /elsewhere` works. **F2** and **F8** also work in the full-screen view.
+
 # OPTIONS
 
 -a, --all

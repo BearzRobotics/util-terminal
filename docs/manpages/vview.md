@@ -22,6 +22,8 @@ Details and frames are made only for the video you stop on, a moment after you s
 
 Keys: **j**/**k** or the arrow keys move; **PgUp**/**PgDn** page; **g**/**G** or **Home**/**End** go to the first and last; **/** starts a filter (the words you type must all be in the name, any case; **Enter** keeps the filter, **Esc** clears it); **Enter** or **p** plays; **q** or **Esc** quits (with a filter, Esc clears that first). While a video plays: **q** or **Esc** stops it and returns to the list, **space** pauses.
 
+**y** copies the full path of the file to the clipboard (the terminal must allow it, with OSC 52). **P** quits and prints the path on standard output, so `cp "$(vview)" /elsewhere` works. **F2** renames the file, never over another, and **F8** or Delete moves it to the trash after asking.
+
 # OPTIONS
 
 -r, --recursive

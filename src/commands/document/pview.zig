@@ -43,7 +43,7 @@ const help_text =
     \\
 ;
 
-const Action = enum { open, info, quit, fit_page, fit_width, as_text, bookmarks, find, find_next, find_previous, clear_search, continuous, next_page, previous_page, first_page, last_page, go_to, show_keys, about, highlight, add_note, list_notes, save_into_pdf };
+const Action = enum { open, info, quit, fit_page, fit_width, as_text, bookmarks, find, find_next, find_previous, clear_search, continuous, next_page, previous_page, first_page, last_page, go_to, show_keys, about, highlight, add_note, list_notes, save_into_pdf, copy_path, print_path, rename_file, trash_file };
 const Menus = root.tui.menu.Bar(Action);
 
 /// The menus, with the state of the scrolling setting shown in its label.
@@ -52,6 +52,10 @@ fn menusFor(comptime continuous: []const u8) [6]Menus.Menu {
         .{ .title = "File", .items = &.{
             .{ .label = "Open...", .hint = "Ctrl-O", .action = .open },
             .{ .label = "Document info...", .action = .info },
+            .{ .label = "Copy path", .hint = "y", .action = .copy_path },
+            .{ .label = "Print path and exit", .hint = "P", .action = .print_path },
+            .{ .label = "Rename...", .hint = "F2", .action = .rename_file },
+            .{ .label = "Move to trash...", .hint = "F8", .action = .trash_file },
             .{ .label = "Exit", .hint = "q", .action = .quit },
         } },
         .{ .title = "View", .items = &.{
@@ -105,6 +109,8 @@ const key_help =
     \\b                 contents
     \\h  a  l           highlight, note, list of notes
     \\  choosing:       arrows or hjkl, v select, V lines, x box, Enter
+    \\y  P             copy the file's path; quit and print it
+    \\F2  F8           rename; move to the trash
     \\Ctrl-O            open        q     quit
 ;
 
@@ -210,6 +216,7 @@ const Slot = struct {
 const App = struct {
     ctx: cli.Context,
     session: *Session,
+    files: *root.files.actions.Actions,
     /// How pictures are sent; null when the terminal shows none.
     method: ?transfer.Method = null,
     mode: Mode = .text,
@@ -1437,6 +1444,10 @@ const App = struct {
             .go_to => a.startPrompt(.go_to),
             .show_keys => a.dialog = .{ .message = .{ .title = "Keys", .text = key_help } },
             .highlight => a.beginMark(false),
+            .copy_path => a.fileAction(.copy_path),
+            .print_path => a.fileAction(.print_path),
+            .rename_file => a.fileAction(.rename),
+            .trash_file => a.fileAction(.trash),
             .add_note => a.beginMark(true),
             .list_notes => a.openNotes(),
             .save_into_pdf => if (document.book.looksLike(a.bytes))
@@ -1449,7 +1460,60 @@ const App = struct {
 
     // ---- input ----
 
+    fn fileAction(a: *App, command: root.files.actions.Command) void {
+        if (a.doc == null) return;
+        a.fileResult(a.files.start(command, a.path()));
+    }
+
+    fn fileResult(a: *App, result: root.files.actions.Result) void {
+        switch (result) {
+            .none => {},
+            .quit => a.quit = true,
+            .send => |bytes| a.session.write(bytes) catch {},
+            .renamed => |name| {
+                if (name.len > a.path_buf.len) return;
+                // The notes go with their document.
+                var old: [4200]u8 = undefined;
+                var new: [4200]u8 = undefined;
+                const from = std.fmt.bufPrint(&old, "{s}" ++ notes.file_suffix, .{a.path()}) catch "";
+                const to = std.fmt.bufPrint(&new, "{s}" ++ notes.file_suffix, .{name}) catch "";
+                if (from.len > 0 and to.len > 0) {
+                    const cwd = Io.Dir.cwd();
+                    Io.Dir.renamePreserve(cwd, from, cwd, to, a.ctx.io) catch {};
+                }
+                @memcpy(a.path_buf[0..name.len], name);
+                a.path_len = name.len;
+            },
+            .trashed => {
+                a.files.farewell = true;
+                a.quit = true;
+            },
+        }
+    }
+
+    /// A key while a new name is typed or a question waits.
+    fn fileKey(a: *App, key: keys.Key) void {
+        switch (key) {
+            .char => |c| {
+                var buf: [4]u8 = undefined;
+                const n = std.unicode.utf8Encode(c, &buf) catch return;
+                for (buf[0..n]) |b| a.fileResult(a.files.key(.{ .byte = b }));
+            },
+            .enter => a.fileResult(a.files.key(.enter)),
+            .escape => a.fileResult(a.files.key(.escape)),
+            .backspace => a.fileResult(a.files.key(.backspace)),
+            .delete => a.fileResult(a.files.key(.delete)),
+            .left => a.fileResult(a.files.key(.left)),
+            .right => a.fileResult(a.files.key(.right)),
+            .home => a.fileResult(a.files.key(.home)),
+            .end => a.fileResult(a.files.key(.end)),
+            else => {},
+        }
+    }
+
     fn handle(a: *App, key: keys.Key) void {
+        if (a.files.busy()) return a.fileKey(key);
+        a.files.clear();
         a.note_len = 0;
         switch (a.dialog) {
             .none => {},
@@ -1486,6 +1550,8 @@ const App = struct {
             .end => a.act(.last_page),
             .f1 => a.act(.show_keys),
             .f3 => a.act(.find_next),
+            .f2 => a.act(.rename_file),
+            .f8, .delete => a.act(.trash_file),
             .escape => a.endSearch(),
             .ctrl => |c| switch (c) {
                 'o' => a.act(.open),
@@ -1495,6 +1561,8 @@ const App = struct {
             },
             .char => |c| switch (c) {
                 'q' => a.quit = true,
+                'y' => a.act(.copy_path),
+                'P' => a.act(.print_path),
                 ' ' => a.scroll(page_step),
                 ']' => a.act(.next_page),
                 '[' => a.act(.previous_page),
@@ -1825,6 +1893,7 @@ const App = struct {
             left = std.fmt.bufPrint(&found, "{s}  {s}  {s}  page {d}: {s}", .{ previous_button.label, next_button.label, done_button.label, a.match_page + 1, a.query[0..a.query_len] }) catch left;
         }
         if (a.note_len > 0 and !a.marking) left = a.note_buf[0..a.note_len];
+        if (a.files.status()) |said| left = said;
         if (a.select) |sel| left = if (sel.box != null)
             "Box: arrows move (HJKL far)  v corner  Enter mark  a note  x words  Esc"
         else if (a.mode == .text)
@@ -2031,6 +2100,17 @@ pub fn main(ctx: cli.Context) u8 {
         } else |e| if (e == error.Interrupted) return 130;
     }
 
+    var names: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer names.deinit();
+    var acting: root.files.actions.Actions = .{
+        .io = ctx.io,
+        .gpa = ctx.gpa,
+        .arena = names.allocator(),
+        .home = cli.getenv(ctx, "HOME") orelse "",
+        .xdg_data_home = cli.getenv(ctx, "XDG_DATA_HOME"),
+    };
+    // After the terminal is given back: defers run last first.
+    defer acting.printPicked();
     var session = Session.open(ctx.io) catch {
         cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
@@ -2039,7 +2119,7 @@ pub fn main(ctx: cli.Context) u8 {
 
     const app = ctx.gpa.create(App) catch return 4;
     defer ctx.gpa.destroy(app);
-    app.* = .{ .ctx = ctx, .session = &session, .arena = .init(ctx.gpa), .marks_arena = .init(ctx.gpa), .list_arena = .init(ctx.gpa) };
+    app.* = .{ .ctx = ctx, .session = &session, .files = &acting, .arena = .init(ctx.gpa), .marks_arena = .init(ctx.gpa), .list_arena = .init(ctx.gpa) };
     defer app.arena.deinit();
     defer app.marks_arena.deinit();
     defer app.list_arena.deinit();
