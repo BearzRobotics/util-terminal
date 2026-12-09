@@ -168,7 +168,7 @@ pub fn writeInfoJson(w: *Io.Writer, path: []const u8, i: Info) Io.Writer.Error!v
     return writeInfoJsonWith(w, path, i, null);
 }
 
-pub fn writeInfoJsonWith(w: *Io.Writer, path: []const u8, i: Info, entries: ?[]const @import("../meta.zig").Entry) Io.Writer.Error!void {
+pub fn writeInfoJsonWith(w: *Io.Writer, path: []const u8, i: Info, listed: ?[]const @import("../meta.zig").Entry) Io.Writer.Error!void {
     try w.writeByte('{');
     try pipeline.writePath(w, path);
     try w.writeAll(",\"format\":\"epub\",\"title\":");
@@ -187,7 +187,7 @@ pub fn writeInfoJsonWith(w: *Io.Writer, path: []const u8, i: Info, entries: ?[]c
         if (v.len == 0) try w.writeAll("null") else try core.json.writeString(w, v);
     }
     try w.print(",\"chapters\":{d},\"contents\":{d},\"size\":{d}", .{ i.chapters, i.contents, i.size });
-    if (entries) |m| {
+    if (listed) |m| {
         try w.writeAll(",\"metadata\":");
         try @import("../meta.zig").writeJson(w, m);
     }

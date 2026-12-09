@@ -77,12 +77,12 @@ pub fn read(arena: Allocator, bytes: []const u8, password: []const u8) pdf.docum
         }
     }
 
-    const meta = try pdf.docinfo.read(arena, &doc);
+    const docinfo = try pdf.docinfo.read(arena, &doc);
     inline for (.{ "title", "author", "subject", "keywords", "creator", "producer" }) |name| {
-        @field(out, name) = @field(meta, name);
+        @field(out, name) = @field(docinfo, name);
     }
-    out.created = try date(arena, meta.created);
-    out.modified = try date(arena, meta.modified);
+    out.created = try date(arena, docinfo.created);
+    out.modified = try date(arena, docinfo.modified);
 
     out.bookmarks = countItems(try pdf.outline.read(arena, &doc, list));
     out.attachments = (try pdf.attachments.list(arena, &doc, .{})).len;

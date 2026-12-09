@@ -4,7 +4,7 @@ ainfo - display audio file metadata
 
 # SYNOPSIS
 
-    ainfo [OPTION]... FILE...
+    ainfo [-a | --all] [OPTION]... FILE...
 
     ainfo --help | --version
 
@@ -16,7 +16,16 @@ As part of the multicall binary: `util-terminal ainfo [OPTIONS] ...`. The standa
 
 Text is the default output. **-j** writes JSON for programs and for shells that pipe JSON.
 
+# ALL METADATA
+
+With **-a**, **ainfo** also lists every tag of the file, one `[group] key: value` line each, custom ones included. Groups: `id3` (every ID3v2 frame: text frames by frame ID, TXXX and WXXX by their description, COMM and USLT as `ID3:description`, PRIV and UFID as `ID3:owner` with their size; pictures by size only), `id3v1`, `vorbis` (every comment of FLAC, Ogg Vorbis and Opus, with the `vendor` string), `wav` (every INFO item; other chunks by size) and `flac` (picture and cue sheet blocks by size). Values are cleaned for the terminal (control characters, C1 controls, bidirectional overrides and bad UTF-8 are replaced; long values are cut at 2048 bytes) and a file lists at most 1024 entries. In JSON the entries are a `metadata` array of `{"group","key","value"}`.
+
+agrep(1) searches the same entries with **--meta** and **--meta-text**.
+
 # OPTIONS
+
+-a, --all
+: List all the metadata, as described above.
 
 -j, --json[=lines]
 : Write one JSON array with an object per file: `file`, `format`, `codec`, `lossless`, `sample_rate`, `channels`, `bits`, `duration` (seconds), `duration_estimated`, `bit_rate`, `cover`, `tags` (`title`, `artist`, `album`, `album_artist`, `date`, `track`, `genre`, `comment`) and `file_size`. Unknown values are `null`. Field names are experimental. With `=lines`, one object a line and no array (`=array` is the default).

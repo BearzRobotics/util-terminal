@@ -50,6 +50,12 @@ EPUB books are searched too: the number printed is the chapter, a line is a para
 -r, --recursive
 : Search the files named `.pdf` below each directory operand. Symbolic links are not followed.
 
+--meta=KEY[=TEXT]
+: Any metadata entry, custom ones included: some entry whose key is KEY and, if TEXT is given, whose value contains TEXT. Case is ignored; `*` in KEY stands for any characters; `group:KEY` also names the group (`info`, `xmp`, `epub`). `--meta==TEXT` accepts any key. The option can be repeated; every term must be met, each by some entry. A file that does not meet every term is not searched. **pinfo --all** shows what there is to search.
+
+--meta-text=TEXT
+: Some value contains TEXT, ignoring case.
+
 -j, --json[=lines]
 : Write a JSON array of matching lines. Not with -c, -l or -q. With `=lines`, one object a line and no array (`=array` is the default).
 

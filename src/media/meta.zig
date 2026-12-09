@@ -30,6 +30,12 @@ pub const max_key = 128;
 /// `raw` as one line of safe UTF-8, at most `limit` bytes, trimmed.
 pub fn clean(arena: Allocator, raw: []const u8, limit: usize) Allocator.Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
+    // Strings are often stored NUL-terminated or padded with NULs.
+    const raw_end = std.mem.trimEnd(u8, raw, "\x00");
+    return cleanBytes(arena, &out, raw_end, limit);
+}
+
+fn cleanBytes(arena: Allocator, out: *std.ArrayList(u8), raw: []const u8, limit: usize) Allocator.Error![]const u8 {
     var i: usize = 0;
     while (i < raw.len and out.items.len < limit) {
         const c = raw[i];
@@ -339,6 +345,9 @@ test "clean keeps text, makes one line, and removes controls and C1" {
     try t.expectEqualStrings("x?y?z", try clean(a, "x\u{9b}y\u{202e}z", 100));
     try t.expectEqualStrings("a?b", try clean(a, "a\xffb", 100));
     try t.expectEqualStrings("abc", try clean(a, "  abcdef", 5));
+    // Terminating and padding NULs are not part of the text; an inner one is.
+    try t.expectEqualStrings("Zig", try clean(a, "Zig\x00\x00", 100));
+    try t.expectEqualStrings("a?b", try clean(a, "a\x00b\x00", 100));
 }
 
 test "wild matches ignoring case, with stars" {

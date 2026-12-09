@@ -62,6 +62,12 @@ With no operand it searches the current directory. In a directory it examines on
 --sort=KEY, --reverse
 : Sort by `name`, `size`, `duration`, `width`, `height` or `bitrate`. Files without the value come last in either direction; ties are ordered by name. Sorting waits for the whole search to finish.
 
+--meta=KEY[=TEXT]
+: Any tag, custom ones included: some entry whose key is KEY and, if TEXT is given, whose value contains TEXT. Case is ignored; `*` in KEY stands for any characters; `group:KEY` also names the group (`format`, `stream0`, ..., `chapter0`, ...). `--meta==TEXT` accepts any key. The option can be repeated; every term must be met, each by some entry. It combines with the other criteria, and `-v` inverts the whole. **vinfo --all** shows what there is to search. Not allowed with `--from-json`.
+
+--meta-text=TEXT
+: Some value contains TEXT, ignoring case.
+
 -j, --json[=lines]
 : Write a JSON array of objects, one per match, as vinfo(1) writes them; with `-c`, `{"count":N,"total":true}`. With `=lines`, one object a line and no array (`=array` is the default).
 

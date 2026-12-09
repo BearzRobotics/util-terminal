@@ -4,7 +4,7 @@ pinfo - show what PDF files say about themselves
 
 # SYNOPSIS
 
-    pinfo [OPTION]... FILE...
+    pinfo [-a | --all] [OPTION]... FILE...
 
     pinfo --help | --version
 
@@ -18,7 +18,16 @@ Each file is parsed in a child process, so a file that crashes the parser is rep
 
 EPUB books are read too: title, authors, language, publisher, and the number of chapters.
 
+# ALL METADATA
+
+With **-a**, **pinfo** also lists every piece of metadata, one `[group] key: value` line each, custom ones included. Groups: `info` (every key of a PDF's Info dictionary, custom ones too, with strings decoded to UTF-8), `xmp` (XMP properties of the PDF's metadata stream) and `epub` (the title, creators, language, subjects, publisher, date, identifier, description and rights of an EPUB). Custom `meta` entries of an EPUB's package file are not exposed by the book library and so are not listed. Values are cleaned for the terminal (control characters, C1 controls, bidirectional overrides and bad UTF-8 are replaced; long values are cut at 2048 bytes) and a file lists at most 1024 entries. In JSON the entries are a `metadata` array of `{"group","key","value"}`.
+
+pgrep(1) searches the same entries with **--meta** and **--meta-text**.
+
 # OPTIONS
+
+-a, --all
+: List all the metadata, as described above.
 
 -j, --json[=lines]
 : Write a JSON array with one object per readable file. With `=lines`, one object a line and no array (`=array` is the default).

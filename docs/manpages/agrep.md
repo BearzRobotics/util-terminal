@@ -65,6 +65,12 @@ A file that does not state a value a criterion needs does not match it.
 -J, --from-json
 : Read the JSON array that `ainfo --json` or `agrep --json` wrote from standard input and apply the criteria to those objects. No files are opened and no operands are allowed. Unknown fields are ignored; input that is not such an array is an error (exit 2).
 
+--meta=KEY[=TEXT]
+: Any tag, custom ones included: some entry whose key is KEY and, if TEXT is given, whose value contains TEXT. Case is ignored; `*` in KEY stands for any characters; `group:KEY` also names the group (`id3`, `id3v1`, `vorbis`, `wav`, `flac`). `--meta==TEXT` accepts any key. The option can be repeated; every term must be met, each by some entry. It combines with the other criteria, and `-v` inverts the whole. **ainfo --all** shows what there is to search. Not allowed with `--from-json`.
+
+--meta-text=TEXT
+: Some value contains TEXT, ignoring case.
+
 -j, --json[=lines]
 : Write one JSON array of objects, each as `ainfo --json` writes it. With **-c**: `{"count":N,"total":true}`. Field names are experimental. With `=lines`, one object a line and no array (`=array` is the default).
 

@@ -242,7 +242,7 @@ test "ID3v2.3: text, TXXX, COMM, PRIV and a picture, with Latin-1 and UTF-16" {
     try add.frame(a, &f, "TIT2", "\x00Song");
     try add.frame(a, &f, "TXXX", "\x00MOOD\x00calm");
     try add.frame(a, &f, "TXXX", "\x01\xFF\xFEM\x00D\x00\x00\x00\xFF\xFEh\x00i\x00");
-    try add.frame(a, &f, "COMM", "\x00eng\x00note\x00hello");
+    try add.frame(a, &f, "COMM", "\x00engnote\x00hello");
     try add.frame(a, &f, "PRIV", "owner@x\x00\x01\x02\x03");
     try add.frame(a, &f, "APIC", "\x00image/png\x00\x03\x00PNGDATA");
     try add.frame(a, &f, "WXXX", "\x00site\x00https://example.org");
@@ -265,7 +265,7 @@ test "FLAC and Ogg: every Vorbis comment, custom keys too" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const comment = "\x03\x00\x00\x00abc\x02\x00\x00\x00\x07\x00\x00\x00TITLE=X\x0c\x00\x00\x00MYKEY=value 1";
+    const comment = "\x03\x00\x00\x00abc\x02\x00\x00\x00\x07\x00\x00\x00TITLE=X\x0d\x00\x00\x00MYKEY=value 1";
     var f: std.ArrayList(u8) = .empty;
     try f.appendSlice(a, "fLaC\x84\x00\x00");
     try f.append(a, comment.len);

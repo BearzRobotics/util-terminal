@@ -4,7 +4,7 @@ vinfo - display video and audio file metadata
 
 # SYNOPSIS
 
-    vinfo [-j | --json] FILE...
+    vinfo [-a | --all] [-j | --json] FILE...
 
     vinfo --help | --version
 
@@ -18,7 +18,16 @@ The information comes from **ffprobe**, part of FFmpeg, which must be installed 
 
 Text is the default. Values the file does not state are left out of the text output and are `null` in JSON.
 
+# ALL METADATA
+
+With **-a**, **vinfo** also lists every tag ffprobe reports, one `[group] key: value` line each, custom ones included. Groups: `format` (the container's tags), `stream0`, `stream1`, ... (the tags of each stream, by ffprobe's index) and `chapter0`, ... (each chapter's tags). Values are cleaned for the terminal (control characters, C1 controls, bidirectional overrides and bad UTF-8 are replaced; long values are cut at 2048 bytes) and a file lists at most 1024 entries. In JSON the entries are a `metadata` array of `{"group","key","value"}`.
+
+vgrep(1) searches the same entries with **--meta** and **--meta-text**.
+
 # OPTIONS
+
+-a, --all
+: List all the metadata, as described above.
 
 -j, --json[=lines]
 : Write a JSON array with one object per file: `file`, `format`, `format_long`, `duration` (seconds), `size`, `bit_rate`, `streams` (`index`, `type`, `codec`, `profile`, `width`, `height`, `fps`, `pix_fmt`, `sample_rate`, `channels`, `channel_layout`, `bit_rate`, `language`, `title`), `chapters` (`start`, `end`, `title`) and `tags` (an object). Field names are experimental. With `=lines`, one object a line and no array (`=array` is the default).
