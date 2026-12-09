@@ -1552,7 +1552,10 @@ const App = struct {
             .f3 => a.act(.find_next),
             .f2 => a.act(.rename_file),
             .f8, .delete => a.act(.trash_file),
-            .escape => a.endSearch(),
+            // Esc ends a search first; with none to end it leaves, like q.
+            .escape => if (a.marking or a.match_line != null) a.endSearch() else {
+                a.quit = true;
+            },
             .ctrl => |c| switch (c) {
                 'o' => a.act(.open),
                 'f' => a.act(.find),

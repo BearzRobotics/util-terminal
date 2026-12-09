@@ -67,7 +67,7 @@ EPUB books are shown too, laid out on pages of one fixed size, so that page numb
 | Ctrl-G | go to a page |
 | Ctrl-F, / | find |
 | n or F3, N | next, previous match |
-| Esc | end the search |
+| Esc | end the search; with none to end, quit |
 | c | continuous scrolling on or off |
 | b | contents |
 | h, a, l | highlight, add a note, list them |

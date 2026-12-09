@@ -871,6 +871,7 @@ const App = struct {
             .end => a.move(std.math.maxInt(i32)),
             .left, .backspace => a.parent(),
             .right, .enter => a.open(),
+            .escape => a.quit = true,
             .tab => a.active = 1 - a.active,
             .f1 => a.act(.show_keys),
             .f2 => a.act(.rename),

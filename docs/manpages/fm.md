@@ -68,7 +68,7 @@ Otherwise opening a file starts the matching viewer: iview(1) for images, pview(
 | Ctrl-R | read the folders again |
 | F10, Alt and a menu's first letter | menus |
 | F1, ? | list the keys |
-| q, Ctrl-C | quit |
+| q, Esc, Ctrl-C | quit |
 
 In a typed field, Left, Right, Home, End, Backspace and Delete edit and Ctrl-U empties it. A folder visited again has the cursor where it was left. A long name loses its middle, not its extension.
 

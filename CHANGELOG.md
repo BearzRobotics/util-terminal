@@ -4,6 +4,7 @@
 
 - `iinfo --all` lists all the metadata of an image (every EXIF tag, XMP, IPTC, PNG text chunks, JPEG and GIF comments, colour profile), custom keys included; `igrep --meta=KEY[=TEXT]` and `--meta-text=TEXT` search it. A shared metadata list and search live in `media/meta.zig`.
 - The same for audio (`ainfo --all`, `agrep --meta`: every ID3v2 frame, Vorbis comment and WAV INFO item), video (`vinfo --all`, `vgrep --meta`: all container and stream tags) and documents (`pinfo --all`, `pgrep --meta`: every key of a PDF's Info dictionary, its XMP, and the fields of an EPUB).
+- Esc quits `fm` and `pview` too (in `pview` after ending a search or choice), as it already did in the other viewers' lists.
 
 ## 0.1.0-rc.2 (pre-release)
 - `vplay` and `vview` print the controls (Space, q, Esc) on the bottom row, under the picture.
