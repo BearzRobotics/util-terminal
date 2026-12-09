@@ -12,14 +12,14 @@
         // The release pdfrender-zig uses, so that there is one copy
         // (decision 0009).
         .pdf = .{
-            .url = "https://github.com/BearzRobotics/pdf-zig/releases/download/v0.11.0/pdf-0.11.0.tar.gz",
-            .hash = "pdf-0.11.0-H1tZ4pXYQACgP0zH2KegVD_h1TAlo1tmc3jIHiyzyVUa",
+            .url = "https://github.com/BearzRobotics/pdf-zig/releases/download/v0.12.0/pdf-0.12.0.tar.gz",
+            .hash = "pdf-0.12.0-H1tZ4ua6RwBoY74pknnR9sah8Lt7W-JTawtmubxkB_i3",
         },
         // PDF page renderer, which also carries the patched zigimg used for
         // images (decisions 0003 and 0009).
         .pdfrender = .{
-            .url = "https://github.com/BearzRobotics/pdfrender-zig/releases/download/v0.3.0-rc.2/pdfrender-0.3.0-rc.2.tar.gz",
-            .hash = "pdfrender-0.3.0-rc.2-TqPhUyzGGAA2me4djM-C44s2sQVpm_mQszPLfJxHsm4T",
+            .url = "https://github.com/BearzRobotics/pdfrender-zig/releases/download/v0.3.0-rc.3/pdfrender-0.3.0-rc.3.tar.gz",
+            .hash = "pdfrender-0.3.0-rc.3-TqPhU68sGQCq2qqCnLPYZzSILGBHKZq48KV23Fa43yTY",
         },
         // The Kitty graphics protocol (decision 0014).
         .kitty = .{

@@ -1246,7 +1246,7 @@ const App = struct {
             .add_note => a.beginMark(true),
             .list_notes => a.openNotes(),
             .save_into_pdf => a.askSave(),
-            .about => a.message("About", "pview (util-terminal) {s}\nPDF reading by pdf-zig.", .{root.version}),
+            .about => a.message("About", "pview (util-terminal) {s}\nUses pdf-zig, (c) 2026 Dakota James Owen Keeler,\nand pdfrender-zig, (c) 2026 its authors.", .{root.version}),
         }
     }
 
