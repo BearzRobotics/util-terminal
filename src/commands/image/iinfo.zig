@@ -27,6 +27,8 @@ const help_text =
     \\Reads PNG, JPEG, GIF, BMP, QOI, WebP and netpbm headers, and the EXIF data
     \\of JPEG, PNG and WebP files (camera, lens, date, exposure, orientation, GPS).
     \\
+    \\  -a, --all           list all the metadata: every EXIF tag, XMP, IPTC, PNG
+    \\                      text chunks, comments (custom ones too)
     \\  -j, --json[=lines]  write one JSON array with an object per file
     \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
@@ -40,7 +42,9 @@ const help_text =
 pub fn main(ctx: cli.Context) u8 {
     var as_json: ?root.pipeline.Json = null;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "j", &.{
+    var all = false;
+    var p = getopt.Parser.init(ctx, "ja", &.{
+        .{ .name = "all", .id = 'a' },
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "json", .arg = .optional, .id = 'j' },
     });
@@ -52,6 +56,7 @@ pub fn main(ctx: cli.Context) u8 {
             root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "iinfo (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
+            'a' => all = true,
             'j' => as_json = root.pipeline.jsonValue(ctx, o.arg) orelse return 2,
             else => unreachable,
         },
@@ -85,7 +90,13 @@ pub fn main(ctx: cli.Context) u8 {
             status = 1;
             continue;
         };
-        const file: report.File = .{ .path = path, .size = input.size, .info = info, .exif = exif_mod.read(data, info.format) };
+        var meta_arena: std.heap.ArenaAllocator = .init(ctx.gpa);
+        defer meta_arena.deinit();
+        const entries: ?[]const root.media.meta.Entry = if (all) (root.media.image.meta.collect(meta_arena.allocator(), data, info) catch {
+            cli.warn(ctx, "out of memory", .{});
+            return 1;
+        }) else null;
+        const file: report.File = .{ .path = path, .size = input.size, .info = info, .exif = exif_mod.read(data, info.format), .meta = entries };
         if (as_json != null) {
             root.pipeline.separate(w, as_json, first) catch return 4;
             report.writeJson(w, file) catch return 4;

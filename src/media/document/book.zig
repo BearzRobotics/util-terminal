@@ -165,6 +165,10 @@ fn field(w: *Io.Writer, label: []const u8, value: []const u8) Io.Writer.Error!vo
 }
 
 pub fn writeInfoJson(w: *Io.Writer, path: []const u8, i: Info) Io.Writer.Error!void {
+    return writeInfoJsonWith(w, path, i, null);
+}
+
+pub fn writeInfoJsonWith(w: *Io.Writer, path: []const u8, i: Info, entries: ?[]const @import("../meta.zig").Entry) Io.Writer.Error!void {
     try w.writeByte('{');
     try pipeline.writePath(w, path);
     try w.writeAll(",\"format\":\"epub\",\"title\":");
@@ -182,7 +186,12 @@ pub fn writeInfoJson(w: *Io.Writer, path: []const u8, i: Info) Io.Writer.Error!v
         const v: []const u8 = @field(i, name);
         if (v.len == 0) try w.writeAll("null") else try core.json.writeString(w, v);
     }
-    try w.print(",\"chapters\":{d},\"contents\":{d},\"size\":{d}}}", .{ i.chapters, i.contents, i.size });
+    try w.print(",\"chapters\":{d},\"contents\":{d},\"size\":{d}", .{ i.chapters, i.contents, i.size });
+    if (entries) |m| {
+        try w.writeAll(",\"metadata\":");
+        try @import("../meta.zig").writeJson(w, m);
+    }
+    try w.writeByte('}');
 }
 
 test "wrapping breaks at spaces and keeps long words" {

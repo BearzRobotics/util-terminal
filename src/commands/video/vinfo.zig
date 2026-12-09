@@ -28,7 +28,9 @@ const help_text =
 pub fn main(ctx: cli.Context) u8 {
     var as_json: ?root.pipeline.Json = null;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "j", &.{
+    var all = false;
+    var p = getopt.Parser.init(ctx, "ja", &.{
+        .{ .name = "all", .id = 'a' },
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "json", .arg = .optional, .id = 'j' },
     });
@@ -40,6 +42,7 @@ pub fn main(ctx: cli.Context) u8 {
             root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "vinfo (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
+            'a' => all = true,
             'j' => as_json = root.pipeline.jsonValue(ctx, o.arg) orelse return 2,
             else => unreachable,
         },
@@ -80,11 +83,11 @@ pub fn main(ctx: cli.Context) u8 {
         };
         if (as_json != null) {
             root.pipeline.separate(w, as_json, shown == 0) catch return 4;
-            probe.writeJson(w, path, result) catch return 4;
+            probe.writeJsonWith(w, path, result, all) catch return 4;
             root.pipeline.finish(w, as_json) catch return 4;
         } else {
             if (shown > 0) w.writeByte('\n') catch return 4;
-            probe.writeText(w, path, result) catch return 4;
+            probe.writeTextWith(w, path, result, all) catch return 4;
         }
         shown += 1;
     }

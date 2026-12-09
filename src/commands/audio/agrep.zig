@@ -35,6 +35,14 @@ const help_text =
     \\      --cover, --no-cover                  embedded picture
     \\      --tagged, --untagged                 has any tag
     \\
+    \\Any tag, custom ones included (ID3 frames, Vorbis comments, WAV items):
+    \\      --meta=KEY[=TEXT]    some entry named KEY (ignoring case; * stands for
+    \\                             any characters; group:KEY names the group: id3,
+    \\                             id3v1, vorbis, wav) and, with TEXT, a value that
+    \\                             holds TEXT; --meta=KEY needs only the key and
+    \\                             --meta==TEXT any key; repeat for more
+    \\      --meta-text=TEXT     some value holds TEXT (ainfo --all lists the tags)
+    \\
     \\Behaviour:
     \\  -r, --recursive         descend into directories (links not followed)
     \\  -v, --invert            list files that do NOT match
@@ -78,7 +86,12 @@ const Options = struct {
     from_json: bool = false,
     sort: ?SortKey = null,
     reverse: bool = false,
+    /// `--meta` and `--meta-text`: each must be met by some tag.
+    queries: [max_queries]root.media.meta.Query = undefined,
+    n_queries: usize = 0,
 };
+
+const max_queries = 16;
 
 fn parseSize(text: []const u8) ?u64 {
     if (text.len == 0) return null;
@@ -121,6 +134,8 @@ const Opt = enum(u32) {
     untagged,
     sort,
     reverse,
+    meta,
+    meta_text,
 };
 
 fn id(o: Opt) u32 {
@@ -164,6 +179,8 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "untagged", .id = id(.untagged) },
         .{ .name = "sort", .arg = .required, .id = id(.sort) },
         .{ .name = "reverse", .id = id(.reverse) },
+        .{ .name = "meta", .arg = .required, .id = id(.meta) },
+        .{ .name = "meta-text", .arg = .required, .id = id(.meta_text) },
     });
     defer p.deinit();
     const f = &o.filter;
@@ -228,9 +245,30 @@ pub fn main(ctx: cli.Context) u8 {
                     return 2;
                 },
                 .reverse => o.reverse = true,
+                .meta, .meta_text => {
+                    const q: root.media.meta.Query = if (which == .meta)
+                        root.media.meta.parseQuery(arg) orelse {
+                            getopt.usageError(ctx, "--meta needs KEY, KEY=TEXT or =TEXT", .{});
+                            return 2;
+                        }
+                    else if (arg.len == 0) {
+                        getopt.usageError(ctx, "--meta-text needs some text", .{});
+                        return 2;
+                    } else .{ .value = arg };
+                    if (o.n_queries == max_queries) {
+                        getopt.usageError(ctx, "at most {d} --meta terms", .{max_queries});
+                        return 2;
+                    }
+                    o.queries[o.n_queries] = q;
+                    o.n_queries += 1;
+                },
             }
         },
     };
+    if (o.n_queries > 0 and o.from_json) {
+        getopt.usageError(ctx, "--meta and --meta-text read the files, so they cannot be combined with --from-json", .{});
+        return 2;
+    }
     if (o.reverse and o.sort == null) {
         getopt.usageError(ctx, "--reverse needs --sort", .{});
         return 2;
@@ -350,20 +388,41 @@ const Run = struct {
         var scratch = std.heap.ArenaAllocator.init(r.ctx.gpa);
         defer scratch.deinit();
         const target = if (r.o.sort != null) r.arena.allocator() else scratch.allocator();
-        const info = (info_mod.readFile(target, r.ctx.io, file) catch |e| {
+        const bytes = info_mod.readBytes(target, r.ctx.io, file) catch |e| {
             switch (e) {
                 error.OutOfMemory => cli.warn(r.ctx, "out of memory", .{}),
                 error.ReadFailed => cli.warn(r.ctx, "{s}: cannot read", .{path}),
             }
             r.errors = true;
             return;
+        };
+        const info = (info_mod.read(target, bytes.head, bytes.tail, bytes.size) catch {
+            cli.warn(r.ctx, "out of memory", .{});
+            r.errors = true;
+            return;
         }) orelse return; // not audio: never listed
+        if (r.o.n_queries > 0) {
+            const entries = root.media.audio.meta.collect(scratch.allocator(), bytes.head, bytes.tail, info) catch {
+                cli.warn(r.ctx, "out of memory", .{});
+                r.errors = true;
+                return;
+            };
+            const ok = r.o.filter.matches(info, size) and root.media.meta.matchesAll(entries, r.o.queries[0..r.o.n_queries]);
+            if (ok == r.o.invert) return;
+            r.matches += 1;
+            r.listMatch(path, size, info);
+            return;
+        }
         r.consider(path, size, info);
     }
 
     fn consider(r: *Run, path: []const u8, size: u64, info: info_mod.Info) void {
         if (r.o.filter.matches(info, size) == r.o.invert) return;
         r.matches += 1;
+        r.listMatch(path, size, info);
+    }
+
+    fn listMatch(r: *Run, path: []const u8, size: u64, info: info_mod.Info) void {
         if (r.o.count_only) return;
         if (r.o.sort != null) {
             const a = r.arena.allocator();

@@ -18,6 +18,8 @@ const help_text =
     \\For an EPUB book: title, authors, language, publisher and chapters.
     \\Signatures are only counted, never verified. FILE '-' is standard input.
     \\
+    \\  -a, --all                 list all the metadata: every Info key of a PDF
+    \\                              (custom ones too) and its XMP; an EPUB's fields
     \\  -j, --json[=lines]        write a JSON array, one object per file
     \\      --password=PW         password of an encrypted file (visible to other
     \\                              users in the process list)
@@ -34,18 +36,20 @@ const help_text =
     \\
 ;
 
-const Job = struct { path: []const u8, bytes: []const u8, password: []const u8, json: bool };
+const Job = struct { path: []const u8, bytes: []const u8, password: []const u8, json: bool, all: bool = false };
 
 /// Runs in the child.
 fn work(job: Job, arena: std.mem.Allocator, w: *Io.Writer) u8 {
     const book = root.media.document.book;
+    const entries: ?[]const root.media.meta.Entry = if (job.all) (root.media.document.meta.collect(arena, job.bytes, job.password) catch |e| return input.code(e)) else null;
     if (book.looksLike(job.bytes)) {
         const got = book.info(arena, job.bytes) catch |e| return input.code(e);
-        (if (job.json) book.writeInfoJson(w, job.path, got) else book.writeInfo(w, job.path, got)) catch return input.out_of_memory;
+        (if (job.json) book.writeInfoJsonWith(w, job.path, got, entries) else book.writeInfo(w, job.path, got)) catch return input.out_of_memory;
+        if (entries) |m| if (!job.json) root.media.meta.writeText(w, m, "  ") catch return input.out_of_memory;
         return 0;
     }
     const got = info.read(arena, job.bytes, job.password) catch |e| return input.code(e);
-    (if (job.json) info.writeJson(w, job.path, got) else info.writeText(w, job.path, got)) catch return input.out_of_memory;
+    (if (job.json) info.writeJsonWith(w, job.path, got, entries) else info.writeTextWith(w, job.path, got, entries)) catch return input.out_of_memory;
     return 0;
 }
 
@@ -53,7 +57,9 @@ pub fn main(ctx: cli.Context) u8 {
     var as_json: ?root.pipeline.Json = null;
     var password: input.Password = .{};
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "j", &.{
+    var all = false;
+    var p = getopt.Parser.init(ctx, "ja", &.{
+        .{ .name = "all", .id = 'a' },
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "json", .arg = .optional, .id = 'j' },
         .{ .name = "password", .arg = .required, .id = 1100 },
@@ -67,6 +73,7 @@ pub fn main(ctx: cli.Context) u8 {
             root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "pinfo (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
+            'a' => all = true,
             'j' => as_json = root.pipeline.jsonValue(ctx, o.arg) orelse return 2,
             1100 => password.text = o.arg.?,
             1101 => if (!password.fromFile(ctx, o.arg.?)) return 2,
@@ -92,7 +99,7 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         };
         defer ctx.gpa.free(bytes);
-        const r = isolate.run(ctx.gpa, Job{ .path = path, .bytes = bytes, .password = password.get(), .json = as_json != null }, work) catch {
+        const r = isolate.run(ctx.gpa, Job{ .path = path, .bytes = bytes, .password = password.get(), .json = as_json != null, .all = all }, work) catch {
             cli.warn(ctx, "out of memory", .{});
             return 1;
         };

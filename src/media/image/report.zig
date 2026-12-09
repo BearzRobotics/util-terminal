@@ -9,6 +9,7 @@ const Io = std.Io;
 const json = @import("util_core").json;
 const info_mod = @import("info.zig");
 const exif_mod = @import("exif.zig");
+const meta_mod = @import("../meta.zig");
 const Info = info_mod.Info;
 const Allocator = std.mem.Allocator;
 const filter_mod = @import("filter.zig");
@@ -19,6 +20,8 @@ pub const File = struct {
     size: u64,
     info: Info,
     exif: ?exif_mod.Exif = null,
+    /// Every metadata entry (`iinfo --all`); null leaves it out.
+    meta: ?[]const meta_mod.Entry = null,
 };
 
 pub fn writeJson(w: *Io.Writer, f: File) Io.Writer.Error!void {
@@ -49,6 +52,10 @@ pub fn writeJson(w: *Io.Writer, f: File) Io.Writer.Error!void {
     try json.writeOptString(w, i.icc());
     try w.writeAll(",\"exif\":");
     try exif_mod.writeJson(w, f.exif);
+    if (f.meta) |m| {
+        try w.writeAll(",\"metadata\":");
+        try meta_mod.writeJson(w, m);
+    }
     try w.print(",\"file_size\":{d}}}", .{f.size});
 }
 
@@ -175,6 +182,10 @@ pub fn writeText(w: *Io.Writer, f: File) Io.Writer.Error!void {
     }
     if (f.exif) |x| try exif_mod.writeText(w, x);
     try w.print("file size:   {d} bytes\n", .{f.size});
+    if (f.meta) |m| {
+        try w.print("metadata:    {d} entries\n", .{m.len});
+        try meta_mod.writeText(w, m, "  ");
+    }
 }
 
 test "text output hides control bytes in the file name and omits unknown fields" {

@@ -9,6 +9,7 @@ const Allocator = std.mem.Allocator;
 const core = @import("util_core");
 const pdf = @import("pdf");
 const safe = @import("text.zig");
+const meta = @import("../meta.zig");
 
 pub const Info = struct {
     version: []const u8 = "",
@@ -181,6 +182,11 @@ pub fn paperName(width: f64, height: f64) ?[]const u8 {
 
 /// The block `pinfo` prints for one file.
 pub fn writeText(w: *Io.Writer, path: []const u8, i: Info) Io.Writer.Error!void {
+    return writeTextWith(w, path, i, null);
+}
+
+/// As `writeText`, then every metadata entry when given.
+pub fn writeTextWith(w: *Io.Writer, path: []const u8, i: Info, entries: ?[]const meta.Entry) Io.Writer.Error!void {
     try line(w, "file", path);
     try w.print("version:      PDF {s}\npages:        {d}\n", .{ i.version, i.pages });
     if (i.pages > 0) {
@@ -203,6 +209,10 @@ pub fn writeText(w: *Io.Writer, path: []const u8, i: Info) Io.Writer.Error!void 
     if (i.signatures > 0) try w.print("signatures:   {d} (not verified)\n", .{i.signatures});
     if (i.repaired) try w.writeAll("damaged:      yes, its index was rebuilt\n");
     try w.print("file size:    {d} bytes\n", .{i.size});
+    if (entries) |m| {
+        try w.print("metadata:     {d} entries\n", .{m.len});
+        try meta.writeText(w, m, "  ");
+    }
 }
 
 fn yesNo(b: bool) []const u8 {
@@ -219,6 +229,10 @@ fn line(w: *Io.Writer, label: []const u8, value: []const u8) Io.Writer.Error!voi
 
 /// One JSON object.
 pub fn writeJson(w: *Io.Writer, path: []const u8, i: Info) Io.Writer.Error!void {
+    return writeJsonWith(w, path, i, null);
+}
+
+pub fn writeJsonWith(w: *Io.Writer, path: []const u8, i: Info, entries: ?[]const meta.Entry) Io.Writer.Error!void {
     try w.writeByte('{');
     try pipeline.writePath(w, path);
     try w.writeAll(",\"version\":");
@@ -235,7 +249,12 @@ pub fn writeJson(w: *Io.Writer, path: []const u8, i: Info) Io.Writer.Error!void 
         else
             try w.writeAll(",\"" ++ name ++ "_epoch\":null");
     }
-    try w.print(",\"encrypted\":{},\"damaged\":{},\"tagged\":{},\"bookmarks\":{d},\"attachments\":{d},\"form_fields\":{d},\"signatures\":{d},\"size\":{d}}}", .{ i.encrypted, i.repaired, i.tagged, i.bookmarks, i.attachments, i.form_fields, i.signatures, i.size });
+    try w.print(",\"encrypted\":{},\"damaged\":{},\"tagged\":{},\"bookmarks\":{d},\"attachments\":{d},\"form_fields\":{d},\"signatures\":{d},\"size\":{d}", .{ i.encrypted, i.repaired, i.tagged, i.bookmarks, i.attachments, i.form_fields, i.signatures, i.size });
+    if (entries) |m| {
+        try w.writeAll(",\"metadata\":");
+        try meta.writeJson(w, m);
+    }
+    try w.writeByte('}');
 }
 
 test "PDF dates" {

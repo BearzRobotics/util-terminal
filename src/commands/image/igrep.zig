@@ -56,6 +56,15 @@ const help_text =
     \\      --has-exif, --no-exif            has / lacks EXIF data
     \\      --min-iso=N, --max-iso=N
     \\
+    \\Any metadata, custom included (EXIF tags, XMP, IPTC, PNG text chunks, comments):
+    \\      --meta=KEY[=TEXT]    some entry named KEY (ignoring case; * stands for
+    \\                             any characters; group:KEY names the group, such as
+    \\                             png, xmp, exif, iptc, gif, jpeg) and, with TEXT,
+    \\                             a value that holds TEXT; --meta=KEY needs only
+    \\                             the key and --meta==TEXT any key; repeat for more
+    \\      --meta-text=TEXT     some value holds TEXT
+    \\                             (iinfo --all lists what there is to search)
+    \\
     \\Behaviour:
     \\  -r, --recursive         descend into directories (symbolic links are
     \\                            not followed)
@@ -109,7 +118,16 @@ const Options = struct {
     format_string: ?[]const u8 = null,
     duplicates: bool = false,
     distance: u7 = 6,
+    /// `--meta` and `--meta-text`: each must be met by some metadata entry.
+    queries: [max_queries]root.media.meta.Query = undefined,
+    n_queries: usize = 0,
+
+    fn wantedMeta(o: *const Options) []const root.media.meta.Query {
+        return o.queries[0..o.n_queries];
+    }
 };
+
+const max_queries = 16;
 
 const SortKey = enum {
     name,
@@ -152,6 +170,8 @@ const id_reverse = 1127;
 const id_format_string = 1128;
 const id_duplicates = 1129;
 const id_distance = 1130;
+const id_meta = 1131;
+const id_meta_text = 1132;
 
 pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
@@ -191,6 +211,8 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "max-dpi", .arg = .required, .id = id_max_dpi },
         .{ .name = "min-frames", .arg = .required, .id = id_min_frames },
         .{ .name = "max-frames", .arg = .required, .id = id_max_frames },
+        .{ .name = "meta", .arg = .required, .id = id_meta },
+        .{ .name = "meta-text", .arg = .required, .id = id_meta_text },
         .{ .name = "sort", .arg = .required, .id = id_sort },
         .{ .name = "reverse", .id = id_reverse },
         .{ .name = "duplicates", .id = id_duplicates },
@@ -260,6 +282,23 @@ pub fn main(ctx: cli.Context) u8 {
                 }
                 o.format_string = opt.arg.?;
             },
+            id_meta, id_meta_text => {
+                const q: root.media.meta.Query = if (opt.id == id_meta)
+                    root.media.meta.parseQuery(opt.arg.?) orelse {
+                        getopt.usageError(ctx, "--meta needs KEY, KEY=TEXT or =TEXT", .{});
+                        return 2;
+                    }
+                else if (opt.arg.?.len == 0) {
+                    getopt.usageError(ctx, "--meta-text needs some text", .{});
+                    return 2;
+                } else .{ .value = opt.arg.? };
+                if (o.n_queries == max_queries) {
+                    getopt.usageError(ctx, "at most {d} --meta terms", .{max_queries});
+                    return 2;
+                }
+                o.queries[o.n_queries] = q;
+                o.n_queries += 1;
+            },
             id_camera => o.filter.camera = opt.arg.?,
             id_lens => o.filter.lens = opt.arg.?,
             id_taken_after, id_taken_before => {
@@ -293,6 +332,10 @@ pub fn main(ctx: cli.Context) u8 {
     }
     if (o.duplicates and (o.from_json or o.sort != null or o.format_string != null)) {
         getopt.usageError(ctx, "--duplicates cannot be combined with --from-json, --sort or --format-string", .{});
+        return 2;
+    }
+    if (o.n_queries > 0 and o.from_json) {
+        getopt.usageError(ctx, "--meta and --meta-text read the files, so they cannot be combined with --from-json", .{});
         return 2;
     }
     if (o.reverse and o.sort == null) {
@@ -416,7 +459,8 @@ const Run = struct {
         };
         defer file.close(r.ctx.io);
         // EXIF can lie further into the file than the image header does.
-        const wants_exif = r.o.filter.needsExif();
+        const wants_meta = r.o.n_queries > 0;
+        const wants_exif = r.o.filter.needsExif() or wants_meta;
         const first: usize = if (wants_exif) header_bytes else first_read_bytes;
         var n = file.readPositionalAll(r.ctx.io, r.header[0..first], 0) catch |e| {
             r.fail(shown, e);
@@ -432,7 +476,17 @@ const Run = struct {
         }
         const info = found orelse return; // not an image
         const x = if (wants_exif) root.media.image.exif.read(r.header[0..n], info.format) else null;
-        if (r.o.filter.matchesExif(info, x) == r.o.invert) return;
+        var ok = r.o.filter.matchesExif(info, x);
+        if (ok and wants_meta) {
+            var scratch: std.heap.ArenaAllocator = .init(r.ctx.gpa);
+            defer scratch.deinit();
+            const entries = root.media.image.meta.collect(scratch.allocator(), r.header[0..n], info) catch {
+                r.fail(shown, error.OutOfMemory);
+                return;
+            };
+            ok = root.media.meta.matchesAll(entries, r.o.wantedMeta());
+        }
+        if (ok == r.o.invert) return;
         r.matches += 1;
         if (r.o.count_only and !r.o.duplicates) return;
         const size = (file.stat(r.ctx.io) catch {

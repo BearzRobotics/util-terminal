@@ -17,6 +17,7 @@ const Io = std.Io;
 const Format = @import("format.zig").Format;
 const info = @import("info.zig");
 const json = @import("util_core").json;
+const meta = @import("../meta.zig");
 
 pub const Rational = struct {
     num: u32,
@@ -84,6 +85,15 @@ fn be32(b: []const u8, at: usize) u32 {
 }
 fn le32(b: []const u8, at: usize) u32 {
     return std.mem.readInt(u32, b[at..][0..4], .little);
+}
+
+pub fn locate(data: []const u8, format: Format) ?[]const u8 {
+    return switch (format) {
+        .jpeg => locateJpeg(data),
+        .png => locatePng(data),
+        .webp => locateWebp(data),
+        else => null,
+    };
 }
 
 fn locateJpeg(b: []const u8) ?[]const u8 {
@@ -238,6 +248,236 @@ const Tiff = struct {
         return d + m / 60.0 + s / 3600.0;
     }
 };
+
+
+/// The name of a standard EXIF, TIFF or GPS tag; null for one this does not
+/// know (it is then listed as `Tag 0xNNNN`).
+fn tagName(ifd: Ifd, tag: u16) ?[]const u8 {
+    return switch (ifd) {
+        .gps => switch (tag) {
+            0x0000 => "GPSVersionID",
+            0x0001 => "GPSLatitudeRef",
+            0x0002 => "GPSLatitude",
+            0x0003 => "GPSLongitudeRef",
+            0x0004 => "GPSLongitude",
+            0x0005 => "GPSAltitudeRef",
+            0x0006 => "GPSAltitude",
+            0x0007 => "GPSTimeStamp",
+            0x0008 => "GPSSatellites",
+            0x0009 => "GPSStatus",
+            0x000A => "GPSMeasureMode",
+            0x000B => "GPSDOP",
+            0x000C => "GPSSpeedRef",
+            0x000D => "GPSSpeed",
+            0x000E => "GPSTrackRef",
+            0x000F => "GPSTrack",
+            0x0010 => "GPSImgDirectionRef",
+            0x0011 => "GPSImgDirection",
+            0x0012 => "GPSMapDatum",
+            0x001D => "GPSDateStamp",
+            else => null,
+        },
+        else => switch (tag) {
+            0x00FE => "NewSubfileType",
+            0x0100 => "ImageWidth",
+            0x0101 => "ImageLength",
+            0x0102 => "BitsPerSample",
+            0x0103 => "Compression",
+            0x0106 => "PhotometricInterpretation",
+            0x010E => "ImageDescription",
+            0x010F => "Make",
+            0x0110 => "Model",
+            0x0112 => "Orientation",
+            0x0115 => "SamplesPerPixel",
+            0x011A => "XResolution",
+            0x011B => "YResolution",
+            0x011C => "PlanarConfiguration",
+            0x0128 => "ResolutionUnit",
+            0x0131 => "Software",
+            0x0132 => "DateTime",
+            0x013B => "Artist",
+            0x013E => "WhitePoint",
+            0x013F => "PrimaryChromaticities",
+            0x0211 => "YCbCrCoefficients",
+            0x0213 => "YCbCrPositioning",
+            0x0214 => "ReferenceBlackWhite",
+            0x8298 => "Copyright",
+            0x829A => "ExposureTime",
+            0x829D => "FNumber",
+            0x8822 => "ExposureProgram",
+            0x8824 => "SpectralSensitivity",
+            0x8827 => "ISOSpeedRatings",
+            0x8830 => "SensitivityType",
+            0x9000 => "ExifVersion",
+            0x9003 => "DateTimeOriginal",
+            0x9004 => "DateTimeDigitized",
+            0x9010 => "OffsetTime",
+            0x9011 => "OffsetTimeOriginal",
+            0x9012 => "OffsetTimeDigitized",
+            0x9101 => "ComponentsConfiguration",
+            0x9102 => "CompressedBitsPerPixel",
+            0x9201 => "ShutterSpeedValue",
+            0x9202 => "ApertureValue",
+            0x9203 => "BrightnessValue",
+            0x9204 => "ExposureBiasValue",
+            0x9205 => "MaxApertureValue",
+            0x9206 => "SubjectDistance",
+            0x9207 => "MeteringMode",
+            0x9208 => "LightSource",
+            0x9209 => "Flash",
+            0x920A => "FocalLength",
+            0x9286 => "UserComment",
+            0x9290 => "SubSecTime",
+            0x9291 => "SubSecTimeOriginal",
+            0x9292 => "SubSecTimeDigitized",
+            0xA000 => "FlashpixVersion",
+            0xA001 => "ColorSpace",
+            0xA002 => "PixelXDimension",
+            0xA003 => "PixelYDimension",
+            0xA20E => "FocalPlaneXResolution",
+            0xA20F => "FocalPlaneYResolution",
+            0xA210 => "FocalPlaneResolutionUnit",
+            0xA217 => "SensingMethod",
+            0xA300 => "FileSource",
+            0xA301 => "SceneType",
+            0xA401 => "CustomRendered",
+            0xA402 => "ExposureMode",
+            0xA403 => "WhiteBalance",
+            0xA404 => "DigitalZoomRatio",
+            0xA405 => "FocalLengthIn35mmFilm",
+            0xA406 => "SceneCaptureType",
+            0xA407 => "GainControl",
+            0xA408 => "Contrast",
+            0xA409 => "Saturation",
+            0xA40A => "Sharpness",
+            0xA40C => "SubjectDistanceRange",
+            0xA420 => "ImageUniqueID",
+            0xA430 => "CameraOwnerName",
+            0xA431 => "BodySerialNumber",
+            0xA432 => "LensSpecification",
+            0xA433 => "LensMake",
+            0xA434 => "LensModel",
+            0xA435 => "LensSerialNumber",
+            0xA500 => "Gamma",
+            0xC4A5 => "PrintImageMatching",
+            else => null,
+        },
+    };
+}
+
+const Ifd = enum { image, exif, gps, interop };
+
+fn group(ifd: Ifd) []const u8 {
+    return switch (ifd) {
+        .image => "exif",
+        .exif => "exif",
+        .gps => "gps",
+        .interop => "exif",
+    };
+}
+
+/// Every tag of the main, EXIF, GPS and interoperability directories of a
+/// TIFF block as entries. Tags with no known name are listed as `Tag 0xNNNN`
+/// so that a search still finds them; values that are not text or numbers
+/// (maker notes, thumbnails) are left out. Only these four directories are
+/// visited, once each.
+pub fn addAll(l: *meta.List, tiff: []const u8) std.mem.Allocator.Error!void {
+    if (tiff.len < 8) return;
+    const big = std.mem.eql(u8, tiff[0..2], "MM");
+    if (!big and !std.mem.eql(u8, tiff[0..2], "II")) return;
+    const t: Tiff = .{ .b = tiff, .big = big };
+    if ((t.u16at(2) orelse return) != 42) return;
+    const ifd0: usize = t.u32at(4) orelse return;
+    try addIfdImpl(t, l, .image, ifd0);
+    if (t.uint(ifd0, 0x8769)) |p| {
+        try addIfdImpl(t, l, .exif, p);
+        if (t.uint(p, 0xA005)) |q| try addIfdImpl(t, l, .interop, q);
+    }
+    if (t.uint(ifd0, 0x8825)) |p| try addIfdImpl(t, l, .gps, p);
+}
+
+const max_values = 16;
+
+fn addIfdImpl(t: Tiff, l: *meta.List, ifd_kind: Ifd, ifd: usize) std.mem.Allocator.Error!void {
+    const n = t.u16at(ifd) orelse return;
+    var i: usize = 0;
+    while (i < n and !l.full()) : (i += 1) {
+        const e = ifd + 2 + i * 12;
+        if (t.b.len < e or t.b.len - e < 12) return;
+        const tag = t.u16at(e).?;
+        // Pointers to other directories, the maker note and the thumbnail
+        // are not values.
+        switch (tag) {
+            0x8769, 0x8825, 0xA005, 0x927C, 0x0201, 0x0202, 0x02BC, 0x83BB, 0x8649 => continue,
+            else => {},
+        }
+        const typ = t.u16at(e + 2).?;
+        const count = t.u32at(e + 4).?;
+        const size = Tiff.typeSize(typ);
+        if (size == 0 or count == 0) continue;
+        const total = std.math.mul(usize, size, count) catch continue;
+        const at: usize = if (total <= 4) e + 8 else (t.u32at(e + 8) orelse continue);
+        if (at > t.b.len or t.b.len - at < total) continue;
+        var name_buf: [16]u8 = undefined;
+        const name = tagName(ifd_kind, tag) orelse (std.fmt.bufPrint(&name_buf, "Tag 0x{X:0>4}", .{tag}) catch continue);
+        const group_name = group(ifd_kind);
+        switch (typ) {
+            2 => {
+                var s = t.b[at..][0..count];
+                if (std.mem.indexOfScalar(u8, s, 0)) |nul| s = s[0..nul];
+                try l.add(group_name, name, s);
+            },
+            7 => {
+                // UNDEFINED: a few of these are text.
+                const b = t.b[at..][0..count];
+                if (tag == 0x9286 and b.len > 8) {
+                    try l.add(group_name, name, b[8..]); // after the 8-byte character code
+                } else if ((tag == 0x9000 or tag == 0xA000) and b.len == 4) {
+                    try l.add(group_name, name, b);
+                } else if (b.len <= 32) {
+                    var hex: [64]u8 = undefined;
+                    const text = std.fmt.bufPrint(&hex, "{x}", .{b}) catch continue;
+                    try l.add(group_name, name, text);
+                }
+            },
+            else => {
+                var text: std.ArrayList(u8) = .empty;
+                const shown = @min(count, max_values);
+                var k: u32 = 0;
+                while (k < shown) : (k += 1) {
+                    if (k > 0) try text.append(l.arena, ' ');
+                    const at_k = at + @as(usize, k) * size;
+                    var tmp: [48]u8 = undefined;
+                    const piece: []const u8 = switch (typ) {
+                        1 => std.fmt.bufPrint(&tmp, "{d}", .{t.b[at_k]}) catch continue,
+                        3 => std.fmt.bufPrint(&tmp, "{d}", .{t.u16at(at_k) orelse continue}) catch continue,
+                        4 => std.fmt.bufPrint(&tmp, "{d}", .{t.u32at(at_k) orelse continue}) catch continue,
+                        6 => std.fmt.bufPrint(&tmp, "{d}", .{@as(i8, @bitCast(t.b[at_k]))}) catch continue,
+                        8 => std.fmt.bufPrint(&tmp, "{d}", .{@as(i16, @bitCast(t.u16at(at_k) orelse continue))}) catch continue,
+                        9 => std.fmt.bufPrint(&tmp, "{d}", .{@as(i32, @bitCast(t.u32at(at_k) orelse continue))}) catch continue,
+                        5 => blk: {
+                            const num = t.u32at(at_k) orelse continue;
+                            const den = t.u32at(at_k + 4) orelse continue;
+                            if (den == 0) break :blk std.fmt.bufPrint(&tmp, "{d}/0", .{num}) catch continue;
+                            if (den == 1) break :blk std.fmt.bufPrint(&tmp, "{d}", .{num}) catch continue;
+                            break :blk std.fmt.bufPrint(&tmp, "{d}/{d}", .{ num, den }) catch continue;
+                        },
+                        10 => blk: {
+                            const num: i32 = @bitCast(t.u32at(at_k) orelse continue);
+                            const den: i32 = @bitCast(t.u32at(at_k + 4) orelse continue);
+                            break :blk std.fmt.bufPrint(&tmp, "{d}/{d}", .{ num, den }) catch continue;
+                        },
+                        11 => std.fmt.bufPrint(&tmp, "{d}", .{@as(f32, @bitCast(t.u32at(at_k) orelse continue))}) catch continue,
+                        else => continue,
+                    };
+                    try text.appendSlice(l.arena, piece);
+                }
+                if (count > max_values) try text.appendSlice(l.arena, " ...");
+                try l.add(group_name, name, text.items);
+            },
+        }
+    }
+}
 
 /// Parse a TIFF block (the part after `Exif\0\0`).
 pub fn parse(tiff: []const u8) ?Exif {

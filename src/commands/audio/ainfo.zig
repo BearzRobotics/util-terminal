@@ -20,6 +20,8 @@ const help_text =
     \\and end of each file are read; nothing is decoded and no other program is
     \\needed.
     \\
+    \\  -a, --all           list all the tags: every ID3 frame, Vorbis comment and
+    \\                      WAV item (custom ones too)
     \\  -j, --json[=lines]  write a JSON array with one object per file
     \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
@@ -33,7 +35,9 @@ const help_text =
 pub fn main(ctx: cli.Context) u8 {
     var as_json: ?root.pipeline.Json = null;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "j", &.{
+    var all = false;
+    var p = getopt.Parser.init(ctx, "ja", &.{
+        .{ .name = "all", .id = 'a' },
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "json", .arg = .optional, .id = 'j' },
     });
@@ -45,6 +49,7 @@ pub fn main(ctx: cli.Context) u8 {
             root.pipeline.json_in_id => json_in = true,
             getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "ainfo (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
+            'a' => all = true,
             'j' => as_json = root.pipeline.jsonValue(ctx, o.arg) orelse return 2,
             else => unreachable,
         },
@@ -113,13 +118,17 @@ pub fn main(ctx: cli.Context) u8 {
             status = 1;
             continue;
         };
+        const entries: ?[]const root.media.meta.Entry = if (all) (root.media.audio.meta.collect(a, head[0..hn], tail, info) catch {
+            cli.warn(ctx, "out of memory", .{});
+            return 1;
+        }) else null;
         if (as_json != null) {
             root.pipeline.separate(w, as_json, shown == 0) catch return 4;
-            audio.writeJson(w, path, size, info) catch return 4;
+            audio.writeJsonWith(w, path, size, info, entries) catch return 4;
             root.pipeline.finish(w, as_json) catch return 4;
         } else {
             if (shown > 0) w.writeByte('\n') catch return 4;
-            audio.writeText(w, path, size, info) catch return 4;
+            audio.writeTextWith(w, path, size, info, entries) catch return 4;
         }
         shown += 1;
     }

@@ -9,6 +9,7 @@ const pipeline = @import("../../pipeline.zig");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const json = @import("util_core").json;
+const meta = @import("../meta.zig");
 
 pub const Format = enum {
     wav,
@@ -62,9 +63,10 @@ pub fn read(arena: Allocator, head: []const u8, tail: []const u8, size: u64) All
 pub const head_bytes = 256 * 1024;
 pub const tail_bytes = 64 * 1024;
 
-/// Read the start (and end) of an open file and interpret it. Null when the
-/// format is not recognised.
-pub fn readFile(arena: Allocator, io: Io, file: Io.File) error{ OutOfMemory, ReadFailed }!?Info {
+/// The start and the end of an open file, as `read` wants them.
+pub const Bytes = struct { head: []const u8, tail: []const u8, size: u64 };
+
+pub fn readBytes(arena: Allocator, io: Io, file: Io.File) error{ OutOfMemory, ReadFailed }!Bytes {
     const size = (file.stat(io) catch return error.ReadFailed).size;
     const head = try arena.alloc(u8, @intCast(@min(size, head_bytes)));
     const hn = file.readPositionalAll(io, head, 0) catch return error.ReadFailed;
@@ -77,7 +79,14 @@ pub fn readFile(arena: Allocator, io: Io, file: Io.File) error{ OutOfMemory, Rea
         const n = file.readPositionalAll(io, t, size - tn) catch 0;
         tail = t[0..n];
     }
-    return read(arena, head[0..hn], tail, size);
+    return .{ .head = head[0..hn], .tail = tail, .size = size };
+}
+
+/// Read the start (and end) of an open file and interpret it. Null when the
+/// format is not recognised.
+pub fn readFile(arena: Allocator, io: Io, file: Io.File) error{ OutOfMemory, ReadFailed }!?Info {
+    const b = try readBytes(arena, io, file);
+    return read(arena, b.head, b.tail, b.size);
 }
 
 pub const File = struct { path: []const u8, size: u64, info: Info };
@@ -148,13 +157,13 @@ pub fn parseJson(arena: Allocator, bytes: []const u8) ParseError![]File {
     return out;
 }
 
-fn le16(b: []const u8, o: usize) u16 {
+pub fn le16(b: []const u8, o: usize) u16 {
     return std.mem.readInt(u16, b[o..][0..2], .little);
 }
-fn le32(b: []const u8, o: usize) u32 {
+pub fn le32(b: []const u8, o: usize) u32 {
     return std.mem.readInt(u32, b[o..][0..4], .little);
 }
-fn be32(b: []const u8, o: usize) u32 {
+pub fn be32(b: []const u8, o: usize) u32 {
     return std.mem.readInt(u32, b[o..][0..4], .big);
 }
 
@@ -177,7 +186,7 @@ fn clean(arena: Allocator, s: []const u8) Allocator.Error!?[]const u8 {
     return if (out.len == 0) null else out;
 }
 
-fn latin1(arena: Allocator, s: []const u8) Allocator.Error!?[]const u8 {
+pub fn latin1(arena: Allocator, s: []const u8) Allocator.Error!?[]const u8 {
     var list: std.ArrayList(u8) = .empty;
     for (s) |b| {
         if (b < 0x20 or b == 0x7f) {
@@ -193,7 +202,7 @@ fn latin1(arena: Allocator, s: []const u8) Allocator.Error!?[]const u8 {
     return if (t.len == 0) null else t;
 }
 
-fn utf16(arena: Allocator, s: []const u8, big: bool) Allocator.Error!?[]const u8 {
+pub fn utf16(arena: Allocator, s: []const u8, big: bool) Allocator.Error!?[]const u8 {
     var list: std.ArrayList(u8) = .empty;
     var i: usize = 0;
     while (i + 1 < s.len) : (i += 2) {
@@ -373,11 +382,11 @@ const bitrates_v1_l1 = [_]u16{ 0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320,
 const bitrates_v2_l1 = [_]u16{ 0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256, 0 };
 const bitrates_v2_l23 = [_]u16{ 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0 };
 
-fn syncsafe(b: []const u8) u32 {
+pub fn syncsafe(b: []const u8) u32 {
     return (@as(u32, b[0] & 0x7F) << 21) | (@as(u32, b[1] & 0x7F) << 14) | (@as(u32, b[2] & 0x7F) << 7) | (b[3] & 0x7F);
 }
 
-fn id3Text(arena: Allocator, body: []const u8) Allocator.Error!?[]const u8 {
+pub fn id3Text(arena: Allocator, body: []const u8) Allocator.Error!?[]const u8 {
     if (body.len < 1) return null;
     const enc = body[0];
     const text = body[1..];
@@ -503,13 +512,13 @@ fn readMp3(arena: Allocator, b: []const u8, size: u64) Allocator.Error!?Info {
 
 // ---------------------------------------------------------------- Ogg
 
-const Packets = struct {
+pub const Packets = struct {
     data: [2]std.ArrayList(u8) = .{ .empty, .empty },
     done: usize = 0,
 };
 
 /// The first two packets of a logical stream, from pages that start `b`.
-fn oggPackets(arena: Allocator, b: []const u8) Allocator.Error!Packets {
+pub fn oggPackets(arena: Allocator, b: []const u8) Allocator.Error!Packets {
     var pk: Packets = .{};
     var o: usize = 0;
     while (pk.done < 2 and o + 27 <= b.len and std.mem.eql(u8, b[o..][0..4], "OggS")) {
@@ -594,6 +603,11 @@ fn writeSafe(w: *Io.Writer, s: []const u8) Io.Writer.Error!void {
 }
 
 pub fn writeJson(w: *Io.Writer, path: []const u8, size: u64, i: Info) Io.Writer.Error!void {
+    return writeJsonWith(w, path, size, i, null);
+}
+
+/// As `writeJson`, with every metadata entry under "metadata" when given.
+pub fn writeJsonWith(w: *Io.Writer, path: []const u8, size: u64, i: Info, entries: ?[]const meta.Entry) Io.Writer.Error!void {
     try w.writeAll("{\"file\":");
     try json.writeString(w, path);
     try w.writeByte(',');
@@ -615,10 +629,19 @@ pub fn writeJson(w: *Io.Writer, path: []const u8, size: u64, i: Info) Io.Writer.
         try w.print("\"{s}\":", .{n});
         try json.writeOptString(w, @field(i.tags, n));
     }
-    try w.print("}},\"file_size\":{d}}}", .{size});
+    try w.writeByte('}');
+    if (entries) |m| {
+        try w.writeAll(",\"metadata\":");
+        try meta.writeJson(w, m);
+    }
+    try w.print(",\"file_size\":{d}}}", .{size});
 }
 
 pub fn writeText(w: *Io.Writer, path: []const u8, size: u64, i: Info) Io.Writer.Error!void {
+    return writeTextWith(w, path, size, i, null);
+}
+
+pub fn writeTextWith(w: *Io.Writer, path: []const u8, size: u64, i: Info, entries: ?[]const meta.Entry) Io.Writer.Error!void {
     try w.writeAll("file:        ");
     try writeSafe(w, path);
     try w.print("\nformat:      {s}\ncodec:       {s}{s}\n", .{ i.format.name(), i.codec, if (i.lossless) " (lossless)" else "" });
@@ -643,6 +666,10 @@ pub fn writeText(w: *Io.Writer, path: []const u8, size: u64, i: Info) Io.Writer.
     };
     if (i.cover) try w.writeAll("cover art:   yes\n");
     try w.print("file size:   {d} bytes\n", .{size});
+    if (entries) |m| {
+        try w.print("metadata:    {d} entries\n", .{m.len});
+        try meta.writeText(w, m, "  ");
+    }
 }
 
 // ---------------------------------------------------------------- tests

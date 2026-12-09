@@ -11,6 +11,7 @@ const std = @import("std");
 const pipeline = @import("../../pipeline.zig");
 const Io = std.Io;
 const json = @import("util_core").json;
+const meta = @import("../meta.zig");
 
 pub const Kind = enum { video, audio, subtitle, data, attachment, other };
 
@@ -65,6 +66,9 @@ pub const Probe = struct {
     streams: []const Stream = &.{},
     chapters: []const Chapter = &.{},
     tags: []const Tag = &.{},
+    /// Every tag of the container, of each stream and of each chapter (groups
+    /// "format", "stream0", "chapter0", ...), for `--all` and `--meta`.
+    entries: []const meta.Entry = &.{},
 
     pub fn count(p: Probe, kind: Kind) usize {
         var n: usize = 0;
@@ -216,7 +220,18 @@ pub fn parse(arena: std.mem.Allocator, bytes: []const u8) ParseError!Probe {
     if (f.tags) |t| {
         for (t.map.keys(), t.map.values()) |k, v| try tags.append(arena, .{ .key = k, .value = v });
     }
+    var list = meta.List.init(arena);
+    if (f.tags) |t| for (t.map.keys(), t.map.values()) |k, v| try list.add("format", k, v);
+    for (raw_streams, 0..) |r, i| if (r.tags) |t| {
+        const group = try std.fmt.allocPrint(arena, "stream{d}", .{r.index orelse @as(u32, @intCast(i))});
+        for (t.map.keys(), t.map.values()) |k, v| try list.add(group, k, v);
+    };
+    for (raw_chapters, 0..) |r, i| if (r.tags) |t| {
+        const group = try std.fmt.allocPrint(arena, "chapter{d}", .{i});
+        for (t.map.keys(), t.map.values()) |k, v| try list.add(group, k, v);
+    };
     return .{
+        .entries = list.items.items,
         .format = f.format_name orelse return error.InvalidProbe,
         .format_long = f.format_long_name,
         .duration = float(f.duration),
@@ -375,6 +390,11 @@ pub fn kindName(k: Kind) []const u8 {
 }
 
 pub fn writeJson(w: *Io.Writer, path: []const u8, p: Probe) Io.Writer.Error!void {
+    return writeJsonWith(w, path, p, false);
+}
+
+/// With `all`, every metadata entry as well, under "metadata".
+pub fn writeJsonWith(w: *Io.Writer, path: []const u8, p: Probe, all: bool) Io.Writer.Error!void {
     try w.writeAll("{\"file\":");
     try json.writeString(w, path);
     try w.writeByte(',');
@@ -432,7 +452,12 @@ pub fn writeJson(w: *Io.Writer, path: []const u8, p: Probe) Io.Writer.Error!void
         try w.writeByte(':');
         try json.writeString(w, t.value);
     }
-    try w.writeAll("}}");
+    try w.writeByte('}');
+    if (all) {
+        try w.writeAll(",\"metadata\":");
+        try meta.writeJson(w, p.entries);
+    }
+    try w.writeByte('}');
 }
 
 /// h:mm:ss.cc
@@ -450,6 +475,10 @@ fn writeRate(w: *Io.Writer, bits: u64) Io.Writer.Error!void {
 }
 
 pub fn writeText(w: *Io.Writer, path: []const u8, p: Probe) Io.Writer.Error!void {
+    return writeTextWith(w, path, p, false);
+}
+
+pub fn writeTextWith(w: *Io.Writer, path: []const u8, p: Probe, all: bool) Io.Writer.Error!void {
     try w.writeAll("file:        ");
     try writeSafe(w, path);
     try w.writeAll("\ncontainer:   ");
@@ -524,6 +553,10 @@ pub fn writeText(w: *Io.Writer, path: []const u8, p: Probe) Io.Writer.Error!void
         try w.writeByte('=');
         try writeSafe(w, t.value);
         try w.writeByte('\n');
+    }
+    if (all) {
+        try w.print("metadata:    {d} entries\n", .{p.entries.len});
+        try meta.writeText(w, p.entries, "  ");
     }
 }
 

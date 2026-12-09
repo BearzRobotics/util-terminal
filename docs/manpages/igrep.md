@@ -57,7 +57,13 @@ Text is the default output: one name per line. **-j** writes JSON for programs a
 --min-iso=N, --max-iso=N
 : EXIF: ISO speed limits, inclusive.
 
-An image without the EXIF data an EXIF criterion needs does not match it. EXIF criteria make **igrep** read up to 256 KiB of each file instead of 4 KiB, so they are slower on large collections.
+--meta=KEY[=TEXT]
+: Any metadata, custom included: some entry whose key is KEY and, if TEXT is given, whose value contains TEXT. Case is ignored; `*` in KEY stands for any characters; `group:KEY` also names the group (`png`, `xmp`, `exif`, `gps`, `iptc`, `jpeg`, `gif`, `icc`), so `xmp:dc:subject=red` and `png:*` work. `--meta==TEXT` accepts any key. The option can be repeated; every term must be met, each by some entry. **iinfo --all** shows what there is to search.
+
+--meta-text=TEXT
+: Some value in the metadata contains TEXT, ignoring case.
+
+An image without the EXIF data an EXIF criterion needs does not match it. EXIF and metadata criteria make **igrep** read up to 256 KiB of each file instead of 4 KiB, so they are slower on large collections.
 
 --sort=KEY, --reverse
 : List the matches sorted by `name`, `size`, `width`, `height`, `pixels`, `format` or `taken` (EXIF date). Images that lack the value (no date) come last in either direction; ties are ordered by name. Sorting waits for the whole search to finish. `--reverse` needs `--sort`.

@@ -6,9 +6,11 @@ test {
     _ = @import("protocol/csi/queries.zig");
     _ = @import("terminal/capabilities.zig");
     _ = @import("terminal/detection/probe.zig");
+    _ = @import("media/meta.zig");
     _ = @import("media/image/format.zig");
     _ = @import("media/image/decode.zig");
     _ = @import("media/audio/info.zig");
+    _ = @import("media/audio/meta.zig");
     _ = @import("media/audio/filter.zig");
     _ = @import("media/video/probe.zig");
     _ = @import("media/video/frames.zig");
@@ -33,6 +35,7 @@ test {
     _ = @import("media/image/info.zig");
     _ = @import("media/image/filter.zig");
     _ = @import("media/image/exif.zig");
+    _ = @import("media/image/meta.zig");
     _ = @import("media/image/report.zig");
     _ = @import("media/image/scale.zig");
     _ = @import("media/image/contact_sheet.zig");
@@ -86,6 +89,7 @@ test {
     _ = @import("media/document/isolate.zig");
     _ = @import("media/document/input.zig");
     _ = @import("media/document/info.zig");
+    _ = @import("media/document/meta.zig");
     _ = @import("media/document/search.zig");
     _ = @import("media/document/text.zig");
     _ = @import("commands/document/pinfo.zig");

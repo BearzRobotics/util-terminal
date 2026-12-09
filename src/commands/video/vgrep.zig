@@ -36,6 +36,14 @@ const help_text =
     \\      --video, --no-video, --audio, --no-audio
     \\      --subtitles, --no-subtitles, --chapters, --no-chapters
     \\
+    \\Any tag, custom ones included (container, stream and chapter tags):
+    \\      --meta=KEY[=TEXT]    some tag named KEY (ignoring case; * stands for any
+    \\                             characters; group:KEY names the group: format,
+    \\                             stream0, stream1, chapter0, ...) and, with TEXT,
+    \\                             a value that holds TEXT; --meta=KEY needs only
+    \\                             the key and --meta==TEXT any key; repeat for more
+    \\      --meta-text=TEXT     some value holds TEXT (vinfo --all lists the tags)
+    \\
     \\Behaviour:
     \\  -r, --recursive         descend into directories (symbolic links are
     \\                            not followed)
@@ -76,6 +84,9 @@ const SortKey = enum { name, size, duration, width, height, bitrate };
 
 const Options = struct {
     filter: filter_mod.Filter = .{},
+    /// `--meta` and `--meta-text`: each must be met by some tag.
+    queries: [max_queries]root.media.meta.Query = undefined,
+    n_queries: usize = 0,
     recursive: bool = false,
     invert: bool = false,
     count_only: bool = false,
@@ -130,6 +141,9 @@ const id_chapters = 1124;
 const id_no_chapters = 1125;
 const id_sort = 1126;
 const id_reverse = 1127;
+const id_meta = 1128;
+const id_meta_text = 1129;
+const max_queries = 16;
 
 pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
@@ -170,6 +184,8 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "no-chapters", .id = id_no_chapters },
         .{ .name = "sort", .arg = .required, .id = id_sort },
         .{ .name = "reverse", .id = id_reverse },
+        .{ .name = "meta", .arg = .required, .id = id_meta },
+        .{ .name = "meta-text", .arg = .required, .id = id_meta_text },
     });
     defer p.deinit();
     while (true) switch (p.next()) {
@@ -216,6 +232,23 @@ pub fn main(ctx: cli.Context) u8 {
                 getopt.usageError(ctx, "invalid orientation: '{s}' (use landscape, portrait or square)", .{opt.arg.?});
                 return 2;
             },
+            id_meta, id_meta_text => {
+                const q: root.media.meta.Query = if (opt.id == id_meta)
+                    root.media.meta.parseQuery(opt.arg.?) orelse {
+                        getopt.usageError(ctx, "--meta needs KEY, KEY=TEXT or =TEXT", .{});
+                        return 2;
+                    }
+                else if (opt.arg.?.len == 0) {
+                    getopt.usageError(ctx, "--meta-text needs some text", .{});
+                    return 2;
+                } else .{ .value = opt.arg.? };
+                if (o.n_queries == max_queries) {
+                    getopt.usageError(ctx, "at most {d} --meta terms", .{max_queries});
+                    return 2;
+                }
+                o.queries[o.n_queries] = q;
+                o.n_queries += 1;
+            },
             id_video_codec => o.filter.video_codec = opt.arg.?,
             id_audio_codec => o.filter.audio_codec = opt.arg.?,
             id_container => o.filter.container = opt.arg.?,
@@ -247,6 +280,10 @@ pub fn main(ctx: cli.Context) u8 {
         .files => |list| list,
         .exit => |code| return code,
     };
+    if (o.n_queries > 0 and o.from_json) {
+        getopt.usageError(ctx, "--meta and --meta-text read the files, so they cannot be combined with --from-json", .{});
+        return 2;
+    }
     if (o.from_json and operands.len != 0) {
         getopt.usageError(ctx, "--from-json reads standard input and takes no file operands", .{});
         return 2;
@@ -378,7 +415,8 @@ const Run = struct {
     }
 
     fn consider(r: *Run, path: []const u8, p: probe.Probe) void {
-        if (r.o.filter.matches(p) == r.o.invert) return;
+        const ok = r.o.filter.matches(p) and root.media.meta.matchesAll(p.entries, r.o.queries[0..r.o.n_queries]);
+        if (ok == r.o.invert) return;
         r.matches += 1;
         if (r.o.count_only) return;
         if (r.o.sort != null) {

@@ -32,6 +32,13 @@ const help_text =
     \\  -h, --no-filename           several files or a directory)
     \\  -p, --pages=RANGE         only these pages: N, N-M, N- or -M
     \\  -r, --recursive           search the .pdf and .epub files below
+    \\      --meta=KEY[=TEXT]     only files with some metadata entry named KEY
+    \\                              (ignoring case; * stands for any characters;
+    \\                              group:KEY names the group: info, xmp, epub) and,
+    \\                              with TEXT, a value that holds TEXT; --meta=KEY
+    \\                              needs only the key and --meta==TEXT any key;
+    \\                              repeat for more (pinfo --all lists them)
+    \\      --meta-text=TEXT      only files with some metadata value holding TEXT
     \\  -j, --json[=lines]        write a JSON array of
     \\                              {"path","page","label","line","text",
     \\                              "start","end"}
@@ -61,6 +68,8 @@ const Job = struct {
     /// One record a line instead of an array.
     json_lines: bool = false,
     name: bool,
+    /// `--meta` and `--meta-text`: a file must meet each before it is searched.
+    queries: []const root.media.meta.Query = &.{},
 };
 
 /// Child exit codes beside those of `input`.
@@ -111,6 +120,10 @@ const Sink = struct {
 
 /// Runs in the child.
 fn work(job: Job, arena: std.mem.Allocator, w: *Io.Writer) u8 {
+    if (job.queries.len > 0) {
+        const entries = root.media.document.meta.collect(arena, job.bytes, job.password) catch |e| return input.code(e);
+        if (!root.media.meta.matchesAll(entries, job.queries)) return none;
+    }
     var sink: Sink = .{ .job = job, .w = w };
     const report = search.search(arena, job.bytes, job.password, job.pattern, job.range, job.invert, &sink) catch |e| return input.code(e);
     if (sink.failed) return input.out_of_memory;
@@ -229,6 +242,8 @@ pub fn main(ctx: cli.Context) u8 {
     var range: search.Range = .{};
     var password: input.Password = .{};
     var json_in = false;
+    var queries: [16]root.media.meta.Query = undefined;
+    var n_queries: usize = 0;
     var p = getopt.Parser.init(ctx, "EFivclqHhp:rj", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "extended-regexp", .id = 'E' },
@@ -245,6 +260,8 @@ pub fn main(ctx: cli.Context) u8 {
         .{ .name = "json", .arg = .optional, .id = 'j' },
         .{ .name = "password", .arg = .required, .id = 1100 },
         .{ .name = "password-file", .arg = .required, .id = 1101 },
+        .{ .name = "meta", .arg = .required, .id = 1102 },
+        .{ .name = "meta-text", .arg = .required, .id = 1103 },
     });
     defer p.deinit();
     while (true) switch (p.next()) {
@@ -275,6 +292,23 @@ pub fn main(ctx: cli.Context) u8 {
             },
             1100 => password.text = o.arg.?,
             1101 => if (!password.fromFile(ctx, o.arg.?)) return 2,
+            1102, 1103 => {
+                const q: root.media.meta.Query = if (o.id == 1102)
+                    root.media.meta.parseQuery(o.arg.?) orelse {
+                        getopt.usageError(ctx, "--meta needs KEY, KEY=TEXT or =TEXT", .{});
+                        return 2;
+                    }
+                else if (o.arg.?.len == 0) {
+                    getopt.usageError(ctx, "--meta-text needs some text", .{});
+                    return 2;
+                } else .{ .value = o.arg.? };
+                if (n_queries == queries.len) {
+                    getopt.usageError(ctx, "at most {d} --meta terms", .{queries.len});
+                    return 2;
+                }
+                queries[n_queries] = q;
+                n_queries += 1;
+            },
             else => unreachable,
         },
     };
@@ -314,6 +348,7 @@ pub fn main(ctx: cli.Context) u8 {
         .json = json,
         .json_lines = json_lines,
         .name = with_name orelse (operands.len > 2 or recursive),
+        .queries = queries[0..n_queries],
     } };
     if (json and !json_lines and !cli.writeStdout(ctx.io, "[")) return 4;
     for (operands[1..]) |path| {
@@ -338,7 +373,7 @@ pub fn main(ctx: cli.Context) u8 {
 }
 
 test "help names every option" {
-    inline for (.{ "--extended-regexp", "--fixed-strings", "--ignore-case", "--invert-match", "--count", "--files-with-matches", "--quiet", "--with-filename", "--no-filename", "--pages", "--recursive", "--json", "--password-file" }) |o| {
+    inline for (.{ "--extended-regexp", "--fixed-strings", "--ignore-case", "--invert-match", "--count", "--files-with-matches", "--quiet", "--with-filename", "--no-filename", "--pages", "--recursive", "--json", "--password-file", "--meta", "--meta-text" }) |o| {
         try std.testing.expect(std.mem.indexOf(u8, help_text, o) != null);
     }
 }

@@ -4,7 +4,7 @@ iinfo - display image metadata
 
 # SYNOPSIS
 
-    iinfo [-j | --json] FILE...
+    iinfo [-a | --all] [-j | --json] FILE...
 
     iinfo --help | --version
 
@@ -18,7 +18,16 @@ Formats: PNG, JPEG, GIF, BMP, QOI, WebP, TIFF, TGA, PCX and netpbm (PBM, PGM, PP
 
 For JPEG, PNG and WebP files that carry EXIF data, **iinfo** also prints the camera (make and model), lens, time the picture was taken, exposure time, aperture, ISO, focal length, orientation, GPS position, the software that wrote the file, and the stored resolution. Fields the file does not have are left out. `FILE` of `-` reads standard input.
 
+# ALL METADATA
+
+With **-a**, **iinfo** also lists every piece of metadata the file carries, one `[group] key: value` line each, including keys it has no name for (custom ones). Groups: `exif` and `gps` (every tag of the main, EXIF, GPS and interoperability directories; unknown tags are `Tag 0xNNNN`), `xmp` (XMP properties; list items are joined with commas), `iptc` (IPTC-NAA datasets in a JPEG), `png` (tEXt and uncompressed iTXt text chunks, and the modification time), `jpeg` and `gif` (comments), `icc` (the profile name). Compressed PNG text (zTXt, compressed iTXt) and maker notes are not read. Values are cleaned for the terminal: control characters, C1 controls, bidirectional overrides and bad UTF-8 are replaced, and long values are cut at 2048 bytes; a file lists at most 1024 entries. In JSON the entries are a `metadata` array of `{"group","key","value"}`.
+
+igrep(1) searches the same entries with **--meta** and **--meta-text**.
+
 # OPTIONS
+
+-a, --all
+: List all the metadata, as described above.
 
 -j, --json[=lines]
 : Write one JSON array containing one object per file. The EXIF fields are in an `exif` object (`null` when the file has none): `make`, `model`, `lens`, `software`, `taken`, `orientation`, `exposure_seconds`, `f_number`, `iso`, `focal_length_mm`, `x_resolution`, `y_resolution`, `resolution_unit`, `gps` (`latitude`, `longitude`, `altitude`). Field names are experimental. With `=lines`, one object a line and no array (`=array` is the default).
