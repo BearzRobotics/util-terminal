@@ -236,7 +236,8 @@ test "tmux: the graphics query is wrapped, the rest is not, DA1 is still last" {
     var buf: [1024]u8 = undefined;
     const r = requestFor(&buf, .tmux);
     try t.expect(std.mem.indexOf(u8, r, "\x1bPtmux;\x1b\x1b_Gi=31") != null);
-    try t.expect(std.mem.indexOf(u8, r, "\x1b_Gi=31") == null or std.mem.indexOf(u8, r, "\x1b\x1b_Gi=31") != null);
+    // No graphics query is left bare: each has its escape doubled.
+    try t.expectEqual(std.mem.count(u8, r, "\x1b_G"), std.mem.count(u8, r, "\x1b\x1b_G"));
     try t.expect(std.mem.startsWith(u8, r, "\x1b[>q"));
     try t.expect(std.mem.endsWith(u8, r, "\x1b[c"));
     try t.expect(std.mem.indexOf(u8, r, "\x1b[?2026$p") != null);
