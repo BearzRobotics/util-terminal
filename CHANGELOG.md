@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- pdf-zig 0.13.0, pdfrender-zig 0.3.0-rc.5 and ebook-zig 0.1.0-rc.7: PDF colours with a calibrated or ICC space are converted as they say, soft hyphens are no longer shown, and EPUB books follow more of their CSS (hidden page numbers and running headers are left out).
+
 ## 0.1.0-rc.3 (pre-release)
 - util-core 0.5.0 (was 0.4.1).
 
