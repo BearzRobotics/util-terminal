@@ -42,12 +42,28 @@ pub fn put(gpa: Allocator, io: Io, path: []const u8, place: Place) Error!void {
     const top = try mountOf(arena, mounts, real) orelse return error.NoTrash;
     const trash = try std.fmt.allocPrint(arena, "{s}/.Trash-{d}", .{ std.mem.trimEnd(u8, top, "/"), std.os.linux.getuid() });
     if (within(real, trash) or within(trash, real) or std.mem.eql(u8, real, top)) return error.Protected;
-    // A link here could send the files anywhere.
-    if (Io.Dir.cwd().statFile(io, trash, .{ .follow_symlinks = false })) |stat| {
-        if (stat.kind != .directory) return error.NoTrash;
-    } else |_| {}
+    // The top of a shared disk is writable by others, who could have put the
+    // folder there first.
+    try ownFolders(arena, trash, std.os.linux.getuid());
     const relative = std.mem.trimStart(u8, real[top.len..], "/");
     if (!try into(arena, io, trash, real, relative)) return error.NoTrash;
+}
+
+/// Refuse a trash that is not `uid`'s own: it, `files` and `info`, where they
+/// exist, must be real folders owned by `uid` that others cannot write.
+fn ownFolders(arena: Allocator, trash: []const u8, uid: u32) Error!void {
+    const linux = std.os.linux;
+    for ([_][]const u8{ "", "/files", "/info" }) |sub| {
+        const path = try std.fmt.allocPrintSentinel(arena, "{s}{s}", .{ trash, sub }, 0);
+        var st: linux.Statx = undefined;
+        const rc = linux.statx(linux.AT.FDCWD, path, linux.AT.SYMLINK_NOFOLLOW, .{ .TYPE = true, .MODE = true, .UID = true }, &st);
+        switch (linux.errno(rc)) {
+            .SUCCESS => {},
+            .NOENT => continue,
+            else => return error.NoTrash,
+        }
+        if (!linux.S.ISDIR(st.mode) or st.uid != uid or st.mode & 0o002 != 0) return error.NoTrash;
+    }
 }
 
 /// The mount table. Files under /proc say their size is 0, so it is read as a
@@ -265,4 +281,25 @@ test "a trash reached through a link is used" {
     try tmp.dir.writeFile(t.io, .{ .sub_path = "victim", .data = "x" });
     try put(t.allocator, t.io, try std.fmt.allocPrint(a, "{s}/victim", .{base}), .{ .home = try std.fmt.allocPrint(a, "{s}/home", .{base}) });
     _ = try tmp.dir.statFile(t.io, "elsewhere/victim", .{});
+}
+
+test "a disk's trash must be the user's own" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const trash = try std.fmt.allocPrint(a, "{s}/trash", .{buf[0..try tmp.dir.realPath(t.io, &buf)]});
+    const uid = std.os.linux.getuid();
+    try ownFolders(a, trash, uid); // not made yet
+    try tmp.dir.createDirPath(t.io, "trash/info");
+    try ownFolders(a, trash, uid);
+    try t.expectError(error.NoTrash, ownFolders(a, trash, uid + 1));
+    try tmp.dir.setFilePermissions(t.io, "trash/info", .fromMode(0o777), .{});
+    try t.expectError(error.NoTrash, ownFolders(a, trash, uid));
+    try tmp.dir.setFilePermissions(t.io, "trash/info", .fromMode(0o700), .{});
+    try tmp.dir.symLink(t.io, "info", "trash/files", .{});
+    try t.expectError(error.NoTrash, ownFolders(a, trash, uid));
 }
