@@ -16,6 +16,7 @@ const builtin = @import("builtin");
 const zigimg = @import("zigimg");
 const format_mod = @import("format.zig");
 const external = @import("external.zig");
+const child_limit = @import("../child_limit.zig");
 
 pub const Error = error{ Unsupported, TooBig, OutOfMemory };
 
@@ -30,7 +31,8 @@ pub const Decoded = struct {
     }
 };
 
-/// Largest picture accepted (width * height). 4 bytes each: 400 MB of RGBA at the limit.
+/// Largest picture accepted (width * height). The result is 4 bytes each; the
+/// decoder needs several times that while it works (see `child_memory`).
 pub const max_pixels: usize = 100 * 1000 * 1000;
 
 /// Whether decoding runs in a child process (see `runIsolated`). Tests of
@@ -121,6 +123,14 @@ const State = enum(u32) { pending = 0, ok = 1, too_big = 2, out_of_memory = 3, u
 /// it (RLIMIT_CPU).
 const child_cpu_seconds = 60;
 
+/// What a decoding child may map beyond what it inherits: the decoder's source
+/// samples, their RGBA copy and its own buffers, for the size the header
+/// claims, with room for the frames of an animation. A file whose insides claim
+/// far more than its header fails here instead of filling the machine's memory.
+fn child_memory(claimed: u64) u64 {
+    return claimed *| 20 +| (512 << 20);
+}
+
 /// zigimg can panic (ending the whole program) on damaged files, for example a
 /// PNG chunk length near 2^32 or JPEG run lengths past a block (dkde notes
 /// PARSE-014 and R2-IMG-001). None of that is visible from the header, so the
@@ -144,6 +154,7 @@ fn runIsolated(allocator: std.mem.Allocator, pixel_bytes: usize, input: []const 
         // parent installed. Its stderr is closed so a panic's trace is not
         // shown; the parent reports what happened.
         _ = linux.setrlimit(.CPU, &.{ .cur = child_cpu_seconds, .max = child_cpu_seconds });
+        child_limit.allow(child_memory(pixel_bytes / 4));
         _ = linux.close(2);
         if (work(input, pixels)) |dim| {
             shared.width = dim.width;
@@ -406,4 +417,16 @@ test "without isolation the same work runs here" {
     const d = try run(std.testing.allocator, 2, "", okWork);
     defer d.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 2), d.width);
+}
+
+test "a decoding child cannot take memory far beyond its picture" {
+    if (!can_isolate) return error.SkipZigTest;
+    const greedy = struct {
+        fn work(_: []const u8, _: []u8) Error!Dim {
+            const got = std.heap.page_allocator.alloc(u8, 2 << 30) catch return error.OutOfMemory;
+            std.heap.page_allocator.free(got);
+            return .{ .width = 1, .height = 1 };
+        }
+    }.work;
+    try std.testing.expectError(error.OutOfMemory, run(std.testing.allocator, 1, "", greedy));
 }
