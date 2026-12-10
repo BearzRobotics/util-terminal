@@ -27,7 +27,13 @@ pub fn collect(gpa: Allocator, io: Io, arena: Allocator, out: *std.ArrayList([]c
     const prefix = std.mem.trimEnd(u8, path, "/");
     while (try walker.next(io)) |entry| switch (entry.kind) {
         .directory => if (o.recursive) walker.enter(io, entry) catch {},
-        .file => if (o.matches(entry.basename)) {
+        // A link counts when it leads to a file; links to folders are not
+        // entered, so there are no loops.
+        .file, .sym_link, .unknown => if (o.matches(entry.basename)) {
+            if (entry.kind != .file) {
+                const target = entry.dir.statFile(io, entry.basename, .{}) catch continue;
+                if (target.kind != .file) continue;
+            }
             try out.append(gpa, try std.fmt.allocPrint(arena, "{s}/{s}", .{ prefix, entry.path }));
         },
         else => {},
@@ -40,6 +46,9 @@ test "a directory gives its matching files, a file gives itself" {
     defer tmp.cleanup();
     try tmp.dir.createDir(t.io, "sub", .default_dir);
     for ([_][]const u8{ "a.x", "b.y", "sub/c.x" }) |name| try tmp.dir.writeFile(t.io, .{ .sub_path = name, .data = "" });
+    try tmp.dir.symLink(t.io, "b.y", "link.x", .{});
+    try tmp.dir.symLink(t.io, "sub", "folder.x", .{});
+    try tmp.dir.symLink(t.io, "nothing", "dangling.x", .{});
     var arena: std.heap.ArenaAllocator = .init(t.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -52,11 +61,12 @@ test "a directory gives its matching files, a file gives itself" {
     var out: std.ArrayList([]const u8) = .empty;
     defer out.deinit(t.allocator);
     try collect(t.allocator, t.io, a, &out, root, .{ .matches = &isX });
-    try t.expectEqual(@as(usize, 1), out.items.len);
-    try t.expect(std.mem.endsWith(u8, out.items[0], "/a.x"));
+    // a.x and the link to a file; not those to a folder or to nothing.
+    try t.expectEqual(@as(usize, 2), out.items.len);
+    for (out.items) |item| try t.expect(std.mem.endsWith(u8, item, "/a.x") or std.mem.endsWith(u8, item, "/link.x"));
     out.clearRetainingCapacity();
     try collect(t.allocator, t.io, a, &out, root, .{ .matches = &isX, .recursive = true });
-    try t.expectEqual(@as(usize, 2), out.items.len);
+    try t.expectEqual(@as(usize, 3), out.items.len);
     out.clearRetainingCapacity();
     try collect(t.allocator, t.io, a, &out, try std.fmt.allocPrint(a, "{s}/b.y", .{root}), .{ .matches = &isX });
     try t.expectEqual(@as(usize, 1), out.items.len);
