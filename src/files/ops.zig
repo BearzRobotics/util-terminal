@@ -133,6 +133,11 @@ pub const Job = struct {
             job.report.fail(source, "is a link to the file it would replace");
             return false;
         };
+        // Renaming one name of a file onto another succeeds and does nothing.
+        if (moving and to != null and from.kind != .directory and sameFile(source, target)) {
+            job.report.fail(source, "is the same file as the one it would replace");
+            return false;
+        }
         // Within one file system a move is a rename.
         if (moving and (to == null or from.kind != .directory)) {
             const renamed = if (to == null)
@@ -258,6 +263,22 @@ pub const Job = struct {
         try cwd.symLink(job.io, points_at, target, .{});
     }
 };
+
+/// Whether the two names are one file, not following a link at either.
+fn sameFile(a: []const u8, b: []const u8) bool {
+    const x = identity(a) orelse return false;
+    const y = identity(b) orelse return false;
+    return x.ino == y.ino and x.dev_major == y.dev_major and x.dev_minor == y.dev_minor;
+}
+
+fn identity(path: []const u8) ?std.os.linux.Statx {
+    const linux = std.os.linux;
+    var buf: [Io.Dir.max_path_bytes + 1]u8 = undefined;
+    const z = std.fmt.bufPrintSentinel(&buf, "{s}", .{path}, 0) catch return null;
+    var st: linux.Statx = undefined;
+    const rc = linux.statx(linux.AT.FDCWD, z, linux.AT.SYMLINK_NOFOLLOW, .{ .INO = true }, &st);
+    return if (linux.errno(rc) == .SUCCESS) st else null;
+}
 
 /// The path with the links in its directory resolved; the last name itself is
 /// not followed.
@@ -440,6 +461,19 @@ test "a private folder stays private while it is copied" {
     try job.copy(try f.path("src"), try f.path("dst"));
     try t.expect(!seen.open);
     try t.expectEqual(0o700, (try f.tmp.dir.statFile(t.io, "dst", .{})).permissions.toMode() & 0o777);
+}
+
+test "moving a file onto another name of itself is not reported as done" {
+    const t = std.testing;
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.tmp.dir.hardLink("src/a", f.tmp.dir, "twin", t.io, .{});
+    var job: Job = .{ .io = t.io, .gpa = t.allocator, .policy = .replace };
+    try job.move(try f.path("src/a"), try f.path("twin"));
+    try t.expectEqual(0, job.report.done);
+    try t.expectEqual(1, job.report.failed);
+    try f.expect("src/a", "new a");
+    try f.expect("twin", "new a");
 }
 
 test "a failure is one line" {
