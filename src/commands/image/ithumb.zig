@@ -239,17 +239,9 @@ fn makeOne(ctx: cli.Context, path: []const u8, cache: []const u8, size: thumb.Si
     defer ctx.gpa.free(png);
 
     // Written under another name and renamed, so a reader never sees half a file.
-    var tmp_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const tmp = std.fmt.bufPrint(&tmp_buf, "{s}.tmp", .{dest}) catch {
-        cli.warn(ctx, "{s}: path too long", .{dest});
-        return .failed;
-    };
-    cwd.writeFile(ctx.io, .{ .sub_path = tmp, .data = png }) catch |e| {
-        cli.warn(ctx, "{s}: cannot write ({s})", .{ tmp, @errorName(e) });
-        return .failed;
-    };
-    Io.Dir.rename(cwd, tmp, cwd, dest, ctx.io) catch |e| {
-        cwd.deleteFile(ctx.io, tmp) catch {};
+    var arena: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer arena.deinit();
+    job.writeBeside(ctx.io, arena.allocator(), dest, png, true) catch |e| {
         cli.warn(ctx, "{s}: cannot write ({s})", .{ dest, @errorName(e) });
         return .failed;
     };

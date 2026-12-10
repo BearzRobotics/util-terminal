@@ -68,7 +68,8 @@ pub fn mayWrite(ctx: cli.Context, input: []const u8, target: []const u8, force: 
         cli.warn(ctx, "{s}: not a regular file", .{input});
         return false;
     }
-    const out_stat = cwd.statFile(ctx.io, target, .{}) catch return true;
+    // The target itself: a link, even a dangling one, is something that exists.
+    const out_stat = cwd.statFile(ctx.io, target, .{ .follow_symlinks = false }) catch return true;
     if (out_stat.inode == in_stat.inode and out_stat.size == in_stat.size and out_stat.mtime.nanoseconds == in_stat.mtime.nanoseconds) {
         cli.warn(ctx, "{s}: the result would replace the input; name another with --output", .{target});
         return false;
@@ -87,6 +88,19 @@ pub fn partialName(arena: Allocator, target: []const u8, extension: []const u8) 
     return std.fmt.allocPrint(arena, "{s}{s}.{s}.{d}.part.{s}", .{
         dir orelse "", if (dir != null) "/" else "", std.fs.path.stem(target), std.os.linux.getpid(), extension,
     });
+}
+
+/// Write `data` to `target` by way of a new file beside it. Nothing already
+/// there is written through: the temporary is created exclusively, and a link
+/// at `target` is replaced itself (with `force`) rather than followed.
+pub fn writeBeside(io: Io, arena: Allocator, target: []const u8, data: []const u8, force: bool) !void {
+    const partial = try partialName(arena, target, "tmp");
+    const cwd = Io.Dir.cwd();
+    // A leftover or a trap: remove the name, never what it points to.
+    cwd.deleteFile(io, partial) catch {};
+    try cwd.writeFile(io, .{ .sub_path = partial, .data = data, .flags = .{ .exclusive = true } });
+    errdefer discard(io, partial);
+    try rename(io, partial, target, force);
 }
 
 /// Give the finished file its name, replacing another only with `force`. On
@@ -256,4 +270,28 @@ test "pictures named as something else" {
     try std.testing.expect(namedNotPng("a/b.JPG"));
     try std.testing.expect(!namedNotPng("b.png"));
     try std.testing.expect(!namedNotPng("thumbnail"));
+}
+
+test "writing beside a target never goes through a link" {
+    const t = std.testing;
+    const io = t.io;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try tmp.dir.writeFile(io, .{ .sub_path = "victim", .data = "keep" });
+    try tmp.dir.symLink(io, "victim", "out.png", .{});
+    var buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const root_dir = buf[0..try tmp.dir.realPath(io, &buf)];
+    const out = try std.fmt.allocPrint(a, "{s}/out.png", .{root_dir});
+    // The temporary's name, already a link to the victim.
+    try Io.Dir.cwd().symLink(io, "victim", try partialName(a, out, "tmp"), .{});
+
+    try t.expectError(error.PathAlreadyExists, writeBeside(io, a, out, "new", false));
+    try writeBeside(io, a, out, "new", true);
+    var got: [16]u8 = undefined;
+    try t.expectEqualStrings("keep", try tmp.dir.readFile(io, "victim", &got));
+    try t.expectEqualStrings("new", try tmp.dir.readFile(io, "out.png", &got));
+    try t.expectEqual(.file, (try tmp.dir.statFile(io, "out.png", .{ .follow_symlinks = false })).kind);
 }

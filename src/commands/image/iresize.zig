@@ -200,7 +200,6 @@ fn destination(ctx: cli.Context, path: []const u8, output: ?[]const u8, out_dir:
 }
 
 fn one(ctx: cli.Context, path: []const u8, dest: []const u8, rule: Rule, force: bool) bool {
-    const cwd = Io.Dir.cwd();
     if (job.namedNotPng(dest)) {
         cli.warn(ctx, "{s}: the result is a PNG; name it .png", .{dest});
         return false;
@@ -233,7 +232,9 @@ fn one(ctx: cli.Context, path: []const u8, dest: []const u8, rule: Rule, force: 
         return false;
     };
     defer ctx.gpa.free(png);
-    cwd.writeFile(ctx.io, .{ .sub_path = dest, .data = png }) catch |e| {
+    var arena: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer arena.deinit();
+    job.writeBeside(ctx.io, arena.allocator(), dest, png, force) catch |e| {
         cli.warn(ctx, "{s}: cannot write ({s})", .{ dest, @errorName(e) });
         return false;
     };
