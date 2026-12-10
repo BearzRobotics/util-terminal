@@ -57,12 +57,8 @@ pub const Info = struct {
     }
 };
 
-/// Write `text` with control bytes replaced by '?': file names and metadata
-/// strings are untrusted and must not be able to inject escape sequences into
-/// the terminal.
-pub fn writeSafe(w: *Io.Writer, text: []const u8) Io.Writer.Error!void {
-    for (text) |b| try w.writeByte(if (b < 0x20 or b == 0x7f) '?' else b);
-}
+/// File names and metadata strings are untrusted: see `media/document/text.zig`.
+pub const writeSafe = @import("../document/text.zig").writeSafe;
 
 pub fn optBool(w: *Io.Writer, v: ?bool) Io.Writer.Error!void {
     try w.writeAll(if (v) |b| (if (b) "true" else "false") else "null");

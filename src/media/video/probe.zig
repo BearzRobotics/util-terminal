@@ -373,9 +373,7 @@ pub fn parseJson(arena: std.mem.Allocator, bytes: []const u8) ParseError![]File 
 
 // ---- output ----
 
-pub fn writeSafe(w: *Io.Writer, text: []const u8) Io.Writer.Error!void {
-    for (text) |b| try w.writeByte(if (b < 0x20 or b == 0x7f) '?' else b);
-}
+pub const writeSafe = @import("../document/text.zig").writeSafe;
 
 fn optNum(w: *Io.Writer, v: anytype) Io.Writer.Error!void {
     if (v) |n| try w.print("{d}", .{n}) else try w.writeAll("null");

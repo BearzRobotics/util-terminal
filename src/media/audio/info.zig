@@ -182,6 +182,11 @@ fn clean(arena: Allocator, s: []const u8) Allocator.Error!?[]const u8 {
         // Treat as Latin-1.
         return try latin1(arena, t);
     }
+    // C1 controls (U+0080..U+009F, C2 80..C2 9F) act on a terminal too.
+    var i: usize = 0;
+    while (i + 1 < buf.len) : (i += 1) {
+        if (buf[i] == 0xc2 and buf[i + 1] >= 0x80 and buf[i + 1] <= 0x9f) @memset(buf[i..][0..2], ' ');
+    }
     const out = trimmed(buf);
     return if (out.len == 0) null else out;
 }
@@ -189,7 +194,7 @@ fn clean(arena: Allocator, s: []const u8) Allocator.Error!?[]const u8 {
 pub fn latin1(arena: Allocator, s: []const u8) Allocator.Error!?[]const u8 {
     var list: std.ArrayList(u8) = .empty;
     for (s) |b| {
-        if (b < 0x20 or b == 0x7f) {
+        if (b < 0x20 or (b >= 0x7f and b < 0xa0)) {
             try list.append(arena, ' ');
         } else if (b < 0x80) {
             try list.append(arena, b);
@@ -598,9 +603,7 @@ fn optU32(w: *Io.Writer, v: ?u32) Io.Writer.Error!void {
     if (v) |n| try w.print("{d}", .{n}) else try w.writeAll("null");
 }
 
-fn writeSafe(w: *Io.Writer, s: []const u8) Io.Writer.Error!void {
-    for (s) |b| try w.writeByte(if (b < 0x20 or b == 0x7f) '?' else b);
-}
+const writeSafe = @import("../document/text.zig").writeSafe;
 
 pub fn writeJson(w: *Io.Writer, path: []const u8, size: u64, i: Info) Io.Writer.Error!void {
     return writeJsonWith(w, path, size, i, null);
@@ -837,4 +840,16 @@ test "text output hides control bytes" {
     var w = Io.Writer.fixed(&buf);
     try writeText(&w, "a\x1b[2Jb.flac", 5, .{ .format = .flac, .codec = "flac" });
     try t.expect(std.mem.indexOfScalar(u8, w.buffered(), 0x1b) == null);
+}
+
+test "text output and tags neutralise C1 controls and bad bytes" {
+    const t = std.testing;
+    var buf: [64]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    try writeSafe(&w, "a\u{9b}2J\x9b.flac");
+    try t.expectEqualStrings("a?2J?.flac", w.buffered());
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    try t.expectEqualStrings("T  x", (try clean(arena.allocator(), "T\u{9b}x")).?);
+    try t.expectEqualStrings("T x", (try clean(arena.allocator(), "T\x9bx")).?);
 }

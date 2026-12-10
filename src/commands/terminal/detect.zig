@@ -11,6 +11,7 @@ const json = core.json;
 const lib_caps = @import("../../terminal/capabilities.zig");
 const lib_detect = @import("../../terminal/detection/detect.zig");
 const root = @import("../../root.zig");
+const writeSafe = root.media.document.text.writeSafe;
 
 const Format = enum { text, json };
 
@@ -94,11 +95,6 @@ pub fn main(ctx: cli.Context) u8 {
     return 0;
 }
 
-/// Write `text` with control bytes replaced by '?': the terminal's own
-/// replies are untrusted and must not be able to inject escape sequences.
-fn writeSafe(w: *Io.Writer, text: []const u8) Io.Writer.Error!void {
-    for (text) |b| try w.writeByte(if (b < 0x20 or b == 0x7f) '?' else b);
-}
 
 fn row(w: *Io.Writer, name: []const u8, status: lib_caps.Status) Io.Writer.Error!void {
     try w.print("  {s:<24}{s}\n", .{ name, @tagName(status) });
