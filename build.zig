@@ -164,7 +164,9 @@ pub fn build(b: *std.Build) void {
 
     // Unit tests: everything reachable from the library root, plus the commands.
     const test_step = b.step("test", "Run Zig unit tests");
+    const test_filter = b.option([]const u8, "test-filter", "Run only the tests whose name contains this");
     const lib_tests = b.addTest(.{
+        .filters = if (test_filter) |f| &.{f} else &.{},
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/test_all.zig"),
             .target = target,

@@ -67,6 +67,12 @@ for f in $(find src -name '*.zig'); do
   head -1 "$f" | grep -qF "$pattern" || { echo "FAIL $f: wrong or missing licence line"; fail=1; }
 done
 
+# Tests run only in files that test_all.zig imports.
+for f in $(grep -rl '^test ' src); do
+  [ "$f" = src/test_all.zig ] && continue
+  grep -qF "@import(\"${f#src/}\")" src/test_all.zig || { echo "FAIL $f has tests that test_all.zig does not import"; fail=1; }
+done
+
 # A shell trusts a description only if --help holds what it names.
 for d in data/structured/*.json; do
   name=$(basename "$d" .json)

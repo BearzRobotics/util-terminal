@@ -3,6 +3,13 @@
 
 test {
     _ = @import("root.zig");
+    _ = @import("media/stop.zig");
+    _ = @import("media/image/external.zig");
+    _ = @import("media/document/book.zig");
+    _ = @import("terminal/verify/keyboard.zig");
+    _ = @import("media/document/words.zig");
+    _ = @import("files/actions.zig");
+    _ = @import("commands.zig");
     _ = @import("protocol/csi/queries.zig");
     _ = @import("terminal/capabilities.zig");
     _ = @import("terminal/detection/probe.zig");
