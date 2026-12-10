@@ -430,9 +430,23 @@ test "a notes file is not trusted" {
     try t.expectEqualStrings("bell  [2J", marks[0].note);
 }
 
-test "painting stays inside the picture" {
-    var rgba: [20 * 10 * 4]u8 = @splat(255);
-    paint(&rgba, 20, 10, &.{.{ .x0 = 0, .y0 = 0, .x1 = 1, .y1 = 1 }}, .noted);
-    paint(&rgba, 20, 10, &.{.{ .x0 = 0.5, .y0 = 0.5, .x1 = 1, .y1 = 1 }}, .cursor);
-    try std.testing.expectEqualSlices(u8, &.{ 255, 240, 90, 255 }, rgba[0..4]);
+test "painting tints, marks the margin and stays inside the picture" {
+    const t = std.testing;
+    // 20 by 10, with room after it that must not be touched.
+    var big: [20 * 10 * 4 + 64]u8 = @splat(255);
+    const rgba = big[0 .. 20 * 10 * 4];
+    const at = struct {
+        fn f(p: []const u8, x: usize, y: usize) [3]u8 {
+            return p[(y * 20 + x) * 4 ..][0..3].*;
+        }
+    }.f;
+    paint(rgba, 20, 10, &.{.{ .x0 = 0.5, .y0 = 0, .x1 = 1.5, .y1 = 0.5 }}, .noted);
+    try t.expectEqual([3]u8{ 255, 240, 90 }, at(rgba, 10, 0));
+    try t.expectEqual([3]u8{ 230, 120, 0 }, at(rgba, 2, 0));
+    try t.expectEqual([3]u8{ 255, 255, 255 }, at(rgba, 8, 0));
+    try t.expectEqual([3]u8{ 255, 255, 255 }, at(rgba, 10, 5));
+    paint(rgba, 20, 10, &.{.{ .x0 = 0, .y0 = 0.5, .x1 = 0.5, .y1 = 2 }}, .cursor);
+    try t.expectEqual([3]u8{ 150, 190, 255 }, at(rgba, 0, 5));
+    try t.expectEqual([3]u8{ 30, 90, 220 }, at(rgba, 0, 9));
+    for (big[rgba.len..]) |b| try t.expectEqual(255, b);
 }
