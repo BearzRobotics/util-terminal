@@ -30,6 +30,8 @@ pub fn put(gpa: Allocator, io: Io, path: []const u8, place: Place) Error!void {
         try std.fs.path.join(arena, &.{ d, "Trash" })
     else
         try std.fs.path.join(arena, &.{ place.home, ".local/share/Trash" });
+    // With HOME unset or relative this would be a folder in the current one.
+    if (!std.fs.path.isAbsolute(home_trash)) return error.NoTrash;
     // Not the root or the home folder, nor anything that holds the trash or
     // is part of it.
     if (std.mem.eql(u8, real, "/") or within(place.home, real) or within(home_trash, real) or within(real, home_trash)) return error.Protected;
@@ -220,4 +222,18 @@ test "the mount a path is on" {
     const mounts = "1 0 8:1 / / rw - ext4 a rw\n2 1 8:2 / /media/my\\040disk rw - vfat b rw\n3 1 8:3 / /media/my rw - vfat c rw\n";
     try t.expectEqualStrings("/media/my disk", (try mountOf(arena.allocator(), mounts, "/media/my disk/x")).?);
     try t.expectEqualStrings("/", (try mountOf(arena.allocator(), mounts, "/media/myself")).?);
+}
+
+test "no home folder, no trash" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "victim", .data = "x" });
+    var buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.allocPrint(t.allocator, "{s}/victim", .{buf[0..try tmp.dir.realPath(t.io, &buf)]});
+    defer t.allocator.free(path);
+    for ([_][]const u8{ "", "relative" }) |home| {
+        try t.expectError(error.NoTrash, put(t.allocator, t.io, path, .{ .home = home }));
+    }
+    _ = try tmp.dir.statFile(t.io, "victim", .{});
 }
