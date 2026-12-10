@@ -69,6 +69,8 @@ pub const Stream = struct {
         }
         if (forked == 0) {
             // The child: never returns. Its stderr is closed so a crash prints nothing.
+            // Without the read end, writing fails once the parent is gone.
+            _ = linux.close(fds[0]);
             childMain(zpath, fds[1]);
         }
         _ = linux.close(fds[1]);
