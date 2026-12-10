@@ -396,7 +396,7 @@ const Run = struct {
             r.errors = true;
             return;
         };
-        const info = (info_mod.read(target, bytes.head, bytes.tail, bytes.size) catch {
+        const info = (info_mod.readParts(target, bytes) catch {
             cli.warn(r.ctx, "out of memory", .{});
             r.errors = true;
             return;

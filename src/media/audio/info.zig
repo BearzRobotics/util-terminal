@@ -54,17 +54,34 @@ pub const Info = struct {
 /// (may be empty) and its whole size. Returns null when the format is not
 /// recognised. Strings in the result belong to `arena`.
 pub fn read(arena: Allocator, head: []const u8, tail: []const u8, size: u64) Allocator.Error!?Info {
+    return readParts(arena, .{ .head = head, .tail = tail, .size = size });
+}
+
+/// As `read`, with everything `readBytes` fetched.
+pub fn readParts(arena: Allocator, parts: Bytes) Allocator.Error!?Info {
+    const head = parts.head;
+    const tail = parts.tail;
+    const size = parts.size;
     if (head.len >= 12 and std.mem.eql(u8, head[0..4], "RIFF") and std.mem.eql(u8, head[8..12], "WAVE")) return try readWav(arena, head, size);
     if (head.len >= 4 and std.mem.eql(u8, head[0..4], "fLaC")) return try readFlac(arena, head, size);
     if (head.len >= 4 and std.mem.eql(u8, head[0..4], "OggS")) return try readOgg(arena, head, tail, size);
-    return try readMp3(arena, head, size);
+    return try readMp3(arena, head, size, parts.after_tag);
 }
 
 pub const head_bytes = 256 * 1024;
 pub const tail_bytes = 64 * 1024;
 
 /// The start and the end of an open file, as `read` wants them.
-pub const Bytes = struct { head: []const u8, tail: []const u8, size: u64 };
+pub const Bytes = struct {
+    head: []const u8,
+    tail: []const u8,
+    size: u64,
+    /// The first audio after an ID3v2 tag too long for `head` (cover art).
+    after_tag: []const u8 = &.{},
+};
+
+/// Bytes from the end of a tag in which the first MPEG frame is looked for.
+const frame_scan = 8192;
 
 pub fn readBytes(arena: Allocator, io: Io, file: Io.File) error{ OutOfMemory, ReadFailed }!Bytes {
     const size = (file.stat(io) catch return error.ReadFailed).size;
@@ -79,14 +96,21 @@ pub fn readBytes(arena: Allocator, io: Io, file: Io.File) error{ OutOfMemory, Re
         const n = file.readPositionalAll(io, t, size - tn) catch 0;
         tail = t[0..n];
     }
-    return .{ .head = head[0..hn], .tail = tail, .size = size };
+    var after_tag: []const u8 = &.{};
+    if (id3End(head[0..hn])) |end| if (end + frame_scan > hn and end < size) {
+        // Room for a whole first frame and the start of the next.
+        const buf = try arena.alloc(u8, @intCast(@min(size - end, 2 * frame_scan)));
+        const n = file.readPositionalAll(io, buf, end) catch 0;
+        after_tag = buf[0..n];
+    };
+    return .{ .head = head[0..hn], .tail = tail, .size = size, .after_tag = after_tag };
 }
 
 /// Read the start (and end) of an open file and interpret it. Null when the
 /// format is not recognised.
 pub fn readFile(arena: Allocator, io: Io, file: Io.File) error{ OutOfMemory, ReadFailed }!?Info {
     const b = try readBytes(arena, io, file);
-    return read(arena, b.head, b.tail, b.size);
+    return readParts(arena, b);
 }
 
 pub const File = struct { path: []const u8, size: u64, info: Info };
@@ -407,6 +431,12 @@ pub fn id3Text(arena: Allocator, body: []const u8) Allocator.Error!?[]const u8 {
     };
 }
 
+/// The offset just past the ID3v2 tag that `b` starts with, from its header.
+fn id3End(b: []const u8) ?u64 {
+    if (b.len < 10 or !std.mem.eql(u8, b[0..3], "ID3") or b[3] < 2 or b[3] > 4) return null;
+    return 10 + @as(u64, syncsafe(b[6..10]));
+}
+
 /// Walk the ID3v2 tag; returns the offset of the first byte after it.
 fn readId3(arena: Allocator, b: []const u8, tags: *Tags, cover: *bool) Allocator.Error!usize {
     if (b.len < 10 or !std.mem.eql(u8, b[0..3], "ID3")) return 0;
@@ -447,12 +477,16 @@ fn readId3(arena: Allocator, b: []const u8, tags: *Tags, cover: *bool) Allocator
     return end;
 }
 
-fn readMp3(arena: Allocator, b: []const u8, size: u64) Allocator.Error!?Info {
+fn readMp3(arena: Allocator, head: []const u8, size: u64, after_tag: []const u8) Allocator.Error!?Info {
     var info: Info = .{ .format = .mp3, .codec = "mp3" };
-    const tag_end = try readId3(arena, b, &info.tags, &info.cover);
-    // Find the first plausible frame header after the tag.
-    var o = tag_end;
-    const scan_end = @min(b.len, tag_end +| 8192);
+    const tag_end = try readId3(arena, head, &info.tags, &info.cover);
+    // Find the first plausible frame header after the tag, in `head` or in
+    // what was read from the tag's end; `base` is where `b` lies in the file.
+    const far = after_tag.len > 0;
+    const b = if (far) after_tag else head;
+    const base: u64 = if (far) tag_end else 0;
+    var o: usize = if (far) 0 else tag_end;
+    const scan_end = @min(b.len, o +| frame_scan);
     while (o + 4 <= scan_end) : (o += 1) {
         if (b[o] != 0xFF or b[o + 1] & 0xE0 != 0xE0) continue;
         const ver_bits = (b[o + 1] >> 3) & 3;
@@ -501,17 +535,19 @@ fn readMp3(arena: Allocator, b: []const u8, size: u64) Allocator.Error!?Info {
             if (frames > 0) {
                 const d = @as(f64, @floatFromInt(frames)) * @as(f64, @floatFromInt(spf)) / @as(f64, @floatFromInt(rate));
                 info.duration = d;
-                info.bit_rate = std.math.cast(u32, @as(u64, @intFromFloat(@as(f64, @floatFromInt(size -| o)) * 8 / d)));
+                info.bit_rate = std.math.cast(u32, @as(u64, @intFromFloat(@as(f64, @floatFromInt(size -| (base + o))) * 8 / d)));
                 return info;
             }
         }
         info.bit_rate = kbps * 1000;
-        if (kbps > 0 and size > o) {
-            info.duration = @as(f64, @floatFromInt(size - o)) * 8 / @as(f64, @floatFromInt(kbps * 1000));
+        if (kbps > 0 and size > base + o) {
+            info.duration = @as(f64, @floatFromInt(size - (base + o))) * 8 / @as(f64, @floatFromInt(kbps * 1000));
             info.duration_estimated = true;
         }
         return info;
     }
+    // A tag that runs past what was read still says what the file is.
+    if (tag_end > head.len and tag_end < size) return info;
     return null;
 }
 
@@ -852,4 +888,26 @@ test "text output and tags neutralise C1 controls and bad bytes" {
     defer arena.deinit();
     try t.expectEqualStrings("T  x", (try clean(arena.allocator(), "T\u{9b}x")).?);
     try t.expectEqualStrings("T x", (try clean(arena.allocator(), "T\x9bx")).?);
+}
+
+test "an MP3 whose cover is longer than the head is still read" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    // ID3v2.3: a title, then padding standing for a picture; then two frames
+    // of MPEG-1 layer III, 128 kbit/s, 44.1 kHz.
+    const tag_len = head_bytes + 1000;
+    const data = try arena.allocator().alloc(u8, 10 + tag_len + 2 * 417 + 4);
+    @memset(data, 0);
+    const header = "ID3\x03\x00\x00" ++ [_]u8{ (tag_len >> 21) & 0x7f, (tag_len >> 14) & 0x7f, (tag_len >> 7) & 0x7f, tag_len & 0x7f } ++ "TIT2\x00\x00\x00\x04\x00\x00\x00Cov";
+    @memcpy(data[0..header.len], header);
+    for ([_]usize{ 0, 417, 834 }) |at| @memcpy(data[10 + tag_len + at ..][0..4], "\xff\xfb\x90\x00");
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "c.mp3", .data = data });
+    var file = try tmp.dir.openFile(t.io, "c.mp3", .{});
+    defer file.close(t.io);
+    const got = (try readFile(arena.allocator(), t.io, file)).?;
+    try t.expectEqual(44100, got.sample_rate);
+    try t.expectEqualStrings("Cov", got.tags.title.?);
 }
