@@ -9,6 +9,10 @@
 //! Restoring uses TCSAFLUSH, which also discards replies that arrived late and
 //! would otherwise show up at the shell prompt.
 //!
+//! SIGTERM, SIGHUP and SIGQUIT are caught for as long as a session is open and
+//! also make `read` report `error.Interrupted`, so that they too end through
+//! the caller's cleanup. A second one ends the program at once.
+//!
 //! std.Io has no terminal-mode or poll facility in Zig 0.17.1 (checked in
 //! `lib/std/Io/File.zig`), so this file uses std.posix for poll and read, in
 //! the same spirit as util-core's sys.zig. POSIX only: other platforms get
@@ -61,10 +65,19 @@ pub const Error = error{
     WriteFailed,
 };
 
+const ending_signals = [_]posix.SIG{ .TERM, .HUP, .QUIT };
+var ending: std.atomic.Value(bool) = .init(false);
+
+fn onSignal(_: posix.SIG) callconv(.c) void {
+    ending.store(true, .monotonic);
+}
+
 pub const Session = struct {
     file: Io.File,
     io: Io,
     saved: posix.termios,
+    /// What the signals did before; null for one that was ignored (nohup).
+    old_actions: [ending_signals.len]?posix.Sigaction = @splat(null),
 
     pub fn open(io: Io) Error!Session {
         if (comptime builtin.os.tag == .windows or builtin.os.tag == .wasi) return error.Unsupported;
@@ -79,12 +92,28 @@ pub const Session = struct {
         raw.cc[@backingInt(posix.V.MIN)] = 0;
         raw.cc[@backingInt(posix.V.TIME)] = 0;
         if (!setAttr(file.handle, raw)) return error.NoTerminal;
-        return .{ .file = file, .io = io, .saved = saved };
+        var s: Session = .{ .file = file, .io = io, .saved = saved };
+        ending.store(false, .monotonic);
+        // No SA_RESTART: a wait for input is cut short.
+        const action: posix.Sigaction = .{
+            .handler = .{ .handler = onSignal },
+            .mask = posix.sigemptyset(),
+            .flags = posix.SA.RESETHAND,
+        };
+        for (ending_signals, &s.old_actions) |sig, *old| {
+            var was: posix.Sigaction = undefined;
+            posix.sigaction(sig, null, &was);
+            if (was.handler.handler == posix.SIG.IGN) continue;
+            old.* = was;
+            posix.sigaction(sig, &action, null);
+        }
+        return s;
     }
 
     /// Restore the terminal and close it. Always call, typically via `defer`.
     pub fn close(s: *Session) void {
         _ = setAttr(s.file.handle, s.saved);
+        for (ending_signals, s.old_actions) |sig, old| if (old) |was| posix.sigaction(sig, &was, null);
         s.file.close(s.io);
     }
 
@@ -93,12 +122,27 @@ pub const Session = struct {
     }
 
     /// Wait up to `timeout_ms` for input and read what is available. Returns 0
-    /// on timeout. Fails with `Interrupted` if Ctrl-C is among the bytes.
+    /// on timeout. Fails with `Interrupted` if Ctrl-C is among the bytes or a
+    /// signal asks the program to end, and with `ReadFailed` once the terminal
+    /// has hung up.
     pub fn read(s: *Session, buf: []u8, timeout_ms: i32) Error!usize {
         var fds = [1]posix.pollfd{.{ .fd = s.file.handle, .events = posix.POLL.IN, .revents = 0 }};
-        const ready = posix.poll(&fds, timeout_ms) catch return error.ReadFailed;
+        if (ending.load(.monotonic)) return error.Interrupted;
+        // Not std.posix.poll, which waits again when a signal arrives.
+        const ready = if (builtin.os.tag == .linux) blk: {
+            const rc = linux.poll(&fds, 1, timeout_ms);
+            break :blk switch (linux.errno(rc)) {
+                .SUCCESS => rc,
+                .INTR => 0,
+                else => return error.ReadFailed,
+            };
+        } else posix.poll(&fds, timeout_ms) catch return error.ReadFailed;
+        if (ending.load(.monotonic)) return error.Interrupted;
         if (ready == 0) return 0;
         const n = posix.read(s.file.handle, buf) catch return error.ReadFailed;
+        // Ready with nothing to read: the other end is gone. Returned as 0 it
+        // would pass for a timeout, over and over.
+        if (n == 0) return error.ReadFailed;
         if (std.mem.indexOfScalar(u8, buf[0..n], 0x03) != null) return error.Interrupted;
         return n;
     }
