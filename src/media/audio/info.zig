@@ -874,8 +874,10 @@ test "text output hides control bytes" {
     const t = std.testing;
     var buf: [1024]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
-    try writeText(&w, "a\x1b[2Jb.flac", 5, .{ .format = .flac, .codec = "flac" });
-    try t.expect(std.mem.indexOfScalar(u8, w.buffered(), 0x1b) == null);
+    try writeText(&w, "a\x1b[2Jb\x07.flac", 5, .{ .format = .flac, .codec = "flac", .tags = .{ .title = "x\u{9b}1m" } });
+    try t.expect(std.mem.indexOf(u8, w.buffered(), "a?[2Jb?.flac") != null);
+    try t.expect(std.mem.indexOf(u8, w.buffered(), "x?1m") != null);
+    for ([_][]const u8{ "\x1b", "\x07", "\u{9b}" }) |bad| try t.expect(std.mem.indexOf(u8, w.buffered(), bad) == null);
 }
 
 test "text output and tags neutralise C1 controls and bad bytes" {
