@@ -180,7 +180,9 @@ pub fn build(b: *std.Build) void {
     // The sample files in testdata/ read as expected by the installed tools.
     const data_step = b.step("check-testdata", "Run the info tools over testdata/ (needs the commands installed)");
     const check = b.addSystemCommand(&.{ "sh", "testdata/check.sh" });
-    check.addArgs(&.{ "zig-out/bin", prefix });
+    // Where --prefix put them, not a fixed zig-out that may be stale.
+    check.addDirectoryArg(.{ .relative = .{ .base = .install_bin } });
+    check.addArg(prefix);
     check.step.dependOn(b.getInstallStep());
     data_step.dependOn(&check.step);
 }
