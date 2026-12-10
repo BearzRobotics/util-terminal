@@ -170,14 +170,30 @@ pub const Screen = struct {
         for (0..s.rows) |row| {
             try w.print("\x1b[{d};1H", .{row + 1});
             var current: ?Style = null;
-            for (s.cells[row * s.cols ..][0..s.cols]) |c| {
-                if (c.ch == 0) continue;
+            const line = s.cells[row * s.cols ..][0..s.cols];
+            var wide = false; // the cell before holds a two-column character
+            for (line, 0..) |c, x| {
+                // A later draw can cover one half of a wide character; the
+                // other half is then a blank, so the row keeps its columns.
+                var ch = c.ch;
+                if (ch == 0) {
+                    if (wide) {
+                        wide = false;
+                        continue;
+                    }
+                    ch = ' ';
+                }
+                wide = width(ch) == 2;
+                if (wide and (x + 1 >= line.len or line[x + 1].ch != 0)) {
+                    wide = false;
+                    ch = ' ';
+                }
                 if (current != c.style) {
                     try w.print("\x1b[{s}m", .{sgr(c.style, colour)});
                     current = c.style;
                 }
                 var buf: [4]u8 = undefined;
-                const n = std.unicode.utf8Encode(c.ch, &buf) catch continue;
+                const n = std.unicode.utf8Encode(ch, &buf) catch continue;
                 try w.writeAll(buf[0..n]);
             }
         }
@@ -221,4 +237,33 @@ test "blocks go round what was drawn over an area" {
         .{ .x = 5, .y = 2, .cols = 4, .rows = 2 },
         .{ .x = 1, .y = 4, .cols = 8, .rows = 1 },
     }, round);
+}
+
+test "a half-covered wide character leaves the row its width" {
+    const t = std.testing;
+    var s: Screen = .{};
+    try s.resize(t.allocator, 6, 1);
+    defer s.deinit(t.allocator);
+    for ([_]struct { usize, []const u8 }{ .{ 3, "ab\u{4e2d}|ef" }, .{ 2, "ab|\u{20}ef" } }) |case| {
+        s.fill(0, 0, 6, 1, ' ', .dialog);
+        _ = s.text(0, 0, 6, "ab\u{4e2d}ef", .dialog, 0);
+        s.put(case[0], 0, '|', .dialog);
+        var buf: [128]u8 = undefined;
+        var w: Io.Writer = .fixed(&buf);
+        try s.write(&w, false);
+        var plain: [32]u8 = undefined;
+        var n: usize = 0;
+        var i: usize = 0;
+        const out = w.buffered();
+        while (i < out.len) : (i += 1) {
+            if (out[i] == 0x1b) {
+                while (!std.ascii.isAlphabetic(out[i])) i += 1;
+                continue;
+            }
+            plain[n] = out[i];
+            n += 1;
+        }
+        const want = if (case[0] == 3) "ab |ef" else "ab| ef";
+        try t.expectEqualStrings(want, plain[0..n]);
+    }
 }
