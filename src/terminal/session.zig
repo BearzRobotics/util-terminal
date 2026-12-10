@@ -190,5 +190,10 @@ test "terminal settings can be read and written back" {
     defer pty.close(t.io);
     var settings: posix.termios = undefined;
     try t.expect(getAttr(pty.handle, &settings));
+    // A change is what shows the write happened.
+    settings.lflag.ECHO = !settings.lflag.ECHO;
     try t.expect(setAttr(pty.handle, settings));
+    var now: posix.termios = undefined;
+    try t.expect(getAttr(pty.handle, &now));
+    try t.expectEqual(settings.lflag.ECHO, now.lflag.ECHO);
 }
