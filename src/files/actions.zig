@@ -310,3 +310,40 @@ test "trashing needs a y" {
     try t.expect(a.key(.{ .byte = 'n' }) == .none);
     try t.expect(!a.busy() and a.status() == null);
 }
+
+test "renaming and trashing do what they say and nothing else" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const base = buf[0..try tmp.dir.realPath(t.io, &buf)];
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "a", .data = "A" });
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "b", .data = "B" });
+    const path = try std.fmt.allocPrint(a, "{s}/a", .{base});
+    var actions: Actions = .{ .io = t.io, .gpa = t.allocator, .arena = a, .home = try std.fmt.allocPrint(a, "{s}/home", .{base}) };
+
+    const rename = struct {
+        fn to(x: *Actions, from: []const u8, name: []const u8) Result {
+            _ = x.start(.rename, from);
+            for (0..x.len) |_| _ = x.key(.delete);
+            _ = x.key(.end);
+            while (x.len > 0) _ = x.key(.backspace);
+            for (name) |c| _ = x.key(.{ .byte = c });
+            return x.key(.enter);
+        }
+    }.to;
+    // Not over another file, not out of the folder.
+    for ([_][]const u8{ "b", "x/y", "..", "." }) |bad| try t.expect(rename(&actions, path, bad) == .none);
+    var got: [4]u8 = undefined;
+    try t.expectEqualStrings("A", try tmp.dir.readFile(t.io, "a", &got));
+    try t.expectEqualStrings("B", try tmp.dir.readFile(t.io, "b", &got));
+    try t.expect(rename(&actions, path, "c") == .renamed);
+    try t.expectEqualStrings("A", try tmp.dir.readFile(t.io, "c", &got));
+
+    _ = actions.start(.trash, try std.fmt.allocPrint(a, "{s}/c", .{base}));
+    try t.expect(actions.key(.{ .byte = 'y' }) == .trashed);
+    try t.expectEqualStrings("A", try tmp.dir.readFile(t.io, "home/.local/share/Trash/files/c", &got));
+}
