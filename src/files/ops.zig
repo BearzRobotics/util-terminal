@@ -179,7 +179,8 @@ pub const Job = struct {
 
     fn tree(job: *Job, source: []const u8, target: []const u8, from: Io.File.Stat, exists: bool, moving: bool) Error!bool {
         const cwd = Io.Dir.cwd();
-        if (!exists) cwd.createDir(job.io, target, .default_dir) catch |e| {
+        // Private while it is being filled: the source may be.
+        if (!exists) cwd.createDir(job.io, target, .fromMode(0o700)) catch |e| {
             job.report.fail(target, describe(e));
             return false;
         };
@@ -228,7 +229,8 @@ pub const Job = struct {
         const cwd = Io.Dir.cwd();
         var in = try cwd.openFile(job.io, source, .{ .follow_symlinks = false });
         defer in.close(job.io);
-        var out = try cwd.createFileAtomic(job.io, target, .{ .replace = replace });
+        // Private until it has the source's permissions.
+        var out = try cwd.createFileAtomic(job.io, target, .{ .replace = replace, .permissions = .fromMode(0o600) });
         defer out.deinit(job.io);
         const buf = try job.gpa.alloc(u8, 1 << 20);
         defer job.gpa.free(buf);
@@ -416,6 +418,28 @@ test "a folder is not merged into one that holds it" {
     try t.expectEqual(@as(usize, 2), job.report.failed);
     try f.expect("x/x/f", "outer");
     try f.expect("x/x/x/f", "deeper");
+}
+
+test "a private folder stays private while it is copied" {
+    const t = std.testing;
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.tmp.dir.setFilePermissions(t.io, "src", .fromMode(0o700), .{});
+    const Seen = struct {
+        dir: Io.Dir,
+        open: bool = false,
+        fn step(context: *anyopaque, _: []const u8, _: *const Report) bool {
+            const seen: *@This() = @ptrCast(@alignCast(context));
+            const stat = seen.dir.statFile(std.testing.io, "dst", .{}) catch return true;
+            if (stat.permissions.toMode() & 0o077 != 0) seen.open = true;
+            return true;
+        }
+    };
+    var seen: Seen = .{ .dir = f.tmp.dir };
+    var job: Job = .{ .io = t.io, .gpa = t.allocator, .watcher = .{ .context = &seen, .step = Seen.step } };
+    try job.copy(try f.path("src"), try f.path("dst"));
+    try t.expect(!seen.open);
+    try t.expectEqual(0o700, (try f.tmp.dir.statFile(t.io, "dst", .{})).permissions.toMode() & 0o777);
 }
 
 test "a failure is one line" {
