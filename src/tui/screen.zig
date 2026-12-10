@@ -216,7 +216,13 @@ test "text is clipped, skipped, sanitised and counts wide characters" {
     // A wide character that does not fit is left out, and nothing is written
     // outside the screen.
     try t.expectEqual(@as(usize, 0), s.text(9, 0, 1, "中", .text, 0));
+    // Only the corner is on the screen; the cells before the box stay.
+    var before: [8]Cell = undefined;
+    @memcpy(&before, s.cells[0..8]);
     s.box(8, 0, 20, 5, "title", .dialog);
+    try t.expectEqualSlices(Cell, &before, s.cells[0..8]);
+    try t.expectEqual('╔', s.cells[8].ch);
+    try t.expectEqual('═', s.cells[9].ch);
 }
 
 test "blocks go round what was drawn over an area" {
