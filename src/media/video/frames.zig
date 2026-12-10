@@ -44,7 +44,8 @@ pub fn parseTiles(text: []const u8) ?Tiles {
     const x = std.mem.indexOfScalar(u8, text, 'x') orelse return null;
     const c = std.fmt.parseInt(u32, text[0..x], 10) catch return null;
     const r = std.fmt.parseInt(u32, text[x + 1 ..], 10) catch return null;
-    if (c == 0 or r == 0 or c * r > max_tiles) return null;
+    // Each factor first: the product of two large ones does not fit a u32.
+    if (c == 0 or r == 0 or c > max_tiles or r > max_tiles or c * r > max_tiles) return null;
     return .{ .cols = c, .rows = r };
 }
 
@@ -172,4 +173,9 @@ test "argv: one frame, and a grid of evenly spaced frames" {
     try t.expect(std.mem.indexOf(u8, filter, "[s0][s1]hstack=inputs=2[r0];[s2][s3]hstack=inputs=2[r1];[r0][r1]vstack=inputs=2[out]") != null);
     try t.expectError(error.InvalidOptions, argv(al, "file:x", .{ .width = 5 }));
     try t.expectError(error.InvalidOptions, argv(al, "file:x", .{ .tiles = .{ .cols = 2, .rows = 1 } }));
+}
+
+test "huge tile counts are refused, not multiplied" {
+    try std.testing.expect(parseTiles("65536x65536") == null);
+    try std.testing.expect(parseTiles("4294967295x2") == null);
 }
