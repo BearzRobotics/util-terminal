@@ -135,4 +135,4 @@ pub const media = struct {
 };
 
 /// Version of the library and executables.
-pub const version = "0.1.0-rc.3";
+pub const version = "0.1.0-rc.4";
