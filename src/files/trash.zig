@@ -66,15 +66,27 @@ fn within(inner: []const u8, outer: []const u8) bool {
     return inner.len == outer.len or outer[outer.len - 1] == '/' or inner[outer.len] == '/';
 }
 
+fn failure(e: anyerror) Error {
+    return switch (e) {
+        error.AccessDenied, error.PermissionDenied => error.AccessDenied,
+        error.ReadOnlyFileSystem => error.ReadOnly,
+        else => error.Failed,
+    };
+}
+
 /// Put `real` into the trash directory, recording it as `recorded`. False if
-/// that trash cannot take it (another file system, or it cannot be made).
+/// that trash is on another file system; any other trouble is an error, so
+/// that a file never lands in a different trash without a word.
 fn into(arena: Allocator, io: Io, trash: []const u8, real: []const u8, recorded: []const u8) Error!bool {
     const cwd = Io.Dir.cwd();
     const files = try std.fs.path.join(arena, &.{ trash, "files" });
     const info = try std.fs.path.join(arena, &.{ trash, "info" });
     // Private to the user.
     for ([_][]const u8{ files, info }) |dir| {
-        _ = cwd.createDirPathStatus(io, dir, .fromMode(0o700)) catch return false;
+        // A link to a directory will do: people move their trash that way.
+        if (cwd.statFile(io, dir, .{})) |stat| {
+            if (stat.kind != .directory) return error.Failed;
+        } else |_| _ = cwd.createDirPathStatus(io, dir, .fromMode(0o700)) catch |e| return failure(e);
     }
     var content: std.ArrayList(u8) = .empty;
     try content.appendSlice(arena, "[Trash Info]\nPath=");
@@ -92,7 +104,7 @@ fn into(arena: Allocator, io: Io, trash: []const u8, real: []const u8, recorded:
         // Creating the record first, exclusively, claims the name.
         cwd.writeFile(io, .{ .sub_path = info_path, .data = content.items, .flags = .{ .exclusive = true } }) catch |e| {
             if (e == error.PathAlreadyExists) continue;
-            return false;
+            return failure(e);
         };
         const target = try std.fs.path.join(arena, &.{ files, name });
         Io.Dir.renamePreserve(cwd, real, cwd, target, io) catch |e| {
@@ -236,4 +248,21 @@ test "no home folder, no trash" {
         try t.expectError(error.NoTrash, put(t.allocator, t.io, path, .{ .home = home }));
     }
     _ = try tmp.dir.statFile(t.io, "victim", .{});
+}
+
+test "a trash reached through a link is used" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const base = buf[0..try tmp.dir.realPath(t.io, &buf)];
+    try tmp.dir.createDirPath(t.io, "elsewhere");
+    try tmp.dir.createDirPath(t.io, "home/.local/share/Trash");
+    try tmp.dir.symLink(t.io, "../../../../elsewhere", "home/.local/share/Trash/files", .{});
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "victim", .data = "x" });
+    try put(t.allocator, t.io, try std.fmt.allocPrint(a, "{s}/victim", .{base}), .{ .home = try std.fmt.allocPrint(a, "{s}/home", .{base}) });
+    _ = try tmp.dir.statFile(t.io, "elsewhere/victim", .{});
 }
