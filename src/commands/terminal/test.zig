@@ -578,3 +578,12 @@ test "Groups: names add up, repeats are harmless, unknown names are refused" {
     try t.expect(!g.add(""));
     try t.expect(!g.add("default"));
 }
+
+test "the default groups are those the manual names, and every name is taken" {
+    const t = std.testing;
+    try t.expectEqual(Groups{ .graphics = true, .keyboard = true, .mouse = true, .screen = true, .charset = true }, Groups.default);
+    for ([_][]const u8{ "graphics", "keyboard", "mouse", "screen", "charset", "visual", "colors", "text", "input", "bench" }) |name| {
+        var g: Groups = .{};
+        try t.expect(g.add(name));
+    }
+}

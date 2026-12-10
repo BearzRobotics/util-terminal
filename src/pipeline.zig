@@ -81,6 +81,13 @@ pub const Operands = union(enum) {
     exit: u8,
 };
 
+/// The exit status if `count` records are not what a command with `o` takes.
+fn refusal(count: usize, o: Options) ?u8 {
+    if (count == 0) return if (o.viewer) 1 else o.nothing;
+    if (o.one and count > 1) return 2;
+    return null;
+}
+
 /// The files to work on: `given`, or with `json_in` those named by the
 /// records on standard input. Strings are from `arena` or `given`.
 pub fn operands(ctx: cli.Context, arena: Allocator, given: []const []const u8, json_in: bool, o: Options) Operands {
@@ -105,13 +112,12 @@ pub fn operands(ctx: cli.Context, arena: Allocator, given: []const []const u8, j
         }
         return .{ .exit = if (e == error.OutOfMemory) 4 else 2 };
     };
-    if (files.len == 0) {
-        if (o.viewer) cli.warn(ctx, "nothing to show", .{});
-        return .{ .exit = if (o.viewer) 1 else o.nothing };
-    }
-    if (o.one and files.len > 1) {
-        cli.warn(ctx, "standard input names {d} files; one is taken", .{files.len});
-        return .{ .exit = 2 };
+    if (refusal(files.len, o)) |status| {
+        if (files.len > 1)
+            cli.warn(ctx, "standard input names {d} files; one is taken", .{files.len})
+        else if (o.viewer)
+            cli.warn(ctx, "nothing to show", .{});
+        return .{ .exit = status };
     }
     return .{ .files = files };
 }
@@ -233,4 +239,19 @@ test "writing a name" {
     w = .fixed(&buf);
     try writePath(&w, "-");
     try t.expectEqualStrings("\"path\":null", w.buffered());
+}
+
+test "no records, or too many, end with the documented status" {
+    const t = std.testing;
+    try t.expectEqual(1, refusal(0, .{ .viewer = true }));
+    try t.expectEqual(0, refusal(0, .{ .nothing = 0 }));
+    try t.expectEqual(2, refusal(2, .{ .one = true }));
+    try t.expectEqual(null, refusal(2, .{}));
+}
+
+test "one object a line becomes an array" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectEqualStrings("[{\"a\":1},{\"b\":2}]", asArray(arena.allocator(), "{\"a\":1}\n\n{\"b\":2}\r\n"));
+    try std.testing.expectEqualStrings("[1]", asArray(arena.allocator(), "[1]"));
 }
