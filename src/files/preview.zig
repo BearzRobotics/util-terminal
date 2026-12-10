@@ -274,4 +274,8 @@ test "what a file is" {
     try t.expectEqual(Kind.text, classify("cut", "h\xc3"));
     try t.expectEqual(Kind.text, classify("empty", ""));
     try t.expectEqual(Kind.other, classify("bin", "\x7fELF\x02\x01\x00"));
+    // A TGA header is too weak to go by without the name.
+    const tga = [_]u8{ 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 4, 0, 24, 0 };
+    try t.expectEqual(Kind.image, classify("a.tga", &tga));
+    try t.expect(classify("x", &tga) != .image);
 }

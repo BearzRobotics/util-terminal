@@ -119,6 +119,15 @@ test "directories first, hidden names on request, sorted" {
     const all = try read(arena.allocator(), t.io, path, .{ .hidden = true, .sort = .size });
     try t.expectEqual(@as(usize, 5), all.entries.len);
     try t.expectEqualStrings("b.txt", all.entries[2].name);
+    // Newest first.
+    for ([_]struct { []const u8, i96 }{ .{ "A.txt", 2000 }, .{ "b.txt", 1000 } }) |f| {
+        var file = try tmp.dir.openFile(t.io, f[0], .{ .mode = .read_write });
+        defer file.close(t.io);
+        try file.setTimestamps(t.io, .{ .modify_timestamp = .{ .new = .{ .nanoseconds = f[1] * std.time.ns_per_s } } });
+    }
+    const newest = try read(arena.allocator(), t.io, path, .{ .sort = .time });
+    try t.expectEqualStrings("A.txt", newest.entries[2].name);
+    try t.expectEqualStrings("b.txt", newest.entries[3].name);
 }
 
 test "sizes" {

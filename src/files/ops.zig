@@ -371,7 +371,7 @@ test "a tree is copied with its links as links; existing files are kept unless r
     var keep: Job = .{ .io = t.io, .gpa = t.allocator };
     try keep.copy(try f.path("src"), try f.path("dst"));
     try f.expect("dst/a", "old a");
-    try t.expect(keep.report.skipped >= 3);
+    try t.expectEqual(3, keep.report.skipped);
     var replace: Job = .{ .io = t.io, .gpa = t.allocator, .policy = .replace };
     try replace.copy(try f.path("src"), try f.path("dst"));
     try f.expect("dst/a", "new a");

@@ -303,3 +303,12 @@ test "a disk's trash must be the user's own" {
     try tmp.dir.symLink(t.io, "info", "trash/files", .{});
     try t.expectError(error.NoTrash, ownFolders(a, trash, uid));
 }
+
+test "the deletion date has the form the specification asks for" {
+    var buf: [32]u8 = undefined;
+    // Mid-year and mid-month, so no time zone changes the date.
+    const got = localTime(&buf, 1_750_000_000); // 2025-06-15
+    try std.testing.expectEqual(19, got.len);
+    try std.testing.expectEqualStrings("2025-06-1", got[0..9]);
+    for ([_]struct { usize, u8 }{ .{ 10, 'T' }, .{ 13, ':' }, .{ 16, ':' } }) |c| try std.testing.expectEqual(c[1], got[c[0]]);
+}
