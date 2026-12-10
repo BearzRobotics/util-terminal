@@ -15,6 +15,7 @@ const help_text =
     \\Display the container, duration, streams, chapters and tags of video and
     \\audio files, as read by ffprobe (part of FFmpeg), which must be installed.
     \\
+    \\  -a, --all           list every tag of the container, streams and chapters
     \\  -j, --json[=lines]  write a JSON array with one object per file
     \\      --json-in       take the files from JSON records on standard input
     \\      --help          display this help and exit
