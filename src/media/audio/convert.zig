@@ -74,6 +74,12 @@ pub fn argv(arena: Allocator, input: []const u8, output: []const u8, o: Options)
     return a.items;
 }
 
+/// The argument that follows `option`.
+fn after(args: []const []const u8, option: []const u8) []const u8 {
+    for (args[0 .. args.len - 1], 0..) |a, i| if (std.mem.eql(u8, a, option)) return args[i + 1];
+    return "";
+}
+
 fn has(args: []const []const u8, word: []const u8) bool {
     for (args) |a| if (std.mem.eql(u8, a, word)) return true;
     return false;
@@ -89,4 +95,20 @@ test "the command keeps tags, and a cover only where it fits" {
     try t.expect(!has(opus, "0:disp:attached_pic?") and has(opus, "64k") and has(opus, "-ac"));
     const wav = try argv(arena.allocator(), "file:a", "file:b", .{ .format = .wav, .bits = 24 });
     try t.expect(has(wav, "pcm_s24le"));
+}
+
+test "every format has its encoder, and reads only files" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const t = std.testing;
+    const codec = [_]struct { Format, []const u8 }{ .{ .mp3, "libmp3lame" }, .{ .m4a, "aac" }, .{ .ogg, "libvorbis" }, .{ .opus, "libopus" }, .{ .flac, "flac" }, .{ .wav, "pcm_s16le" } };
+    for (codec) |c| {
+        const a = try argv(arena.allocator(), "file:in", "file:out", .{ .format = c[0], .start = 1.5, .rate = 22050 });
+        try t.expectEqualStrings("file", after(a, "-protocol_whitelist"));
+        try t.expectEqualStrings("-ss", a[10]);
+        try t.expectEqualStrings("file:in", after(a, "-i"));
+        try t.expectEqualStrings(c[1], after(a, "-c:a"));
+        try t.expectEqualStrings("22050", after(a, "-ar"));
+        try t.expectEqualStrings("file:out", a[a.len - 1]);
+    }
 }

@@ -96,6 +96,12 @@ pub fn readLine(line: []const u8) Line {
     return .message;
 }
 
+/// The argument that follows `option`.
+fn after(args: []const []const u8, option: []const u8) []const u8 {
+    for (args[0 .. args.len - 1], 0..) |a, i| if (std.mem.eql(u8, a, option)) return args[i + 1];
+    return "";
+}
+
 fn has(args: []const []const u8, word: []const u8) bool {
     for (args) |a| if (std.mem.eql(u8, a, word)) return true;
     return false;
@@ -118,4 +124,24 @@ test "progress and messages" {
     try std.testing.expectEqual(Line.report, readLine("stream_0_0_q=28.0"));
     try std.testing.expectEqual(Line.message, readLine("file:x: No such file or directory"));
     try std.testing.expectEqual(Line.message, readLine("[mp4 @ 0x1] a=b is wrong"));
+}
+
+test "every format reads only files, seeks before the input and writes the output last" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const t = std.testing;
+    const codec = [_]struct { Format, []const u8 }{ .{ .mp4, "libx264" }, .{ .webm, "libvpx-vp9" }, .{ .mkv, "libx264" }, .{ .gif, "" } };
+    for (codec) |c| {
+        const a = try argv(arena.allocator(), "file:in", "file:out", .{ .format = c[0], .start = 2, .duration = 3, .crf = 19, .fps = 12 });
+        try t.expectEqualStrings("file", after(a, "-protocol_whitelist"));
+        try t.expectEqualStrings("2.000", after(a, "-ss"));
+        try t.expectEqualStrings("file:in", after(a, "-i"));
+        try t.expectEqualStrings("3.000", after(a, "-t"));
+        try t.expectEqualStrings("-ss", a[10]);
+        try t.expectEqualStrings("-i", a[12]);
+        try t.expectEqualStrings("file:out", a[a.len - 1]);
+        try t.expect(std.mem.startsWith(u8, after(a, "-vf"), "fps=12"));
+        try t.expectEqualStrings(c[1], after(a, "-c:v"));
+        if (c[0] != .gif) try t.expectEqualStrings("19", after(a, "-crf"));
+    }
 }
