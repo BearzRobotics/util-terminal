@@ -34,28 +34,32 @@ pub fn apply(gpa: std.mem.Allocator, img: decode.Decoded, orientation: ?u16) std
     return .{ .width = dw, .height = if (swap) w else h, .rgba = out };
 }
 
-test "each orientation puts the marked corner where the specification says" {
+test "each orientation puts every pixel where the specification says" {
     const t = std.testing;
     const a = t.allocator;
-    // 2 wide, 1 tall: pixel A (red) left, pixel B (green) right.
-    const Case = struct { o: u16, w: usize, h: usize, first: u8 }; // first = red channel of dest pixel 0
+    // 3 wide, 2 tall, numbered 123 / 456 in the red channel.
+    const Case = struct { o: u16, w: usize, want: []const u8 };
     const cases = [_]Case{
-        .{ .o = 1, .w = 2, .h = 1, .first = 255 },
-        .{ .o = 2, .w = 2, .h = 1, .first = 0 },
-        .{ .o = 3, .w = 2, .h = 1, .first = 0 },
-        .{ .o = 4, .w = 2, .h = 1, .first = 255 },
-        .{ .o = 5, .w = 1, .h = 2, .first = 255 },
-        .{ .o = 6, .w = 1, .h = 2, .first = 255 }, // rotated clockwise: left pixel ends on top
-        .{ .o = 7, .w = 1, .h = 2, .first = 0 },
-        .{ .o = 8, .w = 1, .h = 2, .first = 0 }, // counter-clockwise: right pixel ends on top
+        .{ .o = 1, .w = 3, .want = "123456" },
+        .{ .o = 2, .w = 3, .want = "321654" },
+        .{ .o = 3, .w = 3, .want = "654321" },
+        .{ .o = 4, .w = 3, .want = "456123" },
+        .{ .o = 5, .w = 2, .want = "142536" },
+        .{ .o = 6, .w = 2, .want = "415263" },
+        .{ .o = 7, .w = 2, .want = "635241" },
+        .{ .o = 8, .w = 2, .want = "362514" },
     };
     for (cases) |c| {
-        const px = try a.dupe(u8, &.{ 255, 0, 0, 255, 0, 255, 0, 255 });
-        const out = try apply(a, .{ .width = 2, .height = 1, .rgba = px }, c.o);
+        const px = try a.alloc(u8, 24);
+        @memset(px, 255);
+        for (0..6) |i| px[i * 4] = '1' + @as(u8, @intCast(i));
+        const out = try apply(a, .{ .width = 3, .height = 2, .rgba = px }, c.o);
         defer out.deinit(a);
         try t.expectEqual(c.w, out.width);
-        try t.expectEqual(c.h, out.height);
-        try t.expectEqual(c.first, out.rgba[0]);
+        try t.expectEqual(6 / c.w, out.height);
+        var got: [6]u8 = undefined;
+        for (&got, 0..) |*g, i| g.* = out.rgba[i * 4];
+        try t.expectEqualStrings(c.want, &got);
     }
     const px = try a.dupe(u8, &.{ 1, 2, 3, 4 });
     const same = try apply(a, .{ .width = 1, .height = 1, .rgba = px }, 99);
