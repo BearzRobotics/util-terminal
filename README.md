@@ -40,7 +40,8 @@ Command names below are used both for the multicall subcommands (`util-terminal 
 Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
 
     zig build                 # commands in zig-out/bin
-    zig build test
+    zig build test            # -Dtest-filter=TEXT runs the tests whose name holds TEXT
+    zig build check-testdata  # run the built commands over testdata/
     zig-out/bin/util-terminal detect
 
 ## License

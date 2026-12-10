@@ -3,6 +3,11 @@
 ## Unreleased
 
 - pdf-zig 0.13.0, pdfrender-zig 0.3.0-rc.5 and ebook-zig 0.1.0-rc.7: PDF colours with a calibrated or ICC space are converted as they say, soft hyphens are no longer shown, and EPUB books follow more of their CSS (hidden page numbers and running headers are left out).
+- **Fixed, security:** control characters from the C1 range, and bytes that are not UTF-8, reached the terminal from image, audio and video metadata and file names; `ithumb` and `iresize` wrote through symbolic links; a copy of a private folder or file was open to others while it was being made; the trash of another disk was used even if others owned or could write it.
+- **Fixed, trash and files:** with `HOME` unset or empty a trash was made in the current folder; a linked trash folder sent files to another trash without saying so; moving a file onto another name of itself was reported as done; viewers given a folder passed over links to files.
+- **Fixed:** the terminal was left raw after SIGTERM or SIGHUP; viewers kept a processor busy after the terminal hung up; keys split across two reads became stray letters, and a sideways wheel scrolled; a covered wide character shifted the rest of its row.
+- **Fixed:** `vthumb --tiles` crashed on huge numbers; MP3s with large cover art were "not recognised"; a killed `aplay` or `aview` left its decoder behind; a tiny damaged image could take over a gigabyte of memory; `vinfo --help` did not name `--all`.
+- Tests that were never run now run, and weak ones check what their names say.
 
 ## 0.1.0-rc.3 (pre-release)
 - util-core 0.5.0 (was 0.4.1).

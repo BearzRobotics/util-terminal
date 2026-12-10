@@ -81,7 +81,8 @@ A click chooses; a click on the chosen entry of the active panel opens it. The w
 - A folder is not merged into a folder that holds it, and a link does not replace the file it leads to.
 - A copied file appears only when complete. A move to another file system removes each file only after it has been copied.
 - **Esc** or Ctrl-C stops a running copy or move; what was already done stays done.
-- Deleting is only moving to the trash (freedesktop.org Trash specification), from which a desktop file manager can restore. The root, the home folder and the trash itself are refused. There is no permanent delete.
+- Deleting is only moving to the trash (freedesktop.org Trash specification), from which a desktop file manager can restore. The root, the home folder and the trash itself are refused. There is no permanent delete. With `HOME` unset, empty or relative there is no home trash, and nothing is moved. A `files` or `info` folder that is a link is followed; if the trash cannot be written, that is said, and no other trash is used instead.
+- A new copy is readable only by its owner until it is complete and takes the source's permissions.
 
 # EXIT STATUS
 
@@ -120,7 +121,7 @@ Control characters in names and previews are shown as `?`. Pipes, sockets and de
 - One operation at a time; the screen waits while it runs.
 - No archive browsing, permissions editing, bookmarks, tabs or restoring from the trash yet.
 - Ownership, extended attributes and hard links are not preserved by copies.
-- Files on another file system go to `.Trash-UID` at its top; the shared `.Trash` folder is not used.
+- Files on another file system go to `.Trash-UID` at its top, which must be your own and not writable by others; the shared `.Trash` folder is not used.
 
 # SEE ALSO
 

@@ -14,7 +14,7 @@ As part of the multicall binary: `util-terminal iview [OPTIONS] ...`. The standa
 
 **iview** shows a list of images on the left. For the selected one it shows the format, size, file size, colour model, alpha, animation frames, colour profile, and, for photos, the camera and the date taken, and under them a preview (Kitty, iTerm2 or Sixel graphics, else made of characters, as also inside tmux and screen). Enter shows the image as large as the terminal allows; there, space (or **n**, or the right arrow) goes to the next image and backspace (or **p**, or the left arrow) to the previous. Photos taken with the camera turned are shown upright.
 
-The images come from the operands (files, or directories whose image files are listed; **-r** descends into subdirectories), or, with no operand, from standard input when it is not a terminal (one name per line, or NUL separated with **-0**; for example `igrep --min-width=2000 -r ~/Pictures | iview`), or from the current directory.
+The images come from the operands (files, or directories whose image files, and links to image files, are listed; **-r** descends into subdirectories, but not into linked ones), or, with no operand, from standard input when it is not a terminal (one name per line, or NUL separated with **-0**; for example `igrep --min-width=2000 -r ~/Pictures | iview`), or from the current directory.
 
 An image is read and decoded only when you stop on it for a moment (150 ms), in the child process the decoder always uses, and kept, shrunk to at most 1600 pixels on a side, for about a dozen images; going back to one of them is instant. Only as many pixels as the picture covers on screen are sent to the terminal.
 
@@ -41,7 +41,7 @@ Keys: **j**/**k** or the arrow keys move; **PgUp**/**PgDn** page; **g**/**G** or
 
 # OUTPUT
 
-Everything is drawn on the terminal's alternate screen, which is restored on exit. Nothing is written to standard output. Names and metadata shown are cut to fit and have control characters replaced by `?`.
+Everything is drawn on the terminal's alternate screen, which is restored on exit, also when the program is ended by SIGTERM, SIGHUP or SIGQUIT (so for every full-screen command here). Nothing is written to standard output. Names and metadata shown are cut to fit and have control characters replaced by `?`.
 
 # EXIT STATUS
 
