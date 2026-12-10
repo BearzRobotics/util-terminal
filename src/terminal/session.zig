@@ -29,6 +29,10 @@ const builtin = @import("builtin");
 const Io = std.Io;
 const posix = std.posix;
 const linux = std.os.linux;
+const input = @import("../tui/input.zig");
+
+/// How long the rest of a key sequence split across reads is waited for.
+const sequence_ms = 30;
 
 fn getAttr(fd: posix.fd_t, out: *posix.termios) bool {
     if (builtin.os.tag != .linux) {
@@ -78,6 +82,9 @@ pub const Session = struct {
     saved: posix.termios,
     /// What the signals did before; null for one that was ignored (nohup).
     old_actions: [ending_signals.len]?posix.Sigaction = @splat(null),
+    /// The start of a sequence that did not fit the caller's buffer.
+    held: [32]u8 = undefined,
+    held_len: usize = 0,
 
     pub fn open(io: Io) Error!Session {
         if (comptime builtin.os.tag == .windows or builtin.os.tag == .wasi) return error.Unsupported;
@@ -122,10 +129,35 @@ pub const Session = struct {
     }
 
     /// Wait up to `timeout_ms` for input and read what is available. Returns 0
-    /// on timeout. Fails with `Interrupted` if Ctrl-C is among the bytes or a
-    /// signal asks the program to end, and with `ReadFailed` once the terminal
-    /// has hung up.
+    /// on timeout. A key or mouse sequence that arrives in pieces, or does not
+    /// fit `buf`, is not split between two results. Fails with `Interrupted`
+    /// if Ctrl-C is among the bytes or a signal asks the program to end, and
+    /// with `ReadFailed` once the terminal has hung up.
     pub fn read(s: *Session, buf: []u8, timeout_ms: i32) Error!usize {
+        var n: usize = @min(s.held_len, buf.len);
+        @memcpy(buf[0..n], s.held[0..n]);
+        s.held_len = 0;
+        if (n == 0) {
+            n = try s.readSome(buf, timeout_ms);
+            if (n == 0) return 0;
+        }
+        while (n < buf.len and input.unfinished(buf[0..n]) > 0) {
+            const more = try s.readSome(buf[n..], sequence_ms);
+            if (more == 0) return n;
+            n += more;
+        }
+        // Full, and cut in the middle of something: keep that for next time.
+        const tail = input.unfinished(buf[0..n]);
+        if (n == buf.len and tail > 0 and tail < n and tail <= s.held.len) {
+            @memcpy(s.held[0..tail], buf[n - tail ..][0..tail]);
+            s.held_len = tail;
+            n -= tail;
+        }
+        return n;
+    }
+
+    /// One wait and one read, as `read` describes.
+    fn readSome(s: *Session, buf: []u8, timeout_ms: i32) Error!usize {
         var fds = [1]posix.pollfd{.{ .fd = s.file.handle, .events = posix.POLL.IN, .revents = 0 }};
         if (ending.load(.monotonic)) return error.Interrupted;
         // Not std.posix.poll, which waits again when a signal arrives.

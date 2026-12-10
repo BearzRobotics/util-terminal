@@ -149,12 +149,55 @@ fn mouse(params: []const u8, final: u8) Key {
     return .{ .mouse = .{
         .x = x - 1,
         .y = y - 1,
+        // 64 and 65 are up and down; 66 and 67 are the sideways wheel.
         .kind = if (b & 64 != 0)
-            (if (b & 1 == 0) .wheel_up else .wheel_down)
+            (if (b & 2 != 0) .other else if (b & 1 == 0) .wheel_up else .wheel_down)
         else if (b & 32 != 0 or b & 3 != 0)
             .other
         else if (final == 'M') .press else .release,
     } };
+}
+
+/// How many bytes at the end of `bytes` begin something whose rest has not
+/// arrived: an escape sequence, a lone Escape or part of a UTF-8 character.
+pub fn unfinished(bytes: []const u8) usize {
+    if (std.mem.lastIndexOfScalar(u8, bytes, 0x1b)) |at| {
+        const tail = bytes[at..];
+        if (tail.len == 1) return 1;
+        if (tail.len == 2 and tail[1] == 'O') return 2;
+        if (tail[1] == '[') {
+            for (tail[2..]) |c| {
+                if (c < 0x20 or c > 0x3f) return 0;
+            }
+            return tail.len;
+        }
+    }
+    var back: usize = 1;
+    while (back <= @min(bytes.len, 3)) : (back += 1) {
+        const c = bytes[bytes.len - back];
+        if (c & 0xc0 == 0x80) continue;
+        const n = std.unicode.utf8ByteSequenceLength(c) catch return 0;
+        return if (n > back) back else 0;
+    }
+    return 0;
+}
+
+test "what is left unfinished at the end of a read" {
+    const t = std.testing;
+    for ([_][]const u8{ "", "a", "\x1b[A", "\x1b[<65;1;1M", "\x1bOP", "é", "\x1bf" }) |whole| try t.expectEqual(0, unfinished(whole));
+    try t.expectEqual(1, unfinished("a\x1b"));
+    try t.expectEqual(2, unfinished("\x1bO"));
+    try t.expectEqual(2, unfinished("x\x1b["));
+    try t.expectEqual(6, unfinished("\x1b[<66;"));
+    try t.expectEqual(1, unfinished("a\xc3"));
+    try t.expectEqual(2, unfinished("\xe2\x86"));
+}
+
+test "the sideways wheel does not scroll" {
+    try expectKeys("\x1b[<66;5;5M\x1b[<67;5;5M", &.{
+        .{ .mouse = .{ .x = 4, .y = 4, .kind = .other } },
+        .{ .mouse = .{ .x = 4, .y = 4, .kind = .other } },
+    });
 }
 
 fn expectKeys(bytes: []const u8, want: []const Key) !void {
