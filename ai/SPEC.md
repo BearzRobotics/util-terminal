@@ -282,7 +282,7 @@ Text is the default; JSON is optional.
 - Commands with nothing to report (for example `icat`, which only draws) need no JSON mode.
 - All commands that describe the same kind of thing share one JSON writer in the library, so their field names agree (for example `media/image/info.zig` `writeJson` for `iinfo` and `igrep`).
 - JSON field names are experimental until the first release and are documented in each command's manual page.
-- Text output must not let untrusted bytes (file names, terminal replies) inject control sequences; JSON output escapes strings. A `--null` (`-0`) option gives exact names to scripts where file names are listed.
+- Text output must not let untrusted bytes (file names, terminal replies) inject control sequences; JSON output escapes strings. A `--null` (`-0`) option gives exact names to scripts where file names are listed. The one place that decides what is shown is `src/safe_text.zig`: C0 controls, DEL, C1 controls (U+0080 to U+009F) and bytes that are not valid UTF-8 become `?`, everything else is kept byte for byte. Names that a command prints as its result are exact when standard output is not a terminal; diagnostics on standard error go through `safe_text.warn`, which cleans every string argument.
 
 ### 5.6 Audio utilities
 

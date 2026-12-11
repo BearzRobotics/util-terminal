@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const json = core.json;
 const root = @import("../../root.zig");
@@ -88,7 +89,7 @@ pub fn main(ctx: cli.Context) u8 {
     }
 
     var table = names.Table.load(ctx.gpa) catch {
-        cli.warn(ctx, "cannot read the built-in character table", .{});
+        safe_text.warn(ctx, "cannot read the built-in character table", .{});
         return 4;
     };
     defer table.deinit();
@@ -133,7 +134,7 @@ fn run(ctx: cli.Context, t: *const names.Table, w: *Io.Writer, options: Options,
         const b = for (t.blocks) |b| {
             if (std.ascii.eqlIgnoreCase(b.name, want)) break b;
         } else {
-            cli.warn(ctx, "no block named '{s}' (see --blocks)", .{want});
+            safe_text.warn(ctx, "no block named '{s}' (see --blocks)", .{want});
             return 1;
         };
         try list(t, w, options, b.first, b.last, found);
@@ -143,7 +144,7 @@ fn run(ctx: cli.Context, t: *const names.Table, w: *Io.Writer, options: Options,
         var in_buf: [4096]u8 = undefined;
         var in = Io.File.stdin().readerStreaming(ctx.io, &in_buf);
         const text = in.interface.allocRemaining(ctx.gpa, .limited(max_input)) catch |e| {
-            if (e == error.StreamTooLong) cli.warn(ctx, "standard input is longer than 1 MiB", .{}) else cli.warn(ctx, "cannot read standard input", .{});
+            if (e == error.StreamTooLong) safe_text.warn(ctx, "standard input is longer than 1 MiB", .{}) else safe_text.warn(ctx, "cannot read standard input", .{});
             return 4;
         };
         defer ctx.gpa.free(text);
@@ -231,7 +232,7 @@ fn inspect(ctx: cli.Context, t: *const names.Table, w: *Io.Writer, options: Opti
             found.* += 1;
             i += n;
         } else {
-            cli.warn(ctx, "byte 0x{X:0>2} is not valid UTF-8", .{text[i]});
+            safe_text.warn(ctx, "byte 0x{X:0>2} is not valid UTF-8", .{text[i]});
             i += 1;
         }
     }

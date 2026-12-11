@@ -8,6 +8,7 @@
 const std = @import("std");
 const options = @import("build_options");
 const cli = @import("util_core").cli;
+const safe_text = @import("safe_text.zig");
 const commands = @import("commands.zig");
 const version = @import("root.zig").version;
 
@@ -38,7 +39,7 @@ pub fn main(init: std.process.Init) !u8 {
     ctx.args = args[2..];
     if (commands.findByName(enabled, args[1])) |run| return cli.finish(ctx, run(ctx));
 
-    cli.warn(.{ .name = invoked, .args = &.{}, .io = init.io, .gpa = init.gpa }, "unknown command '{s}'", .{args[1]});
+    safe_text.warn(.{ .name = invoked, .args = &.{}, .io = init.io, .gpa = init.gpa }, "unknown command '{s}'", .{args[1]});
     return 127;
 }
 
@@ -59,7 +60,7 @@ const columns = blk: {
     var text: []const u8 = "";
     for (enabled, 0..) |name, i| {
         text = text ++ (if (i % 6 == 0) "  " else "") ++ name;
-        text = text ++ if (i % 6 == 5 or i + 1 == enabled.len) "\n" else spaces[0 .. 12 -| name.len];
+        text = text ++ if (i % 6 == 5 or i + 1 == enabled.len) "\n" else spaces[0..12 -| name.len];
     }
     break :blk text;
 };

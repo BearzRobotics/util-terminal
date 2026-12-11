@@ -12,7 +12,7 @@ As part of the multicall binary: `util-terminal iresize [OPTIONS] ...`. The stan
 
 # DESCRIPTION
 
-**iresize** writes a resized copy of each image as a PNG file and prints its name. The original is never changed: the copy is named `NAME-resized.png` next to it, unless **--output** or **--output-dir** says otherwise, and a file that exists is not replaced without **--force**.
+**iresize** writes a resized copy of each image as a PNG file and prints its name. The original is never changed: the copy is named `NAME-resized.png` next to it, unless **--output** or **--output-dir** says otherwise, and a file that exists is not replaced without **--force**. When standard output is a terminal, control characters (C0, DEL and C1) and bytes that are not UTF-8 in a printed name are shown as `?`; to a pipe or a file the name is written exactly.
 
 Give exactly one way of choosing the size. **--width** and **--height** fit the picture inside that width and height, keeping its shape; by default they only make pictures smaller (a picture already inside the box is copied as it is), and **--enlarge** lets them make it larger. **--percent** scales both sides. **--exact** gives the size and ignores the shape.
 

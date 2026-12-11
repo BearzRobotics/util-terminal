@@ -7,6 +7,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("safe_text.zig");
 const getopt = core.getopt;
 
 /// The option id of `--json-in` in every command that has it.
@@ -99,24 +100,24 @@ pub fn operands(ctx: cli.Context, arena: Allocator, given: []const []const u8, j
     var buffer: [4096]u8 = undefined;
     var stdin = Io.File.stdin().readerStreaming(ctx.io, &buffer);
     const bytes = stdin.interface.allocRemaining(arena, .limited(max_input)) catch {
-        cli.warn(ctx, "standard input: cannot be read (or is larger than 256 MiB)", .{});
+        safe_text.warn(ctx, "standard input: cannot be read (or is larger than 256 MiB)", .{});
         return .{ .exit = 4 };
     };
     var bad: usize = 0;
     const files = parse(arena, bytes, o.changes_files, &bad) catch |e| {
         switch (e) {
-            error.OutOfMemory => cli.warn(ctx, "out of memory", .{}),
-            error.InvalidJson => cli.warn(ctx, "standard input: not JSON records (an array, or one object a line)", .{}),
-            error.NoPath => cli.warn(ctx, "standard input: record {d} has no usable path", .{bad}),
-            error.LossyPath => cli.warn(ctx, "standard input: record {d}: its name has lost bytes and there is no path_bytes", .{bad}),
+            error.OutOfMemory => safe_text.warn(ctx, "out of memory", .{}),
+            error.InvalidJson => safe_text.warn(ctx, "standard input: not JSON records (an array, or one object a line)", .{}),
+            error.NoPath => safe_text.warn(ctx, "standard input: record {d} has no usable path", .{bad}),
+            error.LossyPath => safe_text.warn(ctx, "standard input: record {d}: its name has lost bytes and there is no path_bytes", .{bad}),
         }
         return .{ .exit = if (e == error.OutOfMemory) 4 else 2 };
     };
     if (refusal(files.len, o)) |status| {
         if (files.len > 1)
-            cli.warn(ctx, "standard input names {d} files; one is taken", .{files.len})
+            safe_text.warn(ctx, "standard input names {d} files; one is taken", .{files.len})
         else if (o.viewer)
-            cli.warn(ctx, "nothing to show", .{});
+            safe_text.warn(ctx, "nothing to show", .{});
         return .{ .exit = status };
     }
     return .{ .files = files };

@@ -46,7 +46,7 @@ pgrep(1) searches the same entries with **--meta** and **--meta-text**.
 
 # OUTPUT
 
-A block of `key: value` lines per file, blocks separated by an empty line. Lines with nothing to say are left out. The page size is that of the first page as displayed, in points (1/72 inch). Dates are shown as `YYYY-MM-DD HH:MM:SS` with the offset the file gives, or as written if they are not in the PDF date form. Control characters from the file are replaced with `?`.
+A block of `key: value` lines per file, blocks separated by an empty line. Lines with nothing to say are left out. The page size is that of the first page as displayed, in points (1/72 inch). Dates are shown as `YYYY-MM-DD HH:MM:SS` with the offset the file gives, or as written if they are not in the PDF date form. Control characters from the file (C0, DEL and C1) and bytes that are not UTF-8 are replaced with `?`. The version is the header's, or the catalog's `/Version` when that is a later one that looks like a version (digits and dots, at most 8 bytes).
 
 JSON keys (experimental): `path`, `version`, `pages`, `page_width`, `page_height`, `sizes_vary`, `title`, `author`, `subject`, `keywords`, `creator`, `producer`, `created`, `modified` (null when absent), `encrypted`, `damaged`, `tagged`, `bookmarks`, `attachments`, `form_fields`, `signatures`, `size`.
 

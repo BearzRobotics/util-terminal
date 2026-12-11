@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const probe = root.media.video.probe;
@@ -71,13 +72,13 @@ pub fn main(ctx: cli.Context) u8 {
         const result = probe.run(arena.allocator(), ctx.io, path) catch |e| {
             switch (e) {
                 error.NotInstalled => {
-                    cli.warn(ctx, "ffprobe not found: install FFmpeg to read video and audio files", .{});
+                    safe_text.warn(ctx, "ffprobe not found: install FFmpeg to read video and audio files", .{});
                     return 3;
                 },
-                error.Failed, error.InvalidProbe => cli.warn(ctx, "{s}: not a readable media file", .{path}),
-                error.Timeout => cli.warn(ctx, "{s}: ffprobe took too long", .{path}),
-                error.TooMuchOutput => cli.warn(ctx, "{s}: ffprobe wrote too much output", .{path}),
-                error.OutOfMemory => cli.warn(ctx, "out of memory", .{}),
+                error.Failed, error.InvalidProbe => safe_text.warn(ctx, "{s}: not a readable media file", .{path}),
+                error.Timeout => safe_text.warn(ctx, "{s}: ffprobe took too long", .{path}),
+                error.TooMuchOutput => safe_text.warn(ctx, "{s}: ffprobe wrote too much output", .{path}),
+                error.OutOfMemory => safe_text.warn(ctx, "out of memory", .{}),
             }
             status = 1;
             continue;

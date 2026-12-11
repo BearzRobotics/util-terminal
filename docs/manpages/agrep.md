@@ -57,7 +57,7 @@ A file that does not state a value a criterion needs does not match it.
 : Print only the number of matching files.
 
 -0, --null
-: End each name with NUL instead of newline. Without it, control characters in names are shown as `?`.
+: End each name with NUL instead of newline. Without it, control characters (C0, DEL and C1) and bytes that are not UTF-8 in names are shown as `?`.
 
 --sort=KEY, --reverse
 : Sort by `name`, `size`, `duration`, `bitrate`, `rate`, `title`, `artist`, `album` or `date`. Text keys ignore case. Files lacking the value come last in either direction; ties are ordered by name. `--reverse` needs `--sort`.

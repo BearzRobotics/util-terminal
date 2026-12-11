@@ -3,6 +3,7 @@
 //! shortening names, sizing the preview, and filtering the list.
 
 const std = @import("std");
+const safe_text = @import("../../safe_text.zig");
 
 pub const Key = union(enum) {
     up,
@@ -59,8 +60,9 @@ pub fn nextKey(bytes: []const u8) ?Parsed {
     return .{ .key = key, .len = len };
 }
 
-/// Copy `text` into `out` for the screen: control bytes (a file name is
-/// untrusted) become `?`, and if it is longer than `out`, the start is cut
+/// Copy `text` into `out` for the screen: control characters, C1 included, and
+/// bytes that are not UTF-8 (a file name is untrusted) become `?` (see
+/// `safe_text`), and if it is longer than `out`, the start is cut
 /// off and replaced with `...` so the end, which tells files apart, stays.
 /// Cuts only at a character boundary. Returns the part of `out` used.
 pub fn fitName(out: []u8, text: []const u8) []const u8 {
@@ -76,12 +78,9 @@ pub fn fitName(out: []u8, text: []const u8) []const u8 {
         @memcpy(out[0..3], "...");
         n = 3;
     }
-    for (text[start..]) |c| {
-        if (n >= out.len) break;
-        out[n] = if (c < 0x20 or c == 0x7f) '?' else c;
-        n += 1;
-    }
-    return out[0..n];
+    // A replaced character is never longer than it was, so what fitted by
+    // bytes still fits.
+    return out[0 .. n + safe_text.copy(out[n..], text[start..], .mark).len];
 }
 
 /// As `fitName`, for a sentence: what is cut off is the end.
@@ -224,4 +223,15 @@ test "a sentence loses its end" {
     var buf: [10]u8 = undefined;
     try std.testing.expectEqualStrings("cannot ...", fitText(&buf, "cannot be decoded"));
     try std.testing.expectEqualStrings("short", fitText(&buf, "short"));
+}
+
+test "fitName: hostile names are cleaned like everywhere else, cut or not" {
+    try safe_text.expectHostileCleaned(struct {
+        fn f(in: []const u8, out: []u8) []const u8 {
+            return fitName(out, in);
+        }
+    }.f);
+    // A C1 character in the part that is kept, after the cut.
+    var buf: [10]u8 = undefined;
+    try std.testing.expectEqualStrings("...9?2Jab", fitName(&buf, "0123456789\u{9b}2Jab"));
 }

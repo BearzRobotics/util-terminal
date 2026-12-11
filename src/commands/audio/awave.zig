@@ -5,6 +5,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const decode = root.media.audio.decode;
@@ -111,12 +112,12 @@ pub fn main(ctx: cli.Context) u8 {
         const heard = buf[0 .. got * stream.channels];
         (if (spectrogram) spec.feed(heard, stream.channels) else {}) catch {
             _ = stream.close(false);
-            cli.warn(ctx, "out of memory", .{});
+            safe_text.warn(ctx, "out of memory", .{});
             return 1;
         };
         b.feed(heard, stream.channels) catch {
             _ = stream.close(false);
-            cli.warn(ctx, "out of memory", .{});
+            safe_text.warn(ctx, "out of memory", .{});
             return 1;
         };
     }
@@ -124,7 +125,7 @@ pub fn main(ctx: cli.Context) u8 {
     b.finish() catch return 1;
     if (spectrogram) spec.finish() catch return 1;
     if (b.frames == 0) {
-        cli.warn(ctx, "{s}: no sound could be decoded{s}", .{ path, if (ended_ok) "" else " (damaged, or an unsupported variant)" });
+        safe_text.warn(ctx, "{s}: no sound could be decoded{s}", .{ path, if (ended_ok) "" else " (damaged, or an unsupported variant)" });
         return 1;
     }
     const seconds = @as(f64, @floatFromInt(b.frames)) / @as(f64, @floatFromInt(stream.rate));
@@ -179,7 +180,7 @@ var lastStatus: u8 = 1;
 fn openStream(ctx: cli.Context, path: []const u8) ?decode.Stream {
     var head: [16]u8 = undefined;
     const file = Io.Dir.cwd().openFile(ctx.io, path, .{}) catch |e| {
-        cli.warn(ctx, "{s}: {s}", .{ path, if (e == error.FileNotFound) "no such file" else "cannot be read" });
+        safe_text.warn(ctx, "{s}: {s}", .{ path, if (e == error.FileNotFound) "no such file" else "cannot be read" });
         lastStatus = 1;
         return null;
     };
@@ -189,7 +190,7 @@ fn openStream(ctx: cli.Context, path: []const u8) ?decode.Stream {
         if (decode.Stream.openNative(path)) |s| return s else |e| switch (e) {
             error.Unsupported => {},
             else => {
-                cli.warn(ctx, "{s}: cannot start the decoder: {s}", .{ path, @errorName(e) });
+                safe_text.warn(ctx, "{s}: cannot start the decoder: {s}", .{ path, @errorName(e) });
                 lastStatus = 1;
                 return null;
             },
@@ -197,11 +198,11 @@ fn openStream(ctx: cli.Context, path: []const u8) ?decode.Stream {
     }
     if (decode.Stream.openFfmpeg(ctx.io, path)) |s| return s else |e| switch (e) {
         error.NotInstalled => {
-            cli.warn(ctx, "{s}: needs ffmpeg to be read; install FFmpeg", .{path});
+            safe_text.warn(ctx, "{s}: needs ffmpeg to be read; install FFmpeg", .{path});
             lastStatus = 3;
         },
         else => {
-            cli.warn(ctx, "{s}: cannot start ffmpeg: {s}", .{ path, @errorName(e) });
+            safe_text.warn(ctx, "{s}: cannot start ffmpeg: {s}", .{ path, @errorName(e) });
             lastStatus = 1;
         },
     }
@@ -253,7 +254,7 @@ fn writeSpectrogram(ctx: cli.Context, spec: *const spectrum.Builder, s: Spectrog
     const w = &out.interface;
     emitSpectrogram(ctx, w, spec, s) catch |e| {
         if (e == error.OutOfMemory) {
-            cli.warn(ctx, "out of memory", .{});
+            safe_text.warn(ctx, "out of memory", .{});
             return 1;
         }
         return 4;

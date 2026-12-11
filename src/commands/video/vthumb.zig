@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const job = @import("../convert_job.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
@@ -100,7 +101,7 @@ pub fn main(ctx: cli.Context) u8 {
         return 2;
     }
     if (output == null and (Io.File.stdout().isTty(ctx.io) catch false)) {
-        cli.warn(ctx, "not writing an image to a terminal; use --output FILE or pipe to icat", .{});
+        safe_text.warn(ctx, "not writing an image to a terminal; use --output FILE or pipe to icat", .{});
         return 4;
     }
 
@@ -113,7 +114,7 @@ pub fn main(ctx: cli.Context) u8 {
         const dur = info.duration orelse 0;
         if (o.tiles != null) {
             if (dur <= 0) {
-                cli.warn(ctx, "{s}: the length of the video is unknown, so --tiles cannot place the frames", .{path});
+                safe_text.warn(ctx, "{s}: the length of the video is unknown, so --tiles cannot place the frames", .{path});
                 return 1;
             }
             o.duration = dur;
@@ -122,21 +123,21 @@ pub fn main(ctx: cli.Context) u8 {
     const png = frames.make(arena.allocator(), ctx.io, path, o) catch |e| {
         switch (e) {
             error.NotInstalled => {
-                cli.warn(ctx, "ffmpeg not found: install FFmpeg to make thumbnails", .{});
+                safe_text.warn(ctx, "ffmpeg not found: install FFmpeg to make thumbnails", .{});
                 return 3;
             },
-            error.Failed, error.NoFrame => cli.warn(ctx, "{s}: no frame could be made (not a video, or the position is past the end)", .{path}),
-            error.Timeout => cli.warn(ctx, "{s}: ffmpeg took too long", .{path}),
-            error.TooMuchOutput => cli.warn(ctx, "{s}: the frame is too large", .{path}),
-            error.OutOfMemory => cli.warn(ctx, "out of memory", .{}),
-            error.InvalidOptions => cli.warn(ctx, "invalid options", .{}),
+            error.Failed, error.NoFrame => safe_text.warn(ctx, "{s}: no frame could be made (not a video, or the position is past the end)", .{path}),
+            error.Timeout => safe_text.warn(ctx, "{s}: ffmpeg took too long", .{path}),
+            error.TooMuchOutput => safe_text.warn(ctx, "{s}: the frame is too large", .{path}),
+            error.OutOfMemory => safe_text.warn(ctx, "out of memory", .{}),
+            error.InvalidOptions => safe_text.warn(ctx, "invalid options", .{}),
         }
         return 1;
     };
     if (output) |file| {
         if (!job.mayWrite(ctx, path, file, force)) return 1;
         Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = file, .data = png }) catch {
-            cli.warn(ctx, "{s}: cannot write", .{file});
+            safe_text.warn(ctx, "{s}: cannot write", .{file});
             return 4;
         };
         return 0;
@@ -151,11 +152,11 @@ pub fn main(ctx: cli.Context) u8 {
 fn probeFailed(ctx: cli.Context, path: []const u8, e: probe.RunError) u8 {
     switch (e) {
         error.NotInstalled => {
-            cli.warn(ctx, "ffprobe not found: install FFmpeg to make thumbnails", .{});
+            safe_text.warn(ctx, "ffprobe not found: install FFmpeg to make thumbnails", .{});
             return 3;
         },
         else => {
-            cli.warn(ctx, "{s}: not a readable media file", .{path});
+            safe_text.warn(ctx, "{s}: not a readable media file", .{path});
             return 1;
         },
     }

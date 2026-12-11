@@ -88,7 +88,7 @@ With several inputs, the others are still converted when one fails.
 
 # SECURITY CONSIDERATIONS
 
-File names are passed to ffmpeg as `file:` names, and ffmpeg may open nothing but files, so a name cannot become an option and a playlist cannot make it fetch from the network. Existing files are not replaced without **--force**, and never the input. The result is written to a temporary file beside it, which is removed if the conversion fails or is interrupted. Control characters in ffmpeg's messages are shown as `?`.
+File names are passed to ffmpeg as `file:` names, and ffmpeg may open nothing but files, so a name cannot become an option and a playlist cannot make it fetch from the network. Existing files are not replaced without **--force**, and never the input. The result is written to a temporary file beside it, which is removed if the conversion fails or is interrupted. When standard output is a terminal, control characters (C0, DEL and C1) and bytes that are not UTF-8 in a printed name are shown as `?`; to a pipe or a file the name is written exactly. Names in messages on standard error are always cleaned the same way. Control characters (C0, DEL and C1) and bytes that are not UTF-8 in ffmpeg's messages are shown as `?`.
 
 # LIMITATIONS
 

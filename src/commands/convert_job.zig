@@ -9,6 +9,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../safe_text.zig");
 const progress_line = @import("../media/video/convert.zig").readLine;
 
 var interrupted: std.atomic.Value(bool) = .init(false);
@@ -61,21 +62,21 @@ pub fn namedNotPng(target: []const u8) bool {
 pub fn mayWrite(ctx: cli.Context, input: []const u8, target: []const u8, force: bool) bool {
     const cwd = Io.Dir.cwd();
     const in_stat = cwd.statFile(ctx.io, input, .{}) catch {
-        cli.warn(ctx, "{s}: no such file", .{input});
+        safe_text.warn(ctx, "{s}: no such file", .{input});
         return false;
     };
     if (in_stat.kind != .file) {
-        cli.warn(ctx, "{s}: not a regular file", .{input});
+        safe_text.warn(ctx, "{s}: not a regular file", .{input});
         return false;
     }
     // The target itself: a link, even a dangling one, is something that exists.
     const out_stat = cwd.statFile(ctx.io, target, .{ .follow_symlinks = false }) catch return true;
     if (out_stat.inode == in_stat.inode and out_stat.size == in_stat.size and out_stat.mtime.nanoseconds == in_stat.mtime.nanoseconds) {
-        cli.warn(ctx, "{s}: the result would replace the input; name another with --output", .{target});
+        safe_text.warn(ctx, "{s}: the result would replace the input; name another with --output", .{target});
         return false;
     }
     if (!force) {
-        cli.warn(ctx, "{s}: exists (use --force to replace it)", .{target});
+        safe_text.warn(ctx, "{s}: exists (use --force to replace it)", .{target});
         return false;
     }
     return true;
@@ -109,9 +110,9 @@ pub fn publish(ctx: cli.Context, from: []const u8, to: []const u8, force: bool) 
     rename(ctx.io, from, to, force) catch |e| {
         discard(ctx.io, from);
         if (e == error.PathAlreadyExists)
-            cli.warn(ctx, "{s}: exists (use --force to replace it)", .{to})
+            safe_text.warn(ctx, "{s}: exists (use --force to replace it)", .{to})
         else
-            cli.warn(ctx, "{s}: cannot be written", .{to});
+            safe_text.warn(ctx, "{s}: cannot be written", .{to});
         return false;
     };
     return true;
@@ -155,10 +156,10 @@ pub fn ffmpeg(ctx: cli.Context, r: Run) Outcome {
         .stderr = .pipe,
     }) catch |e| {
         if (e == error.FileNotFound) {
-            cli.warn(ctx, "ffmpeg not found: install FFmpeg to convert", .{});
+            safe_text.warn(ctx, "ffmpeg not found: install FFmpeg to convert", .{});
             return .no_ffmpeg;
         }
-        cli.warn(ctx, "cannot start ffmpeg", .{});
+        safe_text.warn(ctx, "cannot start ffmpeg", .{});
         return .failed;
     };
     if (r.feed) |bytes| {
@@ -220,11 +221,7 @@ fn follow(ctx: cli.Context, pipe: Io.File, input: []const u8, total: ?f64, progr
 
 /// `text` as it may be written to a terminal, cut to the buffer.
 fn clean(out: []u8, text: []const u8) []const u8 {
-    var n = @min(out.len, text.len);
-    while (n > 0 and n < text.len and text[n] & 0xC0 == 0x80) n -= 1;
-    const valid = std.unicode.utf8ValidateSlice(text[0..n]);
-    for (out[0..n], text[0..n]) |*d, c| d.* = if (c < 0x20 or c == 0x7f or (!valid and c >= 0x80)) '?' else c;
-    return out[0..n];
+    return safe_text.copy(out, text, .mark);
 }
 
 /// The command as it could be typed, without the progress options.
@@ -294,4 +291,14 @@ test "writing beside a target never goes through a link" {
     try t.expectEqualStrings("keep", try tmp.dir.readFile(io, "victim", &got));
     try t.expectEqualStrings("new", try tmp.dir.readFile(io, "out.png", &got));
     try t.expectEqual(.file, (try tmp.dir.statFile(io, "out.png", .{ .follow_symlinks = false })).kind);
+}
+
+test "ffmpeg's words are cleaned like names, and a cut never splits a character" {
+    try safe_text.expectHostileCleaned(struct {
+        fn f(in: []const u8, out: []u8) []const u8 {
+            return clean(out, in);
+        }
+    }.f);
+    var small: [4]u8 = undefined;
+    try std.testing.expectEqualStrings("a\u{e9}", clean(&small, "a\u{e9}\u{e9}"));
 }

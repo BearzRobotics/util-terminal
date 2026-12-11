@@ -17,6 +17,7 @@
 const std = @import("std");
 const caps = @import("capabilities.zig");
 const cli = @import("util_core").cli;
+const safe_text = @import("../safe_text.zig");
 
 /// Exit status when a required protocol is unavailable. Documented in each
 /// command's manual page under EXIT STATUS.
@@ -100,7 +101,7 @@ pub fn message(buf: []u8, c: *const caps.Capabilities, p: Protocol) []const u8 {
 pub fn require(ctx: cli.Context, c: *const caps.Capabilities, p: Protocol, options: Options) ?u8 {
     if (allowed(c, p, options)) return null;
     var buf: [512]u8 = undefined;
-    cli.warn(ctx, "{s}", .{message(&buf, c, p)});
+    safe_text.warn(ctx, "{s}", .{message(&buf, c, p)});
     return exit_unsupported_protocol;
 }
 

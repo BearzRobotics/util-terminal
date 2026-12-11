@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const isolate = @import("isolate.zig");
 
 /// Largest document read (it is held in memory whole).
@@ -42,7 +43,7 @@ pub fn succeeded(ctx: cli.Context, path: []const u8, status: isolate.Status) boo
         .crashed => "could not be parsed (the parser stopped)",
         .too_much_output => "produced too much output",
     };
-    cli.warn(ctx, "{s}: {s}", .{ path, why });
+    safe_text.warn(ctx, "{s}: {s}", .{ path, why });
     return false;
 }
 
@@ -56,9 +57,9 @@ pub fn read(ctx: cli.Context, path: []const u8) ?[]u8 {
     } else Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.gpa, .limited(max_bytes));
     return result catch |e| {
         switch (e) {
-            error.FileNotFound => cli.warn(ctx, "{s}: no such file", .{path}),
-            error.StreamTooLong => cli.warn(ctx, "{s}: larger than {d} MiB", .{ path, max_bytes >> 20 }),
-            else => cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
+            error.FileNotFound => safe_text.warn(ctx, "{s}: no such file", .{path}),
+            error.StreamTooLong => safe_text.warn(ctx, "{s}: larger than {d} MiB", .{ path, max_bytes >> 20 }),
+            else => safe_text.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
         }
         return null;
     };
@@ -75,7 +76,7 @@ pub const Password = struct {
     /// Take the first line of `path`; false after a diagnostic.
     pub fn fromFile(p: *Password, ctx: cli.Context, path: []const u8) bool {
         const got = Io.Dir.cwd().readFile(ctx.io, path, &p.buf) catch |e| {
-            cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) });
+            safe_text.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) });
             return false;
         };
         const end = std.mem.indexOfAny(u8, got, "\r\n") orelse got.len;

@@ -10,6 +10,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const probe = root.media.video.probe;
@@ -131,18 +132,18 @@ pub fn main(ctx: cli.Context) u8 {
     const arena = arena_state.allocator();
     const info = probe.run(arena, ctx.io, path) catch |e| switch (e) {
         error.NotInstalled => {
-            cli.warn(ctx, "ffprobe not found: install FFmpeg to play videos", .{});
+            safe_text.warn(ctx, "ffprobe not found: install FFmpeg to play videos", .{});
             return 3;
         },
         else => {
-            cli.warn(ctx, "{s}: not a readable media file", .{path});
+            safe_text.warn(ctx, "{s}: not a readable media file", .{path});
             return 1;
         },
     };
     const video = for (info.streams) |s| {
         if (s.kind == .video and s.width != null and s.height != null and s.fps != null) break s;
     } else {
-        cli.warn(ctx, "{s}: has no video to play", .{path});
+        safe_text.warn(ctx, "{s}: has no video to play", .{path});
         return 1;
     };
 
@@ -151,7 +152,7 @@ pub fn main(ctx: cli.Context) u8 {
     const detected = root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms }) catch |e| switch (e) {
         error.Interrupted => return 130,
         else => {
-            cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+            safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
             return 4;
         },
     };
@@ -160,7 +161,7 @@ pub fn main(ctx: cli.Context) u8 {
     if (display.backend != .kitty) display.backend = .ansi;
     if (requested) |want| {
         if (want == .kitty and hints.multiplexer != .none) {
-            cli.warn(ctx, "vplay cannot use Kitty graphics through tmux or screen", .{});
+            safe_text.warn(ctx, "vplay cannot use Kitty graphics through tmux or screen", .{});
             return 5;
         }
         if (want.protocol()) |proto| if (require.require(ctx, &detected, proto, .{ .allow_unknown = true })) |code| return code;
@@ -180,7 +181,7 @@ pub fn main(ctx: cli.Context) u8 {
     const fps = play.chooseRate(fps_arg, video.fps, default_fps_limit);
 
     var session = Session.open(ctx.io) catch {
-        cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+        safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
     };
     var stats: Stats = .{};
@@ -188,7 +189,7 @@ pub fn main(ctx: cli.Context) u8 {
     session.close();
 
     if (!quiet) {
-        cli.warn(ctx, "{d} frames shown, {d} dropped ({d}x{d} at {d} frames/s, {s})", .{ stats.shown, stats.dropped, lay.width, lay.height, fps, if (stats.method) |m| @tagName(m) else "as characters" });
+        safe_text.warn(ctx, "{d} frames shown, {d} dropped ({d}x{d} at {d} frames/s, {s})", .{ stats.shown, stats.dropped, lay.width, lay.height, fps, if (stats.method) |m| @tagName(m) else "as characters" });
     }
     return switch (outcome) {
         .ok => 0,
@@ -207,9 +208,11 @@ fn badValue(ctx: cli.Context, arg: []const u8) u8 {
 
 pub const Stats = struct {
     /// How the last frame travelled.
-    method: ?transfer.Method = null, shown: u64 = 0, dropped: u64 = 0 };
+    method: ?transfer.Method = null,
+    shown: u64 = 0,
+    dropped: u64 = 0,
+};
 pub const Outcome = enum { ok, failed, no_ffmpeg, io, refused, interrupted };
-
 
 const Command = enum { none, quit, pause };
 
@@ -269,7 +272,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
     const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
     const method: transfer.Method = if (characters != null) .inline_data else (transfer.choose(session, ctx.gpa, medium, hints.ssh, true, timeout_ms) catch |e|
         return if (e == error.Interrupted) .interrupted else .io) orelse {
-        cli.warn(ctx, "the terminal cannot take frames through the requested medium", .{});
+        safe_text.warn(ctx, "the terminal cannot take frames through the requested medium", .{});
         return .refused;
     };
 
@@ -299,7 +302,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
     while (true) : (round += 1) {
         var child = std.process.spawn(ctx.io, .{ .argv = argv, .stdin = .ignore, .stdout = .pipe, .stderr = .ignore }) catch |e| {
             if (e == error.FileNotFound) {
-                cli.warn(ctx, "ffmpeg not found: install FFmpeg to play videos", .{});
+                safe_text.warn(ctx, "ffmpeg not found: install FFmpeg to play videos", .{});
                 return .no_ffmpeg;
             }
             return .failed;
@@ -416,7 +419,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
                 break :frame_loop;
             };
             if (answer) |a| if (!a.ok) {
-                cli.warn(ctx, "the terminal refused a frame: {s}", .{a.message[0..@min(a.message.len, 80)]});
+                safe_text.warn(ctx, "the terminal refused a frame: {s}", .{a.message[0..@min(a.message.len, 80)]});
                 outcome = .refused;
                 break :frame_loop;
             };
@@ -432,7 +435,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
         if (outcome != .ok) return outcome;
         if (ended_by_key) return .ok;
         if (!got_any) {
-            cli.warn(ctx, "{s}: ffmpeg produced no frames", .{path});
+            safe_text.warn(ctx, "{s}: ffmpeg produced no frames", .{path});
             return .failed;
         }
         if (!loop) return .ok;

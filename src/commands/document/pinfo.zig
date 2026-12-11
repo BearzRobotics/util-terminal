@@ -5,6 +5,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const info = root.media.document.info;
@@ -100,7 +101,7 @@ pub fn main(ctx: cli.Context) u8 {
         };
         defer ctx.gpa.free(bytes);
         const r = isolate.run(ctx.gpa, Job{ .path = path, .bytes = bytes, .password = password.get(), .json = as_json != null, .all = all }, work) catch {
-            cli.warn(ctx, "out of memory", .{});
+            safe_text.warn(ctx, "out of memory", .{});
             return 1;
         };
         defer ctx.gpa.free(r.output);

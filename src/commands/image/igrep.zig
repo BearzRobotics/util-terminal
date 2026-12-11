@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const info_mod = root.media.image.info;
@@ -347,7 +348,7 @@ pub fn main(ctx: cli.Context) u8 {
     var run: Run = .{ .ctx = ctx, .o = o, .w = &out.interface, .arena = std.heap.ArenaAllocator.init(ctx.gpa) };
     defer run.arena.deinit();
     run.header = ctx.gpa.alloc(u8, header_bytes) catch {
-        cli.warn(ctx, "out of memory", .{});
+        safe_text.warn(ctx, "out of memory", .{});
         return 2;
     };
     defer ctx.gpa.free(run.header);
@@ -412,7 +413,7 @@ const Run = struct {
         };
         defer dir.close(r.ctx.io);
         var walker = dir.walkSelectively(r.ctx.gpa) catch {
-            cli.warn(r.ctx, "out of memory", .{});
+            safe_text.warn(r.ctx, "out of memory", .{});
             r.errors = true;
             return;
         };
@@ -430,7 +431,7 @@ const Run = struct {
                 .file => {
                     var name_buf: [std.fs.max_path_bytes]u8 = undefined;
                     const shown = std.fmt.bufPrint(&name_buf, "{s}/{s}", .{ prefix, entry.path }) catch {
-                        cli.warn(r.ctx, "{s}/{s}: path too long", .{ prefix, entry.path });
+                        safe_text.warn(r.ctx, "{s}/{s}: path too long", .{ prefix, entry.path });
                         r.errors = true;
                         continue;
                     };
@@ -443,9 +444,9 @@ const Run = struct {
 
     fn fail(r: *Run, path: []const u8, e: anyerror) void {
         switch (e) {
-            error.FileNotFound => cli.warn(r.ctx, "{s}: no such file or directory", .{path}),
-            error.AccessDenied, error.PermissionDenied => cli.warn(r.ctx, "{s}: permission denied", .{path}),
-            else => cli.warn(r.ctx, "{s}: {s}", .{ path, @errorName(e) }),
+            error.FileNotFound => safe_text.warn(r.ctx, "{s}: no such file or directory", .{path}),
+            error.AccessDenied, error.PermissionDenied => safe_text.warn(r.ctx, "{s}: permission denied", .{path}),
+            else => safe_text.warn(r.ctx, "{s}: {s}", .{ path, @errorName(e) }),
         }
         r.errors = true;
     }
@@ -504,8 +505,8 @@ const Run = struct {
         var stdin = Io.File.stdin().readerStreaming(r.ctx.io, &rbuf);
         const bytes = stdin.interface.allocRemaining(r.ctx.gpa, .limited(max_json_bytes)) catch |e| {
             switch (e) {
-                error.StreamTooLong => cli.warn(r.ctx, "standard input: larger than {d} MiB", .{max_json_bytes >> 20}),
-                else => cli.warn(r.ctx, "standard input: read failed", .{}),
+                error.StreamTooLong => safe_text.warn(r.ctx, "standard input: larger than {d} MiB", .{max_json_bytes >> 20}),
+                else => safe_text.warn(r.ctx, "standard input: read failed", .{}),
             }
             r.errors = true;
             return;
@@ -515,8 +516,8 @@ const Run = struct {
         defer arena.deinit();
         const files = report.parseJson(arena.allocator(), root.pipeline.asArray(arena.allocator(), bytes)) catch |e| {
             switch (e) {
-                error.InvalidJson => cli.warn(r.ctx, "standard input: not a JSON array of image objects as written by iinfo or igrep --json", .{}),
-                error.OutOfMemory => cli.warn(r.ctx, "out of memory", .{}),
+                error.InvalidJson => safe_text.warn(r.ctx, "standard input: not a JSON array of image objects as written by iinfo or igrep --json", .{}),
+                error.OutOfMemory => safe_text.warn(r.ctx, "out of memory", .{}),
             }
             r.errors = true;
             return;
@@ -611,7 +612,7 @@ const Run = struct {
     }
 
     fn oom(r: *Run) void {
-        cli.warn(r.ctx, "out of memory", .{});
+        safe_text.warn(r.ctx, "out of memory", .{});
         r.errors = true;
     }
 
@@ -621,14 +622,14 @@ const Run = struct {
         const gpa = r.ctx.gpa;
         const data = Io.Dir.cwd().readFileAlloc(r.ctx.io, path, gpa, .limited(max_decode_bytes)) catch |e| {
             switch (e) {
-                error.StreamTooLong => cli.warn(r.ctx, "{s}: larger than {d} MiB, not compared", .{ path, max_decode_bytes >> 20 }),
+                error.StreamTooLong => safe_text.warn(r.ctx, "{s}: larger than {d} MiB, not compared", .{ path, max_decode_bytes >> 20 }),
                 else => r.fail(path, e),
             }
             return null;
         };
         defer gpa.free(data);
         const decoded = root.media.image.decode.decode(gpa, data) catch {
-            cli.warn(r.ctx, "{s}: cannot decode, not compared", .{path});
+            safe_text.warn(r.ctx, "{s}: cannot decode, not compared", .{path});
             r.errors = true;
             return null;
         };
@@ -641,7 +642,7 @@ const Run = struct {
         };
         defer img.deinit(gpa);
         return phash.dhash(gpa, img.rgba, @intCast(img.width), @intCast(img.height)) catch {
-            cli.warn(r.ctx, "{s}: cannot hash, not compared", .{path});
+            safe_text.warn(r.ctx, "{s}: cannot hash, not compared", .{path});
             r.errors = true;
             return null;
         };
@@ -821,8 +822,7 @@ fn writeMatch(w: *Io.Writer, o: Options, first: bool, shown: []const u8, size: u
         try w.writeByte(0);
         return;
     }
-    for (shown) |b| try w.writeByte(if (b < 0x20 or b == 0x7f) '?' else b);
-    try w.writeByte('\n');
+    try safe_text.writeLine(w, shown, true);
 }
 
 test "plain output hides control bytes, -0 keeps names exact, json is an object list" {
@@ -833,6 +833,15 @@ test "plain output hides control bytes, -0 keeps names exact, json is an object 
     var w = Io.Writer.fixed(&buf);
     try writeMatch(&w, .{}, true, "a\x1b[2Jb", 7, i, null);
     try t.expectEqualStrings("a?[2Jb\n", w.buffered());
+    for (safe_text.hostile) |c| {
+        var big: [256]u8 = undefined;
+        var hw = Io.Writer.fixed(&big);
+        try writeMatch(&hw, .{}, true, c.in, 7, i, null);
+        try t.expectEqualStrings(c.out, hw.buffered()[0 .. hw.buffered().len - 1]);
+    }
+    w = Io.Writer.fixed(&buf);
+    try writeMatch(&w, .{ .nul = true }, true, "b\u{9b}2J", 7, i, null);
+    try t.expectEqualStrings("b\u{9b}2J\x00", w.buffered());
 
     w = Io.Writer.fixed(&buf);
     try writeMatch(&w, .{ .nul = true }, true, "a\nb", 7, i, null);

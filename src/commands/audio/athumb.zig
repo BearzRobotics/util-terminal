@@ -5,6 +5,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const job = @import("../convert_job.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
@@ -104,14 +105,14 @@ pub fn main(ctx: cli.Context) u8 {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const data = Io.Dir.cwd().readFileAlloc(ctx.io, path, arena, .limited(max_file_bytes)) catch |e| {
-        cli.warn(ctx, "{s}: {s}", .{ path, if (e == error.FileNotFound) "no such file" else if (e == error.StreamTooLong) "larger than 256 MiB" else "cannot be read" });
+        safe_text.warn(ctx, "{s}: {s}", .{ path, if (e == error.FileNotFound) "no such file" else if (e == error.StreamTooLong) "larger than 256 MiB" else "cannot be read" });
         return 1;
     };
     const c = (cover_mod.find(arena, data) catch {
-        cli.warn(ctx, "out of memory", .{});
+        safe_text.warn(ctx, "out of memory", .{});
         return 1;
     }) orelse {
-        cli.warn(ctx, "{s}: no cover picture in the tags (or not a FLAC, MP3, Ogg Vorbis or Opus file)", .{path});
+        safe_text.warn(ctx, "{s}: no cover picture in the tags (or not a FLAC, MP3, Ogg Vorbis or Opus file)", .{path});
         return 1;
     };
     const fmt = image.format.sniff(c.data);
@@ -132,13 +133,13 @@ pub fn main(ctx: cli.Context) u8 {
         if (output) |o| if (!std.mem.eql(u8, o, "-")) {
             if (!job.mayWrite(ctx, path, o, force)) return 1;
             Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = o, .data = c.data }) catch |e| {
-                cli.warn(ctx, "{s}: cannot write ({s})", .{ o, @errorName(e) });
+                safe_text.warn(ctx, "{s}: cannot write ({s})", .{ o, @errorName(e) });
                 return 4;
             };
             return 0;
         };
         if (stdout_tty) {
-            cli.warn(ctx, "not writing a picture to a terminal; use --output FILE", .{});
+            safe_text.warn(ctx, "not writing a picture to a terminal; use --output FILE", .{});
             return 4;
         }
         w.writeAll(c.data) catch return 4;
@@ -148,14 +149,14 @@ pub fn main(ctx: cli.Context) u8 {
 
     // Draw it.
     if (fmt == null) {
-        cli.warn(ctx, "{s}: the cover is not a picture format this program reads", .{path});
+        safe_text.warn(ctx, "{s}: the cover is not a picture format this program reads", .{path});
         return 1;
     }
     const hints = root.terminal.capabilities.Hints.fromEnv(ctx, cli.getenv);
     const detected = root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms }) catch |e| switch (e) {
         error.Interrupted => return 130,
         else => {
-            cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+            safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
             return 4;
         },
     };
@@ -164,7 +165,7 @@ pub fn main(ctx: cli.Context) u8 {
     if (backend == .kitty and hints.multiplexer != .none) backend = .ansi;
 
     const loaded = image.load.fromBytes(ctx.gpa, c.data) catch |e| {
-        cli.warn(ctx, "{s}: the cover cannot be shown: {s}", .{ path, image.load.describe(e) });
+        safe_text.warn(ctx, "{s}: the cover cannot be shown: {s}", .{ path, image.load.describe(e) });
         return 1;
     };
     defer loaded.pixels.deinit(ctx.gpa);

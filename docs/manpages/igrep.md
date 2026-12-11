@@ -87,7 +87,7 @@ An image without the EXIF data an EXIF criterion needs does not match it. EXIF a
 : Print only the number of matching images.
 
 -0, --null
-: End each name with NUL instead of newline. Without it, control characters in names are shown as `?`.
+: End each name with NUL instead of newline. Without it, control characters (C0, DEL and C1) and bytes that are not UTF-8 in names are shown as `?`.
 
 -j, --json[=lines]
 : Write one JSON array of objects, each as `iinfo --json` writes it. With **-c**: `{"count":N,"total":true}`. Field names are experimental. With `=lines`, one object a line and no array (`=array` is the default).

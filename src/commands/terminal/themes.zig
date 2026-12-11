@@ -7,6 +7,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const theme = root.themes.theme;
@@ -127,7 +128,7 @@ pub fn main(ctx: cli.Context) u8 {
                 any = true;
             }
             w.flush() catch return 4;
-            if (!any) cli.warn(ctx, "no themes found", .{});
+            if (!any) safe_text.warn(ctx, "no themes found", .{});
             return if (any) 0 else 1;
         },
         .show, .@"export", .apply => {
@@ -135,7 +136,7 @@ pub fn main(ctx: cli.Context) u8 {
             const colors = renderer.colorsFor(hints);
             for (operands) |name| {
                 const t = resolve(ctx, arena, found, name) orelse {
-                    cli.warn(ctx, "{s}: no such theme, or not a theme file", .{name});
+                    safe_text.warn(ctx, "{s}: no such theme, or not a theme file", .{name});
                     status = 1;
                     continue;
                 };
@@ -164,11 +165,11 @@ pub fn main(ctx: cli.Context) u8 {
                 themes.append(arena, t) catch return 4;
             }
             if (shown.items.len == 0) {
-                cli.warn(ctx, "no themes found; name a directory with --dir", .{});
+                safe_text.warn(ctx, "no themes found; name a directory with --dir", .{});
                 return 1;
             }
             const chosen = browse(ctx, arena, hints, shown.items, themes.items) catch |e| {
-                if (e == error.NoTerminal) cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{}) else cli.warn(ctx, "terminal I/O failed", .{});
+                if (e == error.NoTerminal) safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{}) else safe_text.warn(ctx, "terminal I/O failed", .{});
                 return 4;
             };
             const i = chosen orelse return 1;
@@ -183,12 +184,12 @@ pub fn main(ctx: cli.Context) u8 {
 /// Set the terminal's colours to a theme, or with null put them back.
 fn send(ctx: cli.Context, arena: Allocator, hints: root.terminal.capabilities.Hints, t: ?Theme) u8 {
     var session = Session.open(ctx.io) catch {
-        cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+        safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
     };
     defer session.close();
     sequences(arena, &session, hints, t) catch {
-        cli.warn(ctx, "terminal I/O failed", .{});
+        safe_text.warn(ctx, "terminal I/O failed", .{});
         return 4;
     };
     return 0;
@@ -219,12 +220,7 @@ fn defaultDirs(ctx: cli.Context, arena: Allocator, out: *std.ArrayList([]const u
 
 /// A name as it may be written to a terminal.
 fn cleaned(arena: Allocator, name: []const u8) []const u8 {
-    const copy = arena.dupe(u8, name) catch return "?";
-    const valid = std.unicode.utf8ValidateSlice(copy);
-    for (copy) |*c| {
-        if (c.* < 0x20 or c.* == 0x7f or (!valid and c.* >= 0x80)) c.* = '?';
-    }
-    return copy;
+    return safe_text.dupe(arena, name, .mark) catch "?";
 }
 
 /// Every theme file, by name; where two have one name, the nearest wins.
@@ -538,4 +534,10 @@ test "help text names every option" {
     inline for (.{ "--dir", "--dark", "--light", "--format" }) |opt| {
         try std.testing.expect(std.mem.indexOf(u8, help_text, opt) != null);
     }
+}
+
+test "theme names are cleaned like everywhere else" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    for (safe_text.hostile) |c| try std.testing.expectEqualStrings(c.out, cleaned(arena.allocator(), c.in));
 }

@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const job = @import("../convert_job.zig");
 const getopt = core.getopt;
 const pdf = @import("pdf");
@@ -81,14 +82,14 @@ const Sink = struct {
         if (std.mem.eql(u8, path, "-")) return .{ .file = Io.File.stdout(), .path = path };
         // Creating the file empties it, so an input named as output is lost.
         for (inputs) |in| if (!std.mem.eql(u8, in, "-") and job.sameFile(ctx, in, path)) {
-            cli.warn(ctx, "{s}: the result would replace the input; name another with --output", .{path});
+            safe_text.warn(ctx, "{s}: the result would replace the input; name another with --output", .{path});
             return null;
         };
         const file = Io.Dir.cwd().createFile(ctx.io, path, .{ .exclusive = !force }) catch |e| {
             if (e == error.PathAlreadyExists)
-                cli.warn(ctx, "{s}: exists (use --force to replace it)", .{path})
+                safe_text.warn(ctx, "{s}: exists (use --force to replace it)", .{path})
             else
-                cli.warn(ctx, "{s}: cannot write ({s})", .{ path, @errorName(e) });
+                safe_text.warn(ctx, "{s}: cannot write ({s})", .{ path, @errorName(e) });
             return null;
         };
         return .{ .file = file, .path = path };
@@ -103,7 +104,7 @@ fn write(ctx: cli.Context, path: []const u8, force: bool, inputs: []const []cons
     const sink = Sink.open(ctx, path, force, inputs) orelse return false;
     defer sink.close(ctx);
     sink.file.writeStreamingAll(ctx.io, data) catch |e| {
-        cli.warn(ctx, "{s}: cannot write ({s})", .{ path, @errorName(e) });
+        safe_text.warn(ctx, "{s}: cannot write ({s})", .{ path, @errorName(e) });
         return false;
     };
     return true;
@@ -122,7 +123,7 @@ const Options = struct {
 /// The page count and, if asked, the text; null after a diagnostic.
 fn open(ctx: cli.Context, o: Options, path: []const u8, bytes: []const u8, text: bool, form_feed: bool, trouble: *bool) ?document.print.Result {
     if (!text and document.book.looksLike(bytes)) {
-        cli.warn(ctx, "{s}: books can only be converted to text", .{path});
+        safe_text.warn(ctx, "{s}: books can only be converted to text", .{path});
         trouble.* = true;
         return null;
     }
@@ -134,7 +135,7 @@ fn open(ctx: cli.Context, o: Options, path: []const u8, bytes: []const u8, text:
         .text = text,
         .form_feed = form_feed,
     }) catch {
-        cli.warn(ctx, "{s}: out of memory", .{path});
+        safe_text.warn(ctx, "{s}: out of memory", .{path});
         trouble.* = true;
         return null;
     };
@@ -144,11 +145,11 @@ fn open(ctx: cli.Context, o: Options, path: []const u8, bytes: []const u8, text:
         return null;
     }
     if (got.status.exited == document.print.page_failed) {
-        cli.warn(ctx, "{s}: some pages could not be read", .{path});
+        safe_text.warn(ctx, "{s}: some pages could not be read", .{path});
         trouble.* = true;
     }
     if (o.range.first > got.pages) {
-        cli.warn(ctx, "{s}: no page {d} (the document has {d})", .{ path, o.range.first, got.pages });
+        safe_text.warn(ctx, "{s}: no page {d} (the document has {d})", .{ path, o.range.first, got.pages });
         got.deinit(ctx.gpa);
         trouble.* = true;
         return null;
@@ -196,22 +197,22 @@ fn toPng(ctx: cli.Context, o: Options, files: []const []const u8) u8 {
         defer got.deinit(gpa);
         const end = @min(o.range.last, got.pages);
         if (o.output != null and end != o.range.first) {
-            cli.warn(ctx, "{s}: --output takes one page; choose it with --pages", .{path});
+            safe_text.warn(ctx, "{s}: --output takes one page; choose it with --pages", .{path});
             return 2;
         }
         var n = o.range.first;
         while (n <= end) : (n += 1) {
             const page = (raster.page(gpa, bytes, o.password, n - 1, .{ .dpi = o.dpi }) catch null) orelse {
-                cli.warn(ctx, "{s}: page {d} could not be drawn", .{ path, n });
+                safe_text.warn(ctx, "{s}: page {d} could not be drawn", .{ path, n });
                 trouble = true;
                 continue;
             };
             defer page.deinit(gpa);
             // Within a row and a column of the limit: it was held to it.
             if (@as(usize, page.width + 1) * (page.height + 1) > raster.max_pixels)
-                cli.warn(ctx, "{s}: page {d} is drawn at 12 megapixels, less than {d} dpi", .{ path, n, o.dpi });
+                safe_text.warn(ctx, "{s}: page {d} is drawn at 12 megapixels, less than {d} dpi", .{ path, n, o.dpi });
             const png = image.png_write.encode(gpa, page.rgba, page.width, page.height, &.{}, true) catch {
-                cli.warn(ctx, "{s}: page {d}: out of memory", .{ path, n });
+                safe_text.warn(ctx, "{s}: page {d}: out of memory", .{ path, n });
                 trouble = true;
                 continue;
             };
@@ -243,12 +244,12 @@ fn toPdf(ctx: cli.Context, o: Options, files: []const []const u8) u8 {
         };
         defer gpa.free(data);
         if (data.len > image.load.max_file_bytes) {
-            cli.warn(ctx, "{s}: {s}", .{ path, image.load.describe(error.FileTooBig) });
+            safe_text.warn(ctx, "{s}: {s}", .{ path, image.load.describe(error.FileTooBig) });
             trouble = true;
             continue;
         }
         document.from_images.addPage(gpa, &builder, data, o.dpi) catch |e| {
-            cli.warn(ctx, "{s}: {s}", .{ path, document.from_images.describe(e) });
+            safe_text.warn(ctx, "{s}: {s}", .{ path, document.from_images.describe(e) });
             trouble = true;
         };
     }
@@ -256,7 +257,7 @@ fn toPdf(ctx: cli.Context, o: Options, files: []const []const u8) u8 {
     var out: Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
     builder.write(&out.writer) catch |e| {
-        cli.warn(ctx, "cannot make the document ({s})", .{@errorName(e)});
+        safe_text.warn(ctx, "cannot make the document ({s})", .{@errorName(e)});
         return 1;
     };
     return if (write(ctx, o.output.?, o.force, files, out.written())) 0 else 1;

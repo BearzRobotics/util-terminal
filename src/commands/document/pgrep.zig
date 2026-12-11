@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const search = root.media.document.search;
@@ -163,7 +164,7 @@ const Run = struct {
         job.path = path;
         job.bytes = bytes;
         const res = isolate.run(r.ctx.gpa, job, work) catch {
-            cli.warn(r.ctx, "{s}: out of memory", .{path});
+            safe_text.warn(r.ctx, "{s}: out of memory", .{path});
             r.trouble = true;
             return;
         };
@@ -175,7 +176,7 @@ const Run = struct {
         const c = res.status.exited;
         if (c == matched or c == matched_page_failed) r.any = true;
         if (c == page_failed or c == matched_page_failed) {
-            cli.warn(r.ctx, "{s}: some pages could not be read", .{path});
+            safe_text.warn(r.ctx, "{s}: some pages could not be read", .{path});
             r.trouble = true;
         }
         if (res.output.len == 0) return;
@@ -188,7 +189,7 @@ const Run = struct {
 
     fn directory(r: *Run, path: []const u8) void {
         const names = pdfNames(r.ctx, path) catch {
-            cli.warn(r.ctx, "{s}: cannot list the directory", .{path});
+            safe_text.warn(r.ctx, "{s}: cannot list the directory", .{path});
             r.trouble = true;
             return;
         };
@@ -332,7 +333,7 @@ pub fn main(ctx: cli.Context) u8 {
         return 2;
     }
     var pattern = search.Pattern.init(ctx.gpa, operands[0], syntax, ignore_case) catch |e| {
-        if (e == error.BadPattern) cli.warn(ctx, "invalid pattern: '{s}'", .{operands[0]}) else cli.warn(ctx, "out of memory", .{});
+        if (e == error.BadPattern) safe_text.warn(ctx, "invalid pattern: '{s}'", .{operands[0]}) else safe_text.warn(ctx, "out of memory", .{});
         return 2;
     };
     defer pattern.deinit(ctx.gpa);
@@ -360,7 +361,7 @@ pub fn main(ctx: cli.Context) u8 {
         } else if (recursive) {
             run.directory(path);
         } else {
-            cli.warn(ctx, "{s}: is a directory (use -r)", .{path});
+            safe_text.warn(ctx, "{s}: is a directory (use -r)", .{path});
             run.trouble = true;
         }
     }

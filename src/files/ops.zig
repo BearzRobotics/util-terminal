@@ -15,6 +15,7 @@
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
+const safe_text = @import("../safe_text.zig");
 
 pub const Policy = enum { skip, replace };
 
@@ -38,8 +39,7 @@ pub const Report = struct {
         const tail = path[path.len -| 200..];
         const text = std.fmt.bufPrint(&r.first_failure, "{s}: {s}", .{ tail, why }) catch return;
         // A name may hold line breaks, which could pass for words of ours.
-        printable(text);
-        r.first_failure_len = text.len;
+        r.first_failure_len = printable(text).len;
     }
 };
 
@@ -295,12 +295,13 @@ pub fn realName(io: Io, buf: *[Io.Dir.max_path_bytes]u8, path: []const u8) ?[]co
     return buf[0 .. n + base.len];
 }
 
-/// Replace control characters, so that a name shown in a message stays on its
-/// line.
-pub fn printable(text: []u8) void {
-    for (text) |*c| if (c.* < 0x20 or c.* == 0x7f) {
-        c.* = '?';
-    };
+/// Make `text` safe to show, in place: control characters (C0, DEL, C1) and
+/// bytes that are not UTF-8 become `?`, so that a name shown in a message
+/// stays on its line and sends no command to the terminal. A C1 character
+/// takes two bytes and becomes one, so the result may be shorter: returns the
+/// part of `text` that is left.
+pub fn printable(text: []u8) []u8 {
+    return safe_text.copy(text, text, .mark);
 }
 
 /// An error in words.
@@ -493,4 +494,15 @@ test "a watcher can stop the work" {
         }
     }.no } };
     try t.expectError(error.Cancelled, job.copy(try f.path("src"), try f.path("dst")));
+}
+
+test "printable: hostile names are cleaned in place, C1 and bad bytes included" {
+    for (safe_text.hostile) |c| {
+        var buf: [128]u8 = undefined;
+        @memcpy(buf[0..c.in.len], c.in);
+        try std.testing.expectEqualStrings(c.out, printable(buf[0..c.in.len]));
+    }
+    var r: Report = .{};
+    r.fail("a\u{9b}31m\x9d0;x", "no");
+    try std.testing.expectEqualStrings("a?31m?0;x: no", r.failure());
 }

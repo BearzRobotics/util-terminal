@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const audio = root.media.audio.info;
@@ -77,24 +78,24 @@ pub fn main(ctx: cli.Context) u8 {
         const a = arena.allocator();
         const file = Io.Dir.cwd().openFile(ctx.io, path, .{}) catch |e| {
             switch (e) {
-                error.FileNotFound => cli.warn(ctx, "{s}: no such file", .{path}),
-                else => cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
+                error.FileNotFound => safe_text.warn(ctx, "{s}: no such file", .{path}),
+                else => safe_text.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
             }
             status = 1;
             continue;
         };
         defer file.close(ctx.io);
         const size = (file.stat(ctx.io) catch {
-            cli.warn(ctx, "{s}: cannot read", .{path});
+            safe_text.warn(ctx, "{s}: cannot read", .{path});
             status = 1;
             continue;
         }).size;
         const head = a.alloc(u8, @intCast(@min(size, head_bytes))) catch {
-            cli.warn(ctx, "out of memory", .{});
+            safe_text.warn(ctx, "out of memory", .{});
             return 1;
         };
         const hn = file.readPositionalAll(ctx.io, head, 0) catch {
-            cli.warn(ctx, "{s}: cannot read", .{path});
+            safe_text.warn(ctx, "{s}: cannot read", .{path});
             status = 1;
             continue;
         };
@@ -102,7 +103,7 @@ pub fn main(ctx: cli.Context) u8 {
         if (size > head_bytes) {
             const tn: usize = @intCast(@min(size - head_bytes, tail_bytes));
             const t = a.alloc(u8, tn) catch {
-                cli.warn(ctx, "out of memory", .{});
+                safe_text.warn(ctx, "out of memory", .{});
                 return 1;
             };
             const n = file.readPositionalAll(ctx.io, t, size - tn) catch 0;
@@ -111,15 +112,15 @@ pub fn main(ctx: cli.Context) u8 {
         // A file that fits in the head has its end there too.
         if (size <= head_bytes) tail = head[hn -| tail_bytes..hn];
         const info = (audio.read(a, head[0..hn], tail, size) catch {
-            cli.warn(ctx, "out of memory", .{});
+            safe_text.warn(ctx, "out of memory", .{});
             return 1;
         }) orelse {
-            cli.warn(ctx, "{s}: not a recognised audio file (WAV, FLAC, MP3 and Ogg are read)", .{path});
+            safe_text.warn(ctx, "{s}: not a recognised audio file (WAV, FLAC, MP3 and Ogg are read)", .{path});
             status = 1;
             continue;
         };
         const entries: ?[]const root.media.meta.Entry = if (all) (root.media.audio.meta.collect(a, head[0..hn], tail, info) catch {
-            cli.warn(ctx, "out of memory", .{});
+            safe_text.warn(ctx, "out of memory", .{});
             return 1;
         }) else null;
         if (as_json != null) {

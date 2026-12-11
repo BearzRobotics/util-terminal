@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const probe = root.media.video.probe;
@@ -67,8 +68,8 @@ const help_text =
 ;
 
 const media_extensions = [_][]const u8{
-    "mp4", "m4v", "mkv", "webm", "avi", "mov", "mpg", "mpeg", "ts", "m2ts", "flv", "wmv", "ogv", "3gp",
-    "mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "aiff", "aif", "mka",
+    "mp4", "m4v",  "mkv", "webm", "avi",  "mov", "mpg", "mpeg", "ts",  "m2ts", "flv", "wmv", "ogv", "3gp",
+    "mp3", "flac", "ogg", "oga",  "opus", "wav", "m4a", "aac",  "wma", "aiff", "aif", "mka",
 };
 
 fn isMediaName(name: []const u8) bool {
@@ -348,7 +349,7 @@ const Run = struct {
         };
         defer dir.close(r.ctx.io);
         var walker = dir.walkSelectively(r.ctx.gpa) catch {
-            cli.warn(r.ctx, "out of memory", .{});
+            safe_text.warn(r.ctx, "out of memory", .{});
             r.errors = true;
             return;
         };
@@ -365,7 +366,7 @@ const Run = struct {
                     if (!isMediaName(entry.basename)) continue;
                     var name_buf: [std.fs.max_path_bytes]u8 = undefined;
                     const shown = std.fmt.bufPrint(&name_buf, "{s}/{s}", .{ prefix, entry.path }) catch {
-                        cli.warn(r.ctx, "{s}/{s}: path too long", .{ prefix, entry.path });
+                        safe_text.warn(r.ctx, "{s}/{s}: path too long", .{ prefix, entry.path });
                         r.errors = true;
                         continue;
                     };
@@ -378,9 +379,9 @@ const Run = struct {
 
     fn fail(r: *Run, path: []const u8, e: anyerror) void {
         switch (e) {
-            error.FileNotFound => cli.warn(r.ctx, "{s}: no such file or directory", .{path}),
-            error.AccessDenied, error.PermissionDenied => cli.warn(r.ctx, "{s}: permission denied", .{path}),
-            else => cli.warn(r.ctx, "{s}: {s}", .{ path, @errorName(e) }),
+            error.FileNotFound => safe_text.warn(r.ctx, "{s}: no such file or directory", .{path}),
+            error.AccessDenied, error.PermissionDenied => safe_text.warn(r.ctx, "{s}: permission denied", .{path}),
+            else => safe_text.warn(r.ctx, "{s}: {s}", .{ path, @errorName(e) }),
         }
         r.errors = true;
     }
@@ -390,22 +391,22 @@ const Run = struct {
         const result = probe.run(a, r.ctx.io, path) catch |e| {
             switch (e) {
                 error.NotInstalled => {
-                    cli.warn(r.ctx, "ffprobe not found: install FFmpeg to search video and audio files", .{});
+                    safe_text.warn(r.ctx, "ffprobe not found: install FFmpeg to search video and audio files", .{});
                     r.missing_backend = true;
                     return;
                 },
                 // A file that is not media is simply not listed, as with igrep.
                 error.Failed, error.InvalidProbe => {},
                 error.Timeout => {
-                    cli.warn(r.ctx, "{s}: ffprobe took too long", .{path});
+                    safe_text.warn(r.ctx, "{s}: ffprobe took too long", .{path});
                     r.errors = true;
                 },
                 error.TooMuchOutput => {
-                    cli.warn(r.ctx, "{s}: ffprobe wrote too much output", .{path});
+                    safe_text.warn(r.ctx, "{s}: ffprobe wrote too much output", .{path});
                     r.errors = true;
                 },
                 error.OutOfMemory => {
-                    cli.warn(r.ctx, "out of memory", .{});
+                    safe_text.warn(r.ctx, "out of memory", .{});
                     r.errors = true;
                 },
             }
@@ -433,13 +434,13 @@ const Run = struct {
         var rbuf: [4096]u8 = undefined;
         var stdin = Io.File.stdin().readerStreaming(r.ctx.io, &rbuf);
         const bytes = stdin.interface.allocRemaining(r.ctx.gpa, .limited(256 * 1024 * 1024)) catch {
-            cli.warn(r.ctx, "standard input: cannot be read (or is larger than 256 MiB)", .{});
+            safe_text.warn(r.ctx, "standard input: cannot be read (or is larger than 256 MiB)", .{});
             r.errors = true;
             return;
         };
         defer r.ctx.gpa.free(bytes);
         const files = probe.parseJson(r.arena.allocator(), root.pipeline.asArray(r.arena.allocator(), bytes)) catch {
-            cli.warn(r.ctx, "standard input: not a JSON array of media objects as written by vinfo or vgrep --json", .{});
+            safe_text.warn(r.ctx, "standard input: not a JSON array of media objects as written by vinfo or vgrep --json", .{});
             r.errors = true;
             return;
         };

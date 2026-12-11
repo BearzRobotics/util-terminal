@@ -99,6 +99,7 @@ test {
     _ = @import("media/document/meta.zig");
     _ = @import("media/document/search.zig");
     _ = @import("media/document/text.zig");
+    _ = @import("safe_text.zig");
     _ = @import("commands/document/pinfo.zig");
     _ = @import("commands/document/pgrep.zig");
     _ = @import("commands/document/pview.zig");

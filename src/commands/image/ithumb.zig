@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const job = @import("../convert_job.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
@@ -101,13 +102,13 @@ pub fn main(ctx: cli.Context) u8 {
     var cache: []const u8 = "";
     if (output == null) {
         const base = thumb.cacheDir(&dir_buf, cli.getenv(ctx, "XDG_CACHE_HOME"), cli.getenv(ctx, "HOME")) orelse {
-            cli.warn(ctx, "no thumbnail folder: set HOME or XDG_CACHE_HOME to an absolute path", .{});
+            safe_text.warn(ctx, "no thumbnail folder: set HOME or XDG_CACHE_HOME to an absolute path", .{});
             return 4;
         };
         var sub_buf: [std.fs.max_path_bytes]u8 = undefined;
         cache = std.fmt.bufPrint(&sub_buf, "{s}/{s}", .{ base, size.dir() }) catch return 4;
         _ = Io.Dir.cwd().createDirPathStatus(ctx.io, cache, .fromMode(0o700)) catch |e| {
-            cli.warn(ctx, "{s}: cannot make the thumbnail folder ({s})", .{ cache, @errorName(e) });
+            safe_text.warn(ctx, "{s}: cannot make the thumbnail folder ({s})", .{ cache, @errorName(e) });
             return 4;
         };
         // The slice points into sub_buf, which dies with this block: keep a copy.
@@ -141,7 +142,7 @@ pub fn main(ctx: cli.Context) u8 {
             w.writeAll("}") catch return 4;
             root.pipeline.finish(w, as_json) catch return 4;
         } else if (res != .failed) {
-            w.print("{s}\n", .{result_path}) catch return 4;
+            safe_text.writeLine(w, result_path, safe_text.stdoutIsTerminal(ctx)) catch return 4;
         }
         wrote += 1;
     }
@@ -153,11 +154,11 @@ pub fn main(ctx: cli.Context) u8 {
 fn makeOne(ctx: cli.Context, path: []const u8, cache: []const u8, size: thumb.Size, force: bool, output: ?[]const u8, pixels: ?u32, result_buf: []u8, result: *[]const u8) Outcome {
     const cwd = Io.Dir.cwd();
     const st = cwd.statFile(ctx.io, path, .{}) catch |e| {
-        cli.warn(ctx, "{s}: {s}", .{ path, if (e == error.FileNotFound) "no such file" else @errorName(e) });
+        safe_text.warn(ctx, "{s}: {s}", .{ path, if (e == error.FileNotFound) "no such file" else @errorName(e) });
         return .failed;
     };
     if (st.kind != .file) {
-        cli.warn(ctx, "{s}: not a regular file", .{path});
+        safe_text.warn(ctx, "{s}: not a regular file", .{path});
         return .failed;
     }
     const mtime = st.mtime.toSeconds();
@@ -167,24 +168,24 @@ fn makeOne(ctx: cli.Context, path: []const u8, cache: []const u8, size: thumb.Si
     var dest: []const u8 = undefined;
     if (output) |o| {
         if (job.namedNotPng(o)) {
-            cli.warn(ctx, "{s}: the thumbnail is a PNG; name it .png", .{o});
+            safe_text.warn(ctx, "{s}: the thumbnail is a PNG; name it .png", .{o});
             return .failed;
         }
         if (!job.mayWrite(ctx, path, o, force)) return .failed;
         dest = o;
     } else {
         const abs = cwd.realPathFileAlloc(ctx.io, path, ctx.gpa) catch |e| {
-            cli.warn(ctx, "{s}: {s}", .{ path, @errorName(e) });
+            safe_text.warn(ctx, "{s}: {s}", .{ path, @errorName(e) });
             return .failed;
         };
         defer ctx.gpa.free(abs);
         uri = thumb.fileUri(ctx.gpa, abs) catch {
-            cli.warn(ctx, "out of memory", .{});
+            safe_text.warn(ctx, "out of memory", .{});
             return .failed;
         };
         const name = thumb.fileName(uri);
         dest = std.fmt.bufPrint(result_buf, "{s}/{s}", .{ cache, name }) catch {
-            cli.warn(ctx, "{s}: thumbnail path too long", .{path});
+            safe_text.warn(ctx, "{s}: thumbnail path too long", .{path});
             return .failed;
         };
         result.* = dest;
@@ -198,7 +199,7 @@ fn makeOne(ctx: cli.Context, path: []const u8, cache: []const u8, size: thumb.Si
     if (output != null) result.* = dest;
 
     const loaded = image.load.fromFile(ctx.gpa, ctx.io, path) catch |e| {
-        cli.warn(ctx, "{s}: {s}", .{ path, image.load.describe(e) });
+        safe_text.warn(ctx, "{s}: {s}", .{ path, image.load.describe(e) });
         return .failed;
     };
     defer loaded.pixels.deinit(ctx.gpa);
@@ -211,7 +212,7 @@ fn makeOne(ctx: cli.Context, path: []const u8, cache: []const u8, size: thumb.Si
     var px: []const u8 = loaded.pixels.rgba;
     if (target.width < sw or target.height < sh) {
         small = image.scale.shrink(ctx.gpa, px, sw, sh, target.width, target.height) catch {
-            cli.warn(ctx, "{s}: out of memory", .{path});
+            safe_text.warn(ctx, "{s}: out of memory", .{path});
             return .failed;
         };
         px = small.?;
@@ -233,7 +234,7 @@ fn makeOne(ctx: cli.Context, path: []const u8, cache: []const u8, size: thumb.Si
         .{ .key = "Software", .value = "util-terminal ithumb" },
     };
     const png = image.png_write.encode(ctx.gpa, px, target.width, target.height, if (output == null) &text else &.{}, image.png_write.isOpaque(px)) catch {
-        cli.warn(ctx, "{s}: cannot make the thumbnail", .{path});
+        safe_text.warn(ctx, "{s}: cannot make the thumbnail", .{path});
         return .failed;
     };
     defer ctx.gpa.free(png);
@@ -242,7 +243,7 @@ fn makeOne(ctx: cli.Context, path: []const u8, cache: []const u8, size: thumb.Si
     var arena: std.heap.ArenaAllocator = .init(ctx.gpa);
     defer arena.deinit();
     job.writeBeside(ctx.io, arena.allocator(), dest, png, true) catch |e| {
-        cli.warn(ctx, "{s}: cannot write ({s})", .{ dest, @errorName(e) });
+        safe_text.warn(ctx, "{s}: cannot write ({s})", .{ dest, @errorName(e) });
         return .failed;
     };
     return .made;

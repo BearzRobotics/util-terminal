@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const job = @import("../convert_job.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
@@ -131,7 +132,7 @@ pub fn main(ctx: cli.Context) u8 {
         };
         defer ctx.gpa.free(dest);
         if (one(ctx, path, dest, rule, force)) {
-            w.print("{s}\n", .{dest}) catch return 4;
+            safe_text.writeLine(w, dest, safe_text.stdoutIsTerminal(ctx)) catch return 4;
         } else failed = true;
     }
     w.flush() catch return 4;
@@ -201,20 +202,20 @@ fn destination(ctx: cli.Context, path: []const u8, output: ?[]const u8, out_dir:
 
 fn one(ctx: cli.Context, path: []const u8, dest: []const u8, rule: Rule, force: bool) bool {
     if (job.namedNotPng(dest)) {
-        cli.warn(ctx, "{s}: the result is a PNG; name it .png", .{dest});
+        safe_text.warn(ctx, "{s}: the result is a PNG; name it .png", .{dest});
         return false;
     }
     // Refuses the original itself, even with --force.
     if (!job.mayWrite(ctx, path, dest, force)) return false;
     const loaded = image.load.fromFile(ctx.gpa, ctx.io, path) catch |e| {
-        cli.warn(ctx, "{s}: {s}", .{ path, image.load.describe(e) });
+        safe_text.warn(ctx, "{s}: {s}", .{ path, image.load.describe(e) });
         return false;
     };
     defer loaded.pixels.deinit(ctx.gpa);
     const sw: u32 = @intCast(loaded.pixels.width);
     const sh: u32 = @intCast(loaded.pixels.height);
     const t = target(rule, sw, sh) orelse {
-        cli.warn(ctx, "{s}: the result would be empty or larger than 100 megapixels", .{path});
+        safe_text.warn(ctx, "{s}: the result would be empty or larger than 100 megapixels", .{path});
         return false;
     };
     var scaled: ?[]u8 = null;
@@ -222,20 +223,20 @@ fn one(ctx: cli.Context, path: []const u8, dest: []const u8, rule: Rule, force: 
     var px: []const u8 = loaded.pixels.rgba;
     if (t.width != sw or t.height != sh) {
         scaled = image.scale.resize(ctx.gpa, px, sw, sh, t.width, t.height) catch {
-            cli.warn(ctx, "{s}: out of memory", .{path});
+            safe_text.warn(ctx, "{s}: out of memory", .{path});
             return false;
         };
         px = scaled.?;
     }
     const png = image.png_write.encode(ctx.gpa, px, t.width, t.height, &.{}, image.png_write.isOpaque(px)) catch {
-        cli.warn(ctx, "{s}: cannot encode the result", .{path});
+        safe_text.warn(ctx, "{s}: cannot encode the result", .{path});
         return false;
     };
     defer ctx.gpa.free(png);
     var arena: std.heap.ArenaAllocator = .init(ctx.gpa);
     defer arena.deinit();
     job.writeBeside(ctx.io, arena.allocator(), dest, png, force) catch |e| {
-        cli.warn(ctx, "{s}: cannot write ({s})", .{ dest, @errorName(e) });
+        safe_text.warn(ctx, "{s}: cannot write ({s})", .{ dest, @errorName(e) });
         return false;
     };
     return true;

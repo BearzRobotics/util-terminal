@@ -7,6 +7,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const decode = root.media.audio.decode;
@@ -98,29 +99,29 @@ fn playOne(ctx: cli.Context, path: []const u8, backend: Backend, quiet: bool, us
             opened = true;
         } else |e| switch (e) {
             error.Unsupported => if (backend == .native) {
-                cli.warn(ctx, "{s}: cannot be decoded (damaged or an unsupported variant)", .{path});
+                safe_text.warn(ctx, "{s}: cannot be decoded (damaged or an unsupported variant)", .{path});
                 return .failed;
             },
             else => {
-                cli.warn(ctx, "{s}: cannot start the decoder: {s}", .{ path, @errorName(e) });
+                safe_text.warn(ctx, "{s}: cannot start the decoder: {s}", .{ path, @errorName(e) });
                 return .failed;
             },
         }
     }
     if (!opened) {
         if (backend == .native) {
-            cli.warn(ctx, "{s}: not a WAV, FLAC or MP3 file (try --backend=auto to use ffmpeg)", .{path});
+            safe_text.warn(ctx, "{s}: not a WAV, FLAC or MP3 file (try --backend=auto to use ffmpeg)", .{path});
             return .failed;
         }
         if (decode.Stream.openFfmpeg(ctx.io, path)) |s| {
             stream = s;
         } else |e| switch (e) {
             error.NotInstalled => {
-                cli.warn(ctx, "{s}: needs ffmpeg to be played; install FFmpeg", .{path});
+                safe_text.warn(ctx, "{s}: needs ffmpeg to be played; install FFmpeg", .{path});
                 return .no_ffmpeg;
             },
             else => {
-                cli.warn(ctx, "{s}: cannot start ffmpeg: {s}", .{ path, @errorName(e) });
+                safe_text.warn(ctx, "{s}: cannot start ffmpeg: {s}", .{ path, @errorName(e) });
                 return .failed;
             },
         }
@@ -128,7 +129,7 @@ fn playOne(ctx: cli.Context, path: []const u8, backend: Backend, quiet: bool, us
 
     const out = ua.ua_out_open(stream.rate, stream.channels, @intFromBool(use_null)) orelse {
         _ = stream.close(false);
-        cli.warn(ctx, "cannot open an audio output device", .{});
+        safe_text.warn(ctx, "cannot open an audio output device", .{});
         return .no_device;
     };
     if (!quiet) describe(ctx, path, stream);
@@ -145,11 +146,11 @@ fn playOne(ctx: cli.Context, path: []const u8, backend: Backend, quiet: bool, us
     ua.ua_out_close(out);
     const clean = stream.close(true);
     if (frames_played == 0) {
-        cli.warn(ctx, "{s}: no audio could be decoded from this file", .{path});
+        safe_text.warn(ctx, "{s}: no audio could be decoded from this file", .{path});
         return .failed;
     }
     if (!clean) {
-        cli.warn(ctx, "{s}: the decoder stopped early; the file may be damaged", .{path});
+        safe_text.warn(ctx, "{s}: the decoder stopped early; the file may be damaged", .{path});
         return .failed;
     }
     return .ok;
@@ -158,21 +159,21 @@ fn playOne(ctx: cli.Context, path: []const u8, backend: Backend, quiet: bool, us
 fn describe(ctx: cli.Context, path: []const u8, s: decode.Stream) void {
     if (s.total_frames > 0) {
         const secs = s.total_frames / s.rate;
-        cli.warn(ctx, "{s}: {d} Hz, {d} ch, {d}:{d:0>2}", .{ path, s.rate, s.channels, secs / 60, secs % 60 });
-    } else cli.warn(ctx, "{s}: {d} Hz, {d} ch", .{ path, s.rate, s.channels });
+        safe_text.warn(ctx, "{s}: {d} Hz, {d} ch, {d}:{d:0>2}", .{ path, s.rate, s.channels, secs / 60, secs % 60 });
+    } else safe_text.warn(ctx, "{s}: {d} Hz, {d} ch", .{ path, s.rate, s.channels });
 }
 
 fn readHead(ctx: cli.Context, path: []const u8, buf: []u8) ?usize {
     const file = Io.Dir.cwd().openFile(ctx.io, path, .{}) catch |e| {
         switch (e) {
-            error.FileNotFound => cli.warn(ctx, "{s}: no such file", .{path}),
-            else => cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
+            error.FileNotFound => safe_text.warn(ctx, "{s}: no such file", .{path}),
+            else => safe_text.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
         }
         return null;
     };
     defer file.close(ctx.io);
     return file.readPositionalAll(ctx.io, buf, 0) catch {
-        cli.warn(ctx, "{s}: cannot read", .{path});
+        safe_text.warn(ctx, "{s}: cannot read", .{path});
         return null;
     };
 }

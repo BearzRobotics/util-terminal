@@ -53,12 +53,13 @@ pub fn read(arena: Allocator, bytes: []const u8, password: []const u8) pdf.docum
     if (std.mem.indexOf(u8, bytes[0..@min(bytes.len, 1024)], "%PDF-")) |at| {
         const rest = bytes[at + 5 ..];
         var n: usize = 0;
-        while (n < @min(rest.len, 8) and (std.ascii.isDigit(rest[n]) or rest[n] == '.')) n += 1;
+        while (n < @min(rest.len, 8) and isVersionByte(rest[n])) n += 1;
         out.version = rest[0..n];
     }
     if (doc.catalog()) |cat| {
         if (doc.getName(cat, "Version")) |v| {
-            if (std.mem.order(u8, v, out.version) == .gt) out.version = v;
+            // The name may hold any byte: only one shaped like a version counts.
+            if (looksLikeVersion(v) and std.mem.order(u8, v, out.version) == .gt) out.version = v;
         }
         if (doc.getDict(cat, "MarkInfo")) |mark| {
             if (doc.get(mark, "Marked")) |m| out.tagged = std.meta.activeTag(m) == .boolean and m.boolean;
@@ -180,6 +181,17 @@ pub fn paperName(width: f64, height: f64) ?[]const u8 {
     return null;
 }
 
+fn isVersionByte(c: u8) bool {
+    return std.ascii.isDigit(c) or c == '.';
+}
+
+/// Digits and dots, at most 8 bytes: what the header's version may hold.
+fn looksLikeVersion(v: []const u8) bool {
+    if (v.len == 0 or v.len > 8) return false;
+    for (v) |c| if (!isVersionByte(c)) return false;
+    return true;
+}
+
 /// The block `pinfo` prints for one file.
 pub fn writeText(w: *Io.Writer, path: []const u8, i: Info) Io.Writer.Error!void {
     return writeTextWith(w, path, i, null);
@@ -188,7 +200,9 @@ pub fn writeText(w: *Io.Writer, path: []const u8, i: Info) Io.Writer.Error!void 
 /// As `writeText`, then every metadata entry when given.
 pub fn writeTextWith(w: *Io.Writer, path: []const u8, i: Info, entries: ?[]const meta.Entry) Io.Writer.Error!void {
     try line(w, "file", path);
-    try w.print("version:      PDF {s}\npages:        {d}\n", .{ i.version, i.pages });
+    try w.writeAll("version:      PDF ");
+    try safe.writeSafe(w, i.version);
+    try w.print("\npages:        {d}\n", .{i.pages});
     if (i.pages > 0) {
         try w.print("page size:    {d:.0} x {d:.0} pt", .{ i.page_width, i.page_height });
         if (paperName(i.page_width, i.page_height)) |n| try w.print(" ({s}{s})", .{ n, if (i.page_width > i.page_height) ", landscape" else "" });
@@ -284,4 +298,19 @@ test "paper names ignore orientation" {
     try t.expectEqualStrings("A4", paperName(842, 595).?);
     try t.expectEqualStrings("letter", paperName(612, 792).?);
     try t.expect(paperName(100, 100) == null);
+}
+
+test "a catalog version that is not a version is ignored, and the text is cleaned" {
+    const t = std.testing;
+    try t.expect(looksLikeVersion("1.7"));
+    try t.expect(looksLikeVersion("2"));
+    try t.expect(!looksLikeVersion(""));
+    try t.expect(!looksLikeVersion("123456789"));
+    try t.expect(!looksLikeVersion("9\x1b]0;PWNED\x07"));
+    try t.expect(!looksLikeVersion("1.7\u{9b}"));
+    var buf: [512]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    try writeText(&w, "f.pdf", .{ .version = "9\x1b[31m\u{9b}2J" });
+    try t.expect(std.mem.indexOf(u8, w.buffered(), "version:      PDF 9?[31m?2J\n") != null);
+    try t.expect(std.mem.indexOfScalar(u8, w.buffered(), 0x1b) == null);
 }

@@ -7,6 +7,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const finder = root.hints.find;
@@ -162,8 +163,8 @@ pub fn main(ctx: cli.Context) u8 {
                 getopt.usageError(ctx, "no text: name a file or pipe text in", .{});
                 return 2;
             },
-            error.StreamTooLong => cli.warn(ctx, "more than 8 MiB of text", .{}),
-            else => cli.warn(ctx, "{s}: cannot be read", .{name orelse "input"}),
+            error.StreamTooLong => safe_text.warn(ctx, "more than 8 MiB of text", .{}),
+            else => safe_text.warn(ctx, "{s}: cannot be read", .{name orelse "input"}),
         }
         return 4;
     };
@@ -172,11 +173,11 @@ pub fn main(ctx: cli.Context) u8 {
             getopt.usageError(ctx, "invalid pattern: '{s}'", .{settings.pattern.?});
             return 2;
         }
-        cli.warn(ctx, "the search failed", .{});
+        safe_text.warn(ctx, "the search failed", .{});
         return 4;
     };
     if (found.items.len == 0) {
-        cli.warn(ctx, "nothing found", .{});
+        safe_text.warn(ctx, "nothing found", .{});
         return 1;
     }
 
@@ -189,9 +190,9 @@ pub fn main(ctx: cli.Context) u8 {
             picked.append(arena, i) catch return 4;
         }
     } else {
-        if (found.items.len > finder.max_labels) cli.warn(ctx, "only the last {d} of {d} are labelled", .{ finder.max_labels, found.items.len });
+        if (found.items.len > finder.max_labels) safe_text.warn(ctx, "only the last {d} of {d} are labelled", .{ finder.max_labels, found.items.len });
         const chosen = choose(ctx, arena, found, multiple, &picked) catch |e| {
-            if (e == error.NoTerminal) cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{}) else cli.warn(ctx, "terminal I/O failed", .{});
+            if (e == error.NoTerminal) safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{}) else safe_text.warn(ctx, "terminal I/O failed", .{});
             return 4;
         };
         if (!chosen.any) return 1;
@@ -203,7 +204,7 @@ pub fn main(ctx: cli.Context) u8 {
     for (picked.items) |i| out.interface.print("{s}{c}", .{ found.items[i], end }) catch return 4;
     out.interface.flush() catch return 4;
     if (copy) copyOut(ctx, arena, found, picked.items) catch {
-        cli.warn(ctx, "cannot copy to the clipboard", .{});
+        safe_text.warn(ctx, "cannot copy to the clipboard", .{});
         return 4;
     };
     return 0;

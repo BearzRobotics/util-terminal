@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const json = core.json;
 const lib_caps = @import("../../terminal/capabilities.zig");
@@ -70,9 +71,9 @@ pub fn main(ctx: cli.Context) u8 {
     const result = lib_detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms }) catch |e| {
         switch (e) {
             error.Interrupted => return 130,
-            error.NoTerminal => cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{}),
-            error.Unsupported => cli.warn(ctx, "terminal detection is not supported on this platform", .{}),
-            error.ReadFailed, error.WriteFailed => cli.warn(ctx, "terminal I/O failed", .{}),
+            error.NoTerminal => safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{}),
+            error.Unsupported => safe_text.warn(ctx, "terminal detection is not supported on this platform", .{}),
+            error.ReadFailed, error.WriteFailed => safe_text.warn(ctx, "terminal I/O failed", .{}),
         }
         return 4;
     };
@@ -89,12 +90,11 @@ pub fn main(ctx: cli.Context) u8 {
     w.flush() catch return 1;
 
     if (!result.answered) {
-        cli.warn(ctx, "the terminal did not answer within {d} ms; results are unknown", .{timeout_ms});
+        safe_text.warn(ctx, "the terminal did not answer within {d} ms; results are unknown", .{timeout_ms});
         return 1;
     }
     return 0;
 }
-
 
 fn row(w: *Io.Writer, name: []const u8, status: lib_caps.Status) Io.Writer.Error!void {
     try w.print("  {s:<24}{s}\n", .{ name, @tagName(status) });

@@ -6,6 +6,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const image = root.media.image;
@@ -158,7 +159,7 @@ pub fn main(ctx: cli.Context) u8 {
 fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8, s: Settings, announce: bool) !u8 {
     if (!job.mayWrite(ctx, input, target, s.force)) return 1;
     const loaded = image.load.fromFile(ctx.gpa, ctx.io, input) catch |e| {
-        cli.warn(ctx, "{s}: {s}", .{ input, image.load.describe(e) });
+        safe_text.warn(ctx, "{s}: {s}", .{ input, image.load.describe(e) });
         return 1;
     };
     defer loaded.pixels.deinit(ctx.gpa);
@@ -169,12 +170,12 @@ fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8
 
     if (format == .png) {
         const png = image.png_write.encode(ctx.gpa, px.rgba, @intCast(px.width), @intCast(px.height), &.{}, image.png_write.isOpaque(px.rgba)) catch {
-            cli.warn(ctx, "{s}: cannot encode the result", .{input});
+            safe_text.warn(ctx, "{s}: cannot encode the result", .{input});
             return 1;
         };
         defer ctx.gpa.free(png);
         Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = partial, .data = png, .flags = .{ .exclusive = true } }) catch {
-            cli.warn(ctx, "{s}: cannot be written", .{target});
+            safe_text.warn(ctx, "{s}: cannot be written", .{target});
             return 1;
         };
     } else {
@@ -184,7 +185,7 @@ fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8
             .done => {},
             .failed => {
                 job.discard(ctx.io, partial);
-                cli.warn(ctx, "{s}: could not be converted", .{input});
+                safe_text.warn(ctx, "{s}: could not be converted", .{input});
                 return 1;
             },
             .no_ffmpeg => return 3,
@@ -198,7 +199,7 @@ fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8
     if (announce) {
         var buf: [1024]u8 = undefined;
         var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
-        try out.interface.print("{s}\n", .{target});
+        try safe_text.writeLine(&out.interface, target, safe_text.stdoutIsTerminal(ctx));
         try out.interface.flush();
     }
     return 0;

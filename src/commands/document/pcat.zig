@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const document = root.media.document;
@@ -130,7 +131,7 @@ const Run = struct {
             .width = columns,
             .form_feed = !r.stdout_tty,
         }) catch {
-            cli.warn(r.ctx, "{s}: out of memory", .{path});
+            safe_text.warn(r.ctx, "{s}: out of memory", .{path});
             r.trouble = true;
             return;
         };
@@ -140,11 +141,11 @@ const Run = struct {
             return;
         }
         if (got.status.exited == document.print.page_failed) {
-            cli.warn(r.ctx, "{s}: some pages could not be read", .{path});
+            safe_text.warn(r.ctx, "{s}: some pages could not be read", .{path});
             r.trouble = true;
         }
         if (r.range.first > got.pages) {
-            cli.warn(r.ctx, "{s}: no {s} {d} (it has {d})", .{ path, if (is_book) "chapter" else "page", r.range.first, got.pages });
+            safe_text.warn(r.ctx, "{s}: no {s} {d} (it has {d})", .{ path, if (is_book) "chapter" else "page", r.range.first, got.pages });
             r.trouble = true;
             return;
         }
@@ -163,7 +164,7 @@ const Run = struct {
     fn picture(r: *Run, s: *Pictures, path: []const u8, bytes: []const u8, index: usize) error{Output}!void {
         const gpa = r.ctx.gpa;
         const page = (raster.page(gpa, bytes, r.password, index, s.bounds()) catch null) orelse {
-            cli.warn(r.ctx, "{s}: page {d} could not be drawn", .{ path, index + 1 });
+            safe_text.warn(r.ctx, "{s}: page {d} could not be drawn", .{ path, index + 1 });
             r.trouble = true;
             return;
         };
@@ -177,7 +178,7 @@ const Run = struct {
         defer ready.deinit(r.ctx.io, gpa);
         renderer.render(r.w, s.backend, ready.image(), options) catch |e| switch (e) {
             error.OutOfMemory => {
-                cli.warn(r.ctx, "{s}: page {d}: out of memory", .{ path, index + 1 });
+                safe_text.warn(r.ctx, "{s}: page {d}: out of memory", .{ path, index + 1 });
                 r.trouble = true;
                 return;
             },
@@ -189,7 +190,7 @@ const Run = struct {
             const wait = if (ready.method == .shared_memory) @max(r.timeout_ms, 5000) else r.timeout_ms;
             var buf: [256]u8 = undefined;
             if (transfer.refusal(r.ctx.io, id, wait, &buf)) |why| {
-                cli.warn(r.ctx, "{s}: the terminal refused page {d}{s}{s}", .{ path, index + 1, if (why.len > 0) ": " else "", why });
+                safe_text.warn(r.ctx, "{s}: the terminal refused page {d}{s}{s}", .{ path, index + 1, if (why.len > 0) ": " else "", why });
                 r.trouble = true;
                 root.protocol.kitty_graphics.writeDeleteImage(r.w, id, true, .none) catch return error.Output;
                 r.w.flush() catch return error.Output;
@@ -297,7 +298,7 @@ pub fn main(ctx: cli.Context) u8 {
             error.Interrupted => return 130,
             error.NoTerminal, error.Unsupported => root.terminal.capabilities.Capabilities{ .hints = hints },
             error.ReadFailed, error.WriteFailed => {
-                cli.warn(ctx, "terminal I/O failed while detecting capabilities", .{});
+                safe_text.warn(ctx, "terminal I/O failed while detecting capabilities", .{});
                 return 4;
             },
         };
@@ -316,11 +317,11 @@ pub fn main(ctx: cli.Context) u8 {
             const method: transfer.Method = if (backend != .kitty) .inline_data else transfer.chooseOnTerminal(ctx.io, ctx.gpa, medium, detected.hints.ssh, watch, timeout_ms) catch |e| switch (e) {
                 error.Interrupted => return 130,
                 else => {
-                    cli.warn(ctx, "terminal I/O failed while trying the transfer medium", .{});
+                    safe_text.warn(ctx, "terminal I/O failed while trying the transfer medium", .{});
                     return 4;
                 },
             } orelse {
-                cli.warn(ctx, "the terminal cannot take pictures through the requested medium", .{});
+                safe_text.warn(ctx, "the terminal cannot take pictures through the requested medium", .{});
                 return require.exit_unsupported_protocol;
             };
             var sent_as = method;

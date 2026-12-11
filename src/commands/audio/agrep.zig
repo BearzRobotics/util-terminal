@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const info_mod = root.media.audio.info;
@@ -139,7 +140,7 @@ const Opt = enum(u32) {
 };
 
 fn id(o: Opt) u32 {
-    return @intFromEnum(o);
+    return @backingInt(o);
 }
 
 pub fn main(ctx: cli.Context) u8 {
@@ -203,7 +204,7 @@ pub fn main(ctx: cli.Context) u8 {
                 else => {},
             }
             if (opt.id < 1100) continue;
-            const which: Opt = @enumFromInt(opt.id);
+            const which: Opt = @fromBackingInt(@intCast(opt.id));
             switch (which) {
                 .codec => f.codec = arg,
                 .title => f.title = arg,
@@ -337,7 +338,7 @@ const Run = struct {
         };
         defer dir.close(r.ctx.io);
         var walker = dir.walkSelectively(r.ctx.gpa) catch {
-            cli.warn(r.ctx, "out of memory", .{});
+            safe_text.warn(r.ctx, "out of memory", .{});
             r.errors = true;
             return;
         };
@@ -354,7 +355,7 @@ const Run = struct {
                     if (!isAudioName(entry.basename)) continue;
                     var name_buf: [std.fs.max_path_bytes]u8 = undefined;
                     const shown = std.fmt.bufPrint(&name_buf, "{s}/{s}", .{ prefix, entry.path }) catch {
-                        cli.warn(r.ctx, "{s}/{s}: path too long", .{ prefix, entry.path });
+                        safe_text.warn(r.ctx, "{s}/{s}: path too long", .{ prefix, entry.path });
                         r.errors = true;
                         continue;
                     };
@@ -367,9 +368,9 @@ const Run = struct {
 
     fn fail(r: *Run, path: []const u8, e: anyerror) void {
         switch (e) {
-            error.FileNotFound => cli.warn(r.ctx, "{s}: no such file or directory", .{path}),
-            error.AccessDenied, error.PermissionDenied => cli.warn(r.ctx, "{s}: permission denied", .{path}),
-            else => cli.warn(r.ctx, "{s}: {s}", .{ path, @errorName(e) }),
+            error.FileNotFound => safe_text.warn(r.ctx, "{s}: no such file or directory", .{path}),
+            error.AccessDenied, error.PermissionDenied => safe_text.warn(r.ctx, "{s}: permission denied", .{path}),
+            else => safe_text.warn(r.ctx, "{s}: {s}", .{ path, @errorName(e) }),
         }
         r.errors = true;
     }
@@ -390,20 +391,20 @@ const Run = struct {
         const target = if (r.o.sort != null) r.arena.allocator() else scratch.allocator();
         const bytes = info_mod.readBytes(target, r.ctx.io, file) catch |e| {
             switch (e) {
-                error.OutOfMemory => cli.warn(r.ctx, "out of memory", .{}),
-                error.ReadFailed => cli.warn(r.ctx, "{s}: cannot read", .{path}),
+                error.OutOfMemory => safe_text.warn(r.ctx, "out of memory", .{}),
+                error.ReadFailed => safe_text.warn(r.ctx, "{s}: cannot read", .{path}),
             }
             r.errors = true;
             return;
         };
         const info = (info_mod.readParts(target, bytes) catch {
-            cli.warn(r.ctx, "out of memory", .{});
+            safe_text.warn(r.ctx, "out of memory", .{});
             r.errors = true;
             return;
         }) orelse return; // not audio: never listed
         if (r.o.n_queries > 0) {
             const entries = root.media.audio.meta.collect(scratch.allocator(), bytes.head, bytes.tail, info) catch {
-                cli.warn(r.ctx, "out of memory", .{});
+                safe_text.warn(r.ctx, "out of memory", .{});
                 r.errors = true;
                 return;
             };
@@ -438,13 +439,13 @@ const Run = struct {
         var rbuf: [4096]u8 = undefined;
         var stdin = Io.File.stdin().readerStreaming(r.ctx.io, &rbuf);
         const bytes = stdin.interface.allocRemaining(r.ctx.gpa, .limited(256 * 1024 * 1024)) catch {
-            cli.warn(r.ctx, "standard input: cannot be read (or is larger than 256 MiB)", .{});
+            safe_text.warn(r.ctx, "standard input: cannot be read (or is larger than 256 MiB)", .{});
             r.errors = true;
             return;
         };
         defer r.ctx.gpa.free(bytes);
         const files = info_mod.parseJson(r.arena.allocator(), root.pipeline.asArray(r.arena.allocator(), bytes)) catch {
-            cli.warn(r.ctx, "standard input: not a JSON array of audio objects as written by ainfo or agrep --json", .{});
+            safe_text.warn(r.ctx, "standard input: not a JSON array of audio objects as written by ainfo or agrep --json", .{});
             r.errors = true;
             return;
         };
@@ -524,8 +525,7 @@ fn writeMatch(w: *Io.Writer, o: Options, first: bool, path: []const u8, size: u6
         try w.writeByte(0);
         return;
     }
-    for (path) |b| try w.writeByte(if (b < 0x20 or b == 0x7f) '?' else b);
-    try w.writeByte('\n');
+    try safe_text.writeLine(w, path, true);
 }
 
 test "audio extensions are matched ignoring case" {
@@ -550,4 +550,19 @@ test "sorting puts files without the value last in either direction" {
     std.mem.sort(info_mod.File, &items, SortCtx{ .key = .artist, .reverse = true }, SortCtx.less);
     try t.expectEqualStrings("1", items[0].path);
     try t.expectEqualStrings("2", items[2].path);
+}
+
+test "agrep lists names without controls, -0 keeps them exact" {
+    const t = std.testing;
+    const i: info_mod.Info = .{ .format = .mp3, .codec = "mp3" };
+    for (safe_text.hostile) |c| {
+        var buf: [256]u8 = undefined;
+        var w = Io.Writer.fixed(&buf);
+        try writeMatch(&w, .{}, true, c.in, 1, i);
+        try t.expectEqualStrings(c.out, w.buffered()[0 .. w.buffered().len - 1]);
+    }
+    var buf: [64]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    try writeMatch(&w, .{ .nul = true }, true, "a\u{9b}2J", 1, i);
+    try t.expectEqualStrings("a\u{9b}2J\x00", w.buffered());
 }

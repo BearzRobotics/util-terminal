@@ -3,6 +3,7 @@
 //! mouse reports, focus and paste markers.
 
 const std = @import("std");
+const safe_text = @import("../../safe_text.zig");
 const Io = std.Io;
 
 /// Switch on everything that is reported, and off again: all keys with their
@@ -107,7 +108,8 @@ pub fn describe(w: *Io.Writer, e: []const u8) Io.Writer.Error!void {
     if (e[0] < 0x1b) return w.print("key ctrl+{c}", .{'a' + e[0] - 1});
     if (e[0] < 0x20) return w.print("control byte {d}", .{e[0]});
     if (!std.unicode.utf8ValidateSlice(e)) return w.writeAll("bytes that are not UTF-8");
-    try w.print("text {s}", .{e});
+    try w.writeAll("text ");
+    try safe_text.write(w, e, .mark);
 }
 
 fn writeMods(w: *Io.Writer, bits: u32) Io.Writer.Error!void {
@@ -251,4 +253,17 @@ test "splitting and leaving" {
     var w: Io.Writer = .fixed(&buf);
     try writeBytes(&w, "\x1b[A\r");
     try t.expectEqualStrings("ESC [A\\x0d", w.buffered());
+}
+
+test "typed or pasted text is shown without controls" {
+    // One character per event, as `length` splits them.
+    try expectSays("\u{9b}", "text ?");
+    try expectSays("\u{9d}", "text ?");
+    try expectSays("\u{e9}", "text \u{e9}");
+    // A pasted run is described whole; its controls are not passed on.
+    var buf: [128]u8 = undefined;
+    var w: Io.Writer = .fixed(&buf);
+    try describe(&w, "a\u{9b}2J\u{9d}0;x\u{9c}b");
+    try std.testing.expectEqualStrings("text a?2J?0;x?b", w.buffered());
+    try expectSays("\x9b", "bytes that are not UTF-8");
 }

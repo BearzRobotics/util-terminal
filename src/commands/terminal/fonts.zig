@@ -7,6 +7,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const json = core.json;
 const root = @import("../../root.zig");
@@ -286,7 +287,7 @@ pub fn main(ctx: cli.Context) u8 {
             }
             root.pipeline.end(w, o.json) catch return 4;
             w.flush() catch return 4;
-            if (!any) cli.warn(ctx, "no fonts found", .{});
+            if (!any) safe_text.warn(ctx, "no fonts found", .{});
             return if (any) 0 else 1;
         },
         .info => {
@@ -295,7 +296,7 @@ pub fn main(ctx: cli.Context) u8 {
             defer if (table) |*t| t.deinit();
             for (operands, 0..) |name, i| {
                 const f = (resolve(ctx, arena, &installed, dirs.items, name) catch return 4) orelse {
-                    cli.warn(ctx, "{s}: no such font, or not a font file", .{name});
+                    safe_text.warn(ctx, "{s}: no such font, or not a font file", .{name});
                     status = 1;
                     continue;
                 };
@@ -313,7 +314,7 @@ pub fn main(ctx: cli.Context) u8 {
         },
         .show => {
             const f = (resolve(ctx, arena, &installed, dirs.items, operands[0]) catch return 4) orelse {
-                cli.warn(ctx, "{s}: no such font, or not a font file", .{operands[0]});
+                safe_text.warn(ctx, "{s}: no such font, or not a font file", .{operands[0]});
                 return 1;
             };
             return show(ctx, arena, f, operands[1..], o, w);
@@ -323,7 +324,7 @@ pub fn main(ctx: cli.Context) u8 {
 
 /// A path as it may be written to a terminal or a line of output.
 fn writeName(w: *Io.Writer, name: []const u8) Io.Writer.Error!void {
-    for (name) |c| try w.writeByte(if (c < 0x20 or c == 0x7f) '?' else c);
+    try safe_text.write(w, name, .mark);
 }
 
 fn writeLine(w: *Io.Writer, f: Found) Io.Writer.Error!void {
@@ -421,7 +422,7 @@ fn ownSample(arena: Allocator, face: sfnt.Face) ![]const []const u8 {
 
 fn show(ctx: cli.Context, arena: Allocator, f: Found, texts: []const []const u8, o: Options, w: *Io.Writer) u8 {
     if (f.index > 0) {
-        cli.warn(ctx, "only the first font of a collection can be drawn", .{});
+        safe_text.warn(ctx, "only the first font of a collection can be drawn", .{});
         return 1;
     }
     var lines: []const []const u8 = texts;
@@ -432,7 +433,7 @@ fn show(ctx: cli.Context, arena: Allocator, f: Found, texts: []const []const u8,
         return 2;
     };
     if (lines.len == 0) {
-        cli.warn(ctx, "the font has no characters to show", .{});
+        safe_text.warn(ctx, "the font has no characters to show", .{});
         return 1;
     }
 
@@ -441,20 +442,20 @@ fn show(ctx: cli.Context, arena: Allocator, f: Found, texts: []const []const u8,
     var backend: renderer.Backend = .ansi;
     if (o.output == null) {
         if (!(Io.File.stdout().isTty(ctx.io) catch false) and o.protocol == null) {
-            cli.warn(ctx, "standard output is not a terminal; use -o FILE to save the picture", .{});
+            safe_text.warn(ctx, "standard output is not a terminal; use -o FILE to save the picture", .{});
             return 4;
         }
         const detected = root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = o.timeout_ms }) catch |e| switch (e) {
             error.Interrupted => return 130,
             else => {
-                cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+                safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
                 return 4;
             },
         };
         switch (renderer.select(&detected, o.protocol)) {
             .backend => |b| backend = b,
             .unavailable => {
-                cli.warn(ctx, "the terminal lacks the protocol asked for", .{});
+                safe_text.warn(ctx, "the terminal lacks the protocol asked for", .{});
                 return 5;
             },
         }
@@ -462,14 +463,14 @@ fn show(ctx: cli.Context, arena: Allocator, f: Found, texts: []const []const u8,
     }
 
     const data = Io.Dir.cwd().readFileAlloc(ctx.io, f.path, arena, .limited(max_font_bytes)) catch {
-        cli.warn(ctx, "{s}: cannot be read, or is over 64 MiB", .{f.path});
+        safe_text.warn(ctx, "{s}: cannot be read, or is over 64 MiB", .{f.path});
         return 1;
     };
     const picture = sample.draw(ctx.gpa, data, lines, o.size) catch |e| {
         switch (e) {
-            error.Unsupported => cli.warn(ctx, "{s}: the font has no outlines that can be drawn", .{f.path}),
-            error.BadFont => cli.warn(ctx, "{s}: the font cannot be drawn", .{f.path}),
-            error.OutOfMemory => cli.warn(ctx, "out of memory", .{}),
+            error.Unsupported => safe_text.warn(ctx, "{s}: the font has no outlines that can be drawn", .{f.path}),
+            error.BadFont => safe_text.warn(ctx, "{s}: the font cannot be drawn", .{f.path}),
+            error.OutOfMemory => safe_text.warn(ctx, "out of memory", .{}),
         }
         return 1;
     };
@@ -479,12 +480,12 @@ fn show(ctx: cli.Context, arena: Allocator, f: Found, texts: []const []const u8,
         const png = image.png_write.encode(ctx.gpa, picture.rgba, picture.width, picture.height, &.{}, true) catch return 4;
         defer ctx.gpa.free(png);
         const file = Io.Dir.cwd().createFile(ctx.io, path, .{ .exclusive = !o.force }) catch |e| {
-            if (e == error.PathAlreadyExists) cli.warn(ctx, "{s}: exists (use --force to replace it)", .{path}) else cli.warn(ctx, "{s}: cannot be written", .{path});
+            if (e == error.PathAlreadyExists) safe_text.warn(ctx, "{s}: exists (use --force to replace it)", .{path}) else safe_text.warn(ctx, "{s}: cannot be written", .{path});
             return 4;
         };
         defer file.close(ctx.io);
         file.writeStreamingAll(ctx.io, png) catch {
-            cli.warn(ctx, "{s}: cannot be written", .{path});
+            safe_text.warn(ctx, "{s}: cannot be written", .{path});
             return 4;
         };
         return 0;
@@ -525,4 +526,14 @@ test "help text names every option" {
     inline for (.{ "--mono", "--char", "--dir", "--json", "--size", "--output", "--force", "--protocol", "--timeout" }) |opt| {
         try std.testing.expect(std.mem.indexOf(u8, help_text, opt) != null);
     }
+}
+
+test "file names in lists are cleaned like everywhere else" {
+    try safe_text.expectHostileCleaned(struct {
+        fn f(in: []const u8, out: []u8) []const u8 {
+            var w = Io.Writer.fixed(out);
+            writeName(&w, in) catch unreachable;
+            return w.buffered();
+        }
+    }.f);
 }

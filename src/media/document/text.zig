@@ -4,30 +4,13 @@
 
 const std = @import("std");
 const Io = std.Io;
+const safe_text = @import("../../safe_text.zig");
 
 /// Write `s` as UTF-8, with `?` in place of control characters (C0, DEL and
-/// C1) and of bytes that are not UTF-8. Tabs become spaces.
+/// C1) and of bytes that are not UTF-8. Tabs become spaces. The rules are in
+/// `safe_text`, which every part of the project shares.
 pub fn writeSafe(w: *Io.Writer, s: []const u8) Io.Writer.Error!void {
-    var i: usize = 0;
-    while (i < s.len) {
-        const n = std.unicode.utf8ByteSequenceLength(s[i]) catch 0;
-        if (n == 0 or i + n > s.len) {
-            try w.writeByte('?');
-            i += 1;
-            continue;
-        }
-        const cp = std.unicode.utf8Decode(s[i..][0..n]) catch {
-            try w.writeByte('?');
-            i += 1;
-            continue;
-        };
-        if (cp == '\t') {
-            try w.writeByte(' ');
-        } else if (cp < 0x20 or (cp >= 0x7f and cp < 0xa0)) {
-            try w.writeByte('?');
-        } else try w.writeAll(s[i..][0..n]);
-        i += n;
-    }
+    return safe_text.writeSafe(w, s);
 }
 
 test "writeSafe keeps text and neutralises control characters and bad bytes" {

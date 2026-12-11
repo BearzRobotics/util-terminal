@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const caps = @import("../../terminal/capabilities.zig");
 const detect = @import("../../terminal/detection/detect.zig");
@@ -99,8 +100,8 @@ pub fn main(ctx: cli.Context) u8 {
     const hints = caps.Hints.fromEnv(ctx, cli.getenv);
     var session = Session.open(ctx.io) catch |e| {
         switch (e) {
-            error.Unsupported => cli.warn(ctx, "terminal tests are not supported on this platform", .{}),
-            else => cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{}),
+            error.Unsupported => safe_text.warn(ctx, "terminal tests are not supported on this platform", .{}),
+            else => safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{}),
         }
         return 4;
     };
@@ -113,7 +114,7 @@ pub fn main(ctx: cli.Context) u8 {
     const status = runGroups(ctx.gpa, &session, hints, timeout_ms, &rep, groups);
     session.close();
     const result = status catch {
-        cli.warn(ctx, "terminal I/O failed", .{});
+        safe_text.warn(ctx, "terminal I/O failed", .{});
         return 4;
     };
     if (result == .interrupted) return 130;

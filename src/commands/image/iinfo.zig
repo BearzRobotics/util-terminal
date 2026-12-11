@@ -5,6 +5,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const info_mod = root.media.image.info;
@@ -86,14 +87,14 @@ pub fn main(ctx: cli.Context) u8 {
         defer ctx.gpa.free(input.data);
         const data = input.data;
         const info = info_mod.read(data) orelse {
-            cli.warn(ctx, "{s}: not a recognised or readable image header", .{path});
+            safe_text.warn(ctx, "{s}: not a recognised or readable image header", .{path});
             status = 1;
             continue;
         };
         var meta_arena: std.heap.ArenaAllocator = .init(ctx.gpa);
         defer meta_arena.deinit();
         const entries: ?[]const root.media.meta.Entry = if (all) (root.media.image.meta.collect(meta_arena.allocator(), data, info) catch {
-            cli.warn(ctx, "out of memory", .{});
+            safe_text.warn(ctx, "out of memory", .{});
             return 1;
         }) else null;
         const file: report.File = .{ .path = path, .size = input.size, .info = info, .exif = exif_mod.read(data, info.format), .meta = entries };
@@ -126,8 +127,8 @@ fn readInput(ctx: cli.Context, path: []const u8) ?Input {
         var r = Io.File.stdin().readerStreaming(ctx.io, &rbuf);
         const data = r.interface.allocRemaining(ctx.gpa, .limited(max_stdin_bytes)) catch |e| {
             switch (e) {
-                error.StreamTooLong => cli.warn(ctx, "standard input: larger than {d} MiB", .{max_stdin_bytes >> 20}),
-                else => cli.warn(ctx, "standard input: read failed", .{}),
+                error.StreamTooLong => safe_text.warn(ctx, "standard input: larger than {d} MiB", .{max_stdin_bytes >> 20}),
+                else => safe_text.warn(ctx, "standard input: read failed", .{}),
             }
             return null;
         };
@@ -135,23 +136,23 @@ fn readInput(ctx: cli.Context, path: []const u8) ?Input {
     }
     const file = Io.Dir.cwd().openFile(ctx.io, path, .{}) catch |e| {
         switch (e) {
-            error.FileNotFound => cli.warn(ctx, "{s}: no such file", .{path}),
-            else => cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
+            error.FileNotFound => safe_text.warn(ctx, "{s}: no such file", .{path}),
+            else => safe_text.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
         }
         return null;
     };
     defer file.close(ctx.io);
     const size = (file.stat(ctx.io) catch |e| {
-        cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) });
+        safe_text.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) });
         return null;
     }).size;
     const buf = ctx.gpa.alloc(u8, @intCast(@min(size, header_bytes))) catch {
-        cli.warn(ctx, "out of memory", .{});
+        safe_text.warn(ctx, "out of memory", .{});
         return null;
     };
     const n = file.readPositionalAll(ctx.io, buf, 0) catch |e| {
         ctx.gpa.free(buf);
-        cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) });
+        safe_text.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) });
         return null;
     };
     return .{ .data = ctx.gpa.realloc(buf, n) catch buf[0..n], .size = size };

@@ -8,6 +8,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const listing = root.files.listing;
@@ -1526,8 +1527,7 @@ fn drawName(s: *Screen, x: usize, y: usize, max: usize, name: []const u8, style:
 fn oneLine(buf: []u8, text: []const u8) []const u8 {
     const part = clip(text, buf.len);
     @memcpy(buf[0..part.len], part);
-    ops.printable(buf[0..part.len]);
-    return buf[0..part.len];
+    return ops.printable(buf[0..part.len]);
 }
 
 /// Whether `name` matches `pattern`, where `*` stands for any run of bytes and
@@ -1605,18 +1605,18 @@ pub fn main(ctx: cli.Context) u8 {
     const arena = arena_state.allocator();
     var cwd_buf: [Io.Dir.max_path_bytes]u8 = undefined;
     const cwd = cwd_buf[0 .. std.process.currentPath(ctx.io, &cwd_buf) catch {
-        cli.warn(ctx, "cannot tell the current folder", .{});
+        safe_text.warn(ctx, "cannot tell the current folder", .{});
         return 4;
     }];
     var starts: [2][]const u8 = .{ cwd, cwd };
     for (operands, 0..) |operand, i| {
         const path = std.fs.path.resolvePosix(arena, &.{ cwd, operand }) catch return 4;
         const stat = Io.Dir.cwd().statFile(ctx.io, path, .{}) catch {
-            cli.warn(ctx, "{s}: no such folder", .{operand});
+            safe_text.warn(ctx, "{s}: no such folder", .{operand});
             return 2;
         };
         if (stat.kind != .directory) {
-            cli.warn(ctx, "{s}: not a folder", .{operand});
+            safe_text.warn(ctx, "{s}: not a folder", .{operand});
             return 2;
         }
         starts[i] = path;
@@ -1635,7 +1635,7 @@ pub fn main(ctx: cli.Context) u8 {
     // After the terminal is given back: defers run last first.
     defer paths.printPicked();
     var session = Session.open(ctx.io) catch {
-        cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+        safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
     };
     defer session.close();
@@ -1757,7 +1757,7 @@ pub fn main(ctx: cli.Context) u8 {
 
     if (last_dir) |file| {
         Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = file, .data = app.panel().dir() }) catch {
-            cli.warn(ctx, "{s}: cannot be written", .{file});
+            safe_text.warn(ctx, "{s}: cannot be written", .{file});
             return 4;
         };
     }

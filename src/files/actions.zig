@@ -85,7 +85,7 @@ pub const Actions = struct {
         var w: Io.Writer = .fixed(&a.message);
         w.print(fmt, args) catch {};
         a.message_len = w.end;
-        ops.printable(a.message[0..a.message_len]);
+        a.message_len = ops.printable(a.message[0..a.message_len]).len;
     }
 
     fn full(a: *Actions, path: []const u8, buf: *[Io.Dir.max_path_bytes]u8) ?[]const u8 {

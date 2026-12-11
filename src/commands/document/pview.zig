@@ -7,6 +7,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const document = root.media.document;
@@ -2115,7 +2116,7 @@ pub fn main(ctx: cli.Context) u8 {
     // After the terminal is given back: defers run last first.
     defer acting.printPicked();
     var session = Session.open(ctx.io) catch {
-        cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+        safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
     };
     defer session.close();
@@ -2155,7 +2156,7 @@ pub fn main(ctx: cli.Context) u8 {
     // A file named on the command line that cannot be opened at all ends the
     // program, with the reason where it can be read afterwards.
     if (files.len == 1 and app.doc == null and app.dialog == .message) {
-        cli.warn(ctx, "{s}: cannot be opened", .{files[0]});
+        safe_text.warn(ctx, "{s}: cannot be opened", .{files[0]});
         return 1;
     }
 

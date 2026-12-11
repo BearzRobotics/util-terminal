@@ -9,6 +9,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const info_mod = root.media.audio.info;
@@ -648,7 +649,7 @@ pub fn main(ctx: cli.Context) u8 {
         defer ctx.gpa.free(bytes);
         if (from_json) {
             const files = info_mod.parseJson(names_arena.allocator(), root.pipeline.asArray(names_arena.allocator(), bytes)) catch {
-                cli.warn(ctx, "standard input: not a JSON array of audio objects as written by ainfo or agrep --json", .{});
+                safe_text.warn(ctx, "standard input: not a JSON array of audio objects as written by ainfo or agrep --json", .{});
                 return 2;
             };
             for (files) |f| list.append(ctx.gpa, .{ .path = f.path, .size = f.size, .info = f.info, .info_tried = true, .info_from_json = true }) catch return oom(ctx);
@@ -664,7 +665,7 @@ pub fn main(ctx: cli.Context) u8 {
         addOperand(ctx, &names_arena, &list, ".", recursive);
     } else for (operands) |path| addOperand(ctx, &names_arena, &list, path, recursive);
     if (list.items.len == 0) {
-        cli.warn(ctx, "no audio files to browse", .{});
+        safe_text.warn(ctx, "no audio files to browse", .{});
         return 1;
     }
     std.mem.sort(Entry, list.items, {}, struct {
@@ -683,7 +684,7 @@ pub fn main(ctx: cli.Context) u8 {
         } else |e| switch (e) {
             error.Interrupted => return 130,
             else => {
-                cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+                safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
                 return 4;
             },
         }
@@ -699,7 +700,7 @@ pub fn main(ctx: cli.Context) u8 {
     // After the terminal is given back: defers run last first.
     defer files.printPicked();
     var session = Session.open(ctx.io) catch {
-        cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+        safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
     };
     defer session.close();
@@ -860,13 +861,13 @@ fn readStdin(ctx: cli.Context) ?[]u8 {
     var rbuf: [4096]u8 = undefined;
     var stdin = Io.File.stdin().readerStreaming(ctx.io, &rbuf);
     return stdin.interface.allocRemaining(ctx.gpa, .limited(256 * 1024 * 1024)) catch {
-        cli.warn(ctx, "standard input: cannot be read (or is larger than 256 MiB)", .{});
+        safe_text.warn(ctx, "standard input: cannot be read (or is larger than 256 MiB)", .{});
         return null;
     };
 }
 
 fn oom(ctx: cli.Context) u8 {
-    cli.warn(ctx, "out of memory", .{});
+    safe_text.warn(ctx, "out of memory", .{});
     return 4;
 }
 
@@ -874,7 +875,7 @@ fn addOperand(ctx: cli.Context, names: *std.heap.ArenaAllocator, list: *std.Arra
     var found: std.ArrayList([]const u8) = .empty;
     defer found.deinit(ctx.gpa);
     root.files.walk.collect(ctx.gpa, ctx.io, names.allocator(), &found, path, .{ .recursive = recursive, .matches = &isAudioName }) catch |e| {
-        cli.warn(ctx, "{s}: {s}", .{ path, @errorName(e) });
+        safe_text.warn(ctx, "{s}: {s}", .{ path, @errorName(e) });
     };
     for (found.items) |file| list.append(ctx.gpa, .{ .path = file }) catch return;
 }

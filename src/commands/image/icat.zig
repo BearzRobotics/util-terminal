@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const renderer = root.protocol.renderer;
@@ -198,7 +199,7 @@ pub fn main(ctx: cli.Context) u8 {
     // pipe is almost never intended. An explicit --protocol is the opt-in.
     const stdout_tty = Io.File.stdout().isTty(ctx.io) catch false;
     if (!stdout_tty and requested == null) {
-        cli.warn(ctx, "standard output is not a terminal; use --protocol to write graphics anyway", .{});
+        safe_text.warn(ctx, "standard output is not a terminal; use --protocol to write graphics anyway", .{});
         return 4;
     }
 
@@ -210,7 +211,7 @@ pub fn main(ctx: cli.Context) u8 {
         // No /dev/tty: all unknown. Fine for an explicit choice; auto will refuse below.
         error.NoTerminal, error.Unsupported => root.terminal.capabilities.Capabilities{ .hints = hints },
         error.ReadFailed, error.WriteFailed => {
-            cli.warn(ctx, "terminal I/O failed while detecting capabilities", .{});
+            safe_text.warn(ctx, "terminal I/O failed while detecting capabilities", .{});
             return 4;
         },
     };
@@ -227,7 +228,7 @@ pub fn main(ctx: cli.Context) u8 {
     // The other protocols cannot be wrapped; characters need no wrapping.
     options.passthrough = if (backend == .kitty) root.terminal.detect.passthroughFor(detected.hints) else .none;
     if (backend == .kitty and detected.hints.multiplexer == .screen)
-        cli.warn(ctx, "warning: inside GNU screen, which does not pass graphics through; the image will probably not appear", .{});
+        safe_text.warn(ctx, "warning: inside GNU screen, which does not pass graphics through; the image will probably not appear", .{});
 
     var buf: [8192]u8 = undefined;
     var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
@@ -245,11 +246,11 @@ pub fn main(ctx: cli.Context) u8 {
     const method: transfer.Method = if (backend != .kitty) .inline_data else transfer.chooseOnTerminal(ctx.io, ctx.gpa, medium, detected.hints.ssh, watch, timeout_ms) catch |e| switch (e) {
         error.Interrupted => return 130,
         else => {
-            cli.warn(ctx, "terminal I/O failed while trying the transfer medium", .{});
+            safe_text.warn(ctx, "terminal I/O failed while trying the transfer medium", .{});
             return 4;
         },
     } orelse {
-        cli.warn(ctx, "the terminal cannot take pictures through the requested medium", .{});
+        safe_text.warn(ctx, "the terminal cannot take pictures through the requested medium", .{});
         return require.exit_unsupported_protocol;
     };
 
@@ -287,7 +288,7 @@ pub fn main(ctx: cli.Context) u8 {
         defer ctx.gpa.free(data);
 
         const fmt = image.format.sniff(data) orelse {
-            cli.warn(ctx, "{s}: not a recognised image format", .{path});
+            safe_text.warn(ctx, "{s}: not a recognised image format", .{path});
             status = 1;
             continue;
         };
@@ -321,16 +322,16 @@ pub fn main(ctx: cli.Context) u8 {
                 };
             },
             error.InvalidImage => {
-                cli.warn(ctx, "{s}: damaged or truncated {s} file", .{ path, fmt.name() });
+                safe_text.warn(ctx, "{s}: damaged or truncated {s} file", .{ path, fmt.name() });
                 status = 1;
                 continue;
             },
             error.InvalidOptions => {
-                cli.warn(ctx, "invalid display options", .{});
+                safe_text.warn(ctx, "invalid display options", .{});
                 return 2;
             },
             error.OutOfMemory => {
-                cli.warn(ctx, "{s}: out of memory", .{path});
+                safe_text.warn(ctx, "{s}: out of memory", .{path});
                 status = 1;
                 continue;
             },
@@ -343,7 +344,7 @@ pub fn main(ctx: cli.Context) u8 {
         const wait_ms = if (held != null and held.?.method == .shared_memory) @max(timeout_ms, 5000) else timeout_ms;
         var why_buf: [256]u8 = undefined;
         if (reply_id) |id| if (transfer.refusal(ctx.io, id, wait_ms, &why_buf)) |why| {
-            cli.warn(ctx, "{s}: the terminal refused the picture{s}{s}", .{ path, if (why.len > 0) ": " else "", why });
+            safe_text.warn(ctx, "{s}: the terminal refused the picture{s}{s}", .{ path, if (why.len > 0) ": " else "", why });
             status = 1;
             // Remove what this run stored under its own id, and nothing else.
             root.protocol.kitty_graphics.writeDeleteImage(w, id, true, .none) catch return 4;
@@ -391,7 +392,7 @@ fn showGrid(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitter: 
     while (start < files.len) {
         const batch = files[start..@min(files.len, start + layout.capacity())];
         const px = sheet.canvas(ctx.gpa, layout) catch {
-            cli.warn(ctx, "out of memory", .{});
+            safe_text.warn(ctx, "out of memory", .{});
             return 4;
         };
         defer ctx.gpa.free(px);
@@ -439,17 +440,17 @@ fn makeThumb(ctx: cli.Context, path: []const u8, edge: u32) ?Thumb {
     const data = readInput(ctx, path) orelse return null;
     defer ctx.gpa.free(data);
     const fmt = image.format.sniff(data) orelse {
-        cli.warn(ctx, "{s}: not a recognised image format", .{path});
+        safe_text.warn(ctx, "{s}: not a recognised image format", .{path});
         return null;
     };
     const decoded = image.decode.decode(ctx.gpa, data) catch {
-        cli.warn(ctx, "{s}: cannot decode this {s} file", .{ path, fmt.name() });
+        safe_text.warn(ctx, "{s}: cannot decode this {s} file", .{ path, fmt.name() });
         return null;
     };
     const turn = if (image.exif.read(data, fmt)) |x| x.orientation else null;
     const upright = image.orient.apply(ctx.gpa, decoded, turn) catch {
         decoded.deinit(ctx.gpa);
-        cli.warn(ctx, "{s}: out of memory", .{path});
+        safe_text.warn(ctx, "{s}: out of memory", .{path});
         return null;
     };
     defer upright.deinit(ctx.gpa);
@@ -457,7 +458,7 @@ fn makeThumb(ctx: cli.Context, path: []const u8, edge: u32) ?Thumb {
     const sh: u32 = @intCast(upright.height);
     const size = image.scale.fit(sw, sh, edge, edge);
     const px = image.scale.shrink(ctx.gpa, upright.rgba, sw, sh, size.width, size.height) catch {
-        cli.warn(ctx, "{s}: out of memory", .{path});
+        safe_text.warn(ctx, "{s}: out of memory", .{path});
         return null;
     };
     return .{ .rgba = px, .width = size.width, .height = size.height };
@@ -505,11 +506,11 @@ fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitte
     const decoded = image.decode.decode(ctx.gpa, data) catch |e| {
         switch (e) {
             error.Unsupported => if (fmt == .webp)
-                cli.warn(ctx, "{s}: reading WebP needs ffmpeg (animated WebP cannot be read)", .{path})
+                safe_text.warn(ctx, "{s}: reading WebP needs ffmpeg (animated WebP cannot be read)", .{path})
             else
-                cli.warn(ctx, "{s}: cannot decode this {s} file (damaged or an unsupported variant)", .{ path, fmt.name() }),
-            error.TooBig => cli.warn(ctx, "{s}: image is larger than {d} megapixels", .{ path, image.decode.max_pixels / 1_000_000 }),
-            error.OutOfMemory => cli.warn(ctx, "{s}: out of memory while decoding", .{path}),
+                safe_text.warn(ctx, "{s}: cannot decode this {s} file (damaged or an unsupported variant)", .{ path, fmt.name() }),
+            error.TooBig => safe_text.warn(ctx, "{s}: image is larger than {d} megapixels", .{ path, image.decode.max_pixels / 1_000_000 }),
+            error.OutOfMemory => safe_text.warn(ctx, "{s}: out of memory while decoding", .{path}),
         }
         return null;
     };
@@ -517,7 +518,7 @@ fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitte
     const turn = if (image.exif.read(data, fmt)) |x| x.orientation else null;
     const upright = image.orient.apply(ctx.gpa, decoded, turn) catch {
         decoded.deinit(ctx.gpa);
-        cli.warn(ctx, "{s}: out of memory while turning the image upright", .{path});
+        safe_text.warn(ctx, "{s}: out of memory while turning the image upright", .{path});
         return null;
     };
     defer upright.deinit(ctx.gpa);
@@ -560,7 +561,7 @@ fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitte
     // before this returns; the other methods keep their own copy.
     held.* = transfer.Prepared.init(ctx.io, ctx.gpa, method, px_w, px_h, px_data);
     renderer.render(w, backend, held.*.?.image(), plan.options) catch |e| {
-        cli.warn(ctx, "{s}: cannot display: {s}", .{ path, @errorName(e) });
+        safe_text.warn(ctx, "{s}: cannot display: {s}", .{ path, @errorName(e) });
         return null;
     };
     return plan;
@@ -573,17 +574,17 @@ fn readInput(ctx: cli.Context, path: []const u8) ?[]u8 {
         var r = Io.File.stdin().readerStreaming(ctx.io, &rbuf);
         return r.interface.allocRemaining(ctx.gpa, .limited(max_input_bytes)) catch |e| {
             switch (e) {
-                error.StreamTooLong => cli.warn(ctx, "standard input: larger than {d} MiB", .{max_input_bytes >> 20}),
-                else => cli.warn(ctx, "standard input: read failed", .{}),
+                error.StreamTooLong => safe_text.warn(ctx, "standard input: larger than {d} MiB", .{max_input_bytes >> 20}),
+                else => safe_text.warn(ctx, "standard input: read failed", .{}),
             }
             return null;
         };
     }
     return Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.gpa, .limited(max_input_bytes)) catch |e| {
         switch (e) {
-            error.StreamTooLong => cli.warn(ctx, "{s}: larger than {d} MiB", .{ path, max_input_bytes >> 20 }),
-            error.FileNotFound => cli.warn(ctx, "{s}: no such file", .{path}),
-            else => cli.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
+            error.StreamTooLong => safe_text.warn(ctx, "{s}: larger than {d} MiB", .{ path, max_input_bytes >> 20 }),
+            error.FileNotFound => safe_text.warn(ctx, "{s}: no such file", .{path}),
+            else => safe_text.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) }),
         }
         return null;
     };

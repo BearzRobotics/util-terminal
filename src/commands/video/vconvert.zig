@@ -7,6 +7,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const convert = root.media.video.convert;
@@ -184,7 +185,7 @@ fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8
     if (probe.run(arena, ctx.io, input)) |info| {
         if (info.duration) |d| {
             if (s.options.start >= d) {
-                cli.warn(ctx, "{s}: --start is past the end ({d:.1} s long)", .{ input, d });
+                safe_text.warn(ctx, "{s}: --start is past the end ({d:.1} s long)", .{ input, d });
                 return 1;
             }
             total = d - s.options.start;
@@ -197,7 +198,7 @@ fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8
         .done => {},
         .failed => {
             job.discard(ctx.io, partial);
-            cli.warn(ctx, "{s}: could not be converted", .{input});
+            safe_text.warn(ctx, "{s}: could not be converted", .{input});
             return 1;
         },
         .no_ffmpeg => return 3,
@@ -208,7 +209,7 @@ fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8
     }
     if (!job.publish(ctx, partial, target, s.force)) return 1;
     if (announce) {
-        try out.interface.print("{s}\n", .{target});
+        try safe_text.writeLine(&out.interface, target, safe_text.stdoutIsTerminal(ctx));
         try out.interface.flush();
     }
     return 0;

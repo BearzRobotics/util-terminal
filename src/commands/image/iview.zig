@@ -8,6 +8,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const image = root.media.image;
@@ -499,7 +500,7 @@ pub fn main(ctx: cli.Context) u8 {
         var rbuf: [4096]u8 = undefined;
         var stdin = Io.File.stdin().readerStreaming(ctx.io, &rbuf);
         const bytes = stdin.interface.allocRemaining(ctx.gpa, .limited(256 * 1024 * 1024)) catch {
-            cli.warn(ctx, "standard input: cannot be read (or is larger than 256 MiB)", .{});
+            safe_text.warn(ctx, "standard input: cannot be read (or is larger than 256 MiB)", .{});
             return 4;
         };
         defer ctx.gpa.free(bytes);
@@ -526,7 +527,7 @@ pub fn main(ctx: cli.Context) u8 {
         }
     } else for (operands) |path| addOperand(ctx, &names, &list, path, recursive);
     if (list.items.len == 0) {
-        cli.warn(ctx, "no images to browse", .{});
+        safe_text.warn(ctx, "no images to browse", .{});
         return 1;
     }
     std.mem.sort(Entry, list.items, {}, struct {
@@ -539,7 +540,7 @@ pub fn main(ctx: cli.Context) u8 {
     const detected = root.terminal.detect.detect(ctx.io, hints, .{ .idle_timeout_ms = timeout_ms }) catch |e| switch (e) {
         error.Interrupted => return 130,
         else => {
-            cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+            safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
             return 4;
         },
     };
@@ -554,7 +555,7 @@ pub fn main(ctx: cli.Context) u8 {
     // After the terminal is given back: defers run last first.
     defer files.printPicked();
     var session = Session.open(ctx.io) catch {
-        cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+        safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
     };
     defer session.close();
@@ -677,7 +678,7 @@ fn addOperand(ctx: cli.Context, names: *std.heap.ArenaAllocator, list: *std.Arra
     var found: std.ArrayList([]const u8) = .empty;
     defer found.deinit(ctx.gpa);
     root.files.walk.collect(ctx.gpa, ctx.io, names.allocator(), &found, path, .{ .recursive = recursive, .matches = &isImageName }) catch |e| {
-        cli.warn(ctx, "{s}: {s}", .{ path, @errorName(e) });
+        safe_text.warn(ctx, "{s}: {s}", .{ path, @errorName(e) });
     };
     for (found.items) |file| list.append(ctx.gpa, .{ .path = file }) catch return;
 }

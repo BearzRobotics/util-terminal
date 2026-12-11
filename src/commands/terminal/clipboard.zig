@@ -6,6 +6,7 @@ const std = @import("std");
 const Io = std.Io;
 const core = @import("util_core");
 const cli = core.cli;
+const safe_text = @import("../../safe_text.zig");
 const getopt = core.getopt;
 const root = @import("../../root.zig");
 const protocol = root.protocol.clipboard;
@@ -114,7 +115,7 @@ pub fn main(ctx: cli.Context) u8 {
     if (action == .copy) {
         const name: []const u8 = if (operands.len > 1) operands[1] else "-";
         data = readInput(ctx, name) catch |e| {
-            if (e == error.StreamTooLong) cli.warn(ctx, "{s}: more than 32 MiB", .{name}) else cli.warn(ctx, "{s}: cannot be read", .{name});
+            if (e == error.StreamTooLong) safe_text.warn(ctx, "{s}: more than 32 MiB", .{name}) else safe_text.warn(ctx, "{s}: cannot be read", .{name});
             return 1;
         };
     }
@@ -122,7 +123,7 @@ pub fn main(ctx: cli.Context) u8 {
     if (trim and std.mem.endsWith(u8, send, "\n")) send = send[0 .. send.len - 1];
 
     var session = Session.open(ctx.io) catch {
-        cli.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
+        safe_text.warn(ctx, "cannot open the controlling terminal (/dev/tty)", .{});
         return 4;
     };
     var got: std.ArrayList(u8) = .empty;
@@ -133,7 +134,7 @@ pub fn main(ctx: cli.Context) u8 {
     if (action != .paste and action != .types) return 0;
     // Kitty answers a type that is not there with no data and no error.
     if (action == .paste and got.items.len == 0) if (o.mime) |m| {
-        cli.warn(ctx, "the clipboard has nothing of type {s}", .{m});
+        safe_text.warn(ctx, "the clipboard has nothing of type {s}", .{m});
         return 1;
     };
     return print(ctx, action, got.items);
@@ -170,15 +171,15 @@ fn talk(ctx: cli.Context, session: *Session, o: Options, action: Action, data: [
     return exchange(ctx, session, o, action, data, got) catch |e| switch (e) {
         error.Interrupted => 130,
         error.OutOfMemory => blk: {
-            cli.warn(ctx, "out of memory", .{});
+            safe_text.warn(ctx, "out of memory", .{});
             break :blk 1;
         },
         error.BadReply => blk: {
-            cli.warn(ctx, "the terminal's reply could not be read", .{});
+            safe_text.warn(ctx, "the terminal's reply could not be read", .{});
             break :blk 4;
         },
         else => blk: {
-            cli.warn(ctx, "terminal I/O failed", .{});
+            safe_text.warn(ctx, "terminal I/O failed", .{});
             break :blk 4;
         },
     };
@@ -192,7 +193,7 @@ fn exchange(ctx: cli.Context, session: *Session, o: Options, action: Action, dat
     // A multiplexer passes the replies of the Kitty protocol to no one.
     if (o.protocol == .auto and !multiplexed) kitty = try probe(session, @min(o.timeout_ms, 1000));
     if (needs_kitty and !kitty) {
-        cli.warn(ctx, "{s} needs the Kitty clipboard protocol, which this terminal does not offer", .{if (action == .types) "types" else "--type"});
+        safe_text.warn(ctx, "{s} needs the Kitty clipboard protocol, which this terminal does not offer", .{if (action == .types) "types" else "--type"});
         return 5;
     }
 
@@ -231,7 +232,7 @@ fn exchange(ctx: cli.Context, session: *Session, o: Options, action: Action, dat
     while (true) {
         const n = try session.read(&buf, o.timeout_ms);
         if (n == 0) {
-            cli.warn(ctx, "the terminal did not answer; it may not allow reading the clipboard", .{});
+            safe_text.warn(ctx, "the terminal did not answer; it may not allow reading the clipboard", .{});
             return 5;
         }
         if (replies.items.len + n > max_data / 3 * 5) return error.BadReply;
@@ -252,7 +253,7 @@ fn exchange(ctx: cli.Context, session: *Session, o: Options, action: Action, dat
                     var safe: [20]u8 = undefined;
                     const shown = safe[0..@min(word.len, safe.len)];
                     for (shown, word[0..shown.len]) |*d, c| d.* = if (std.ascii.isAlphanumeric(c)) c else '?';
-                    cli.warn(ctx, "the terminal refused: {s}", .{shown});
+                    safe_text.warn(ctx, "the terminal refused: {s}", .{shown});
                     return 1;
                 },
                 else => {},
