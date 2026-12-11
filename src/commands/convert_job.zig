@@ -82,12 +82,19 @@ pub fn mayWrite(ctx: cli.Context, input: []const u8, target: []const u8, force: 
     return true;
 }
 
-/// Beside the target, so that the rename cannot cross file systems, with the
-/// extension at the end, by which ffmpeg may choose the container.
+var partial_counter: std.atomic.Value(u32) = .init(0);
+
+/// A name for the unfinished file, beside the target so that the rename cannot
+/// cross file systems, with the extension at the end, by which ffmpeg may
+/// choose the container. It is short and does not use the target's own name,
+/// so a target of any legal length can be written; the process number and a
+/// counter make it unique, and the callers create it exclusively.
 pub fn partialName(arena: Allocator, target: []const u8, extension: []const u8) ![]const u8 {
     const dir = std.fs.path.dirname(target);
-    return std.fmt.allocPrint(arena, "{s}{s}.{s}.{d}.part.{s}", .{
-        dir orelse "", if (dir != null) "/" else "", std.fs.path.stem(target), std.os.linux.getpid(), extension,
+    return std.fmt.allocPrint(arena, "{s}{s}ut-{d}-{d}.part.{s}", .{
+        dir orelse "",         if (dir != null) "/" else "",
+        std.os.linux.getpid(), partial_counter.fetchAdd(1, .monotonic),
+        extension,
     });
 }
 
@@ -282,15 +289,42 @@ test "writing beside a target never goes through a link" {
     var buf: [Io.Dir.max_path_bytes]u8 = undefined;
     const root_dir = buf[0..try tmp.dir.realPath(io, &buf)];
     const out = try std.fmt.allocPrint(a, "{s}/out.png", .{root_dir});
-    // The temporary's name, already a link to the victim.
-    try Io.Dir.cwd().symLink(io, "victim", try partialName(a, out, "tmp"), .{});
 
     try t.expectError(error.PathAlreadyExists, writeBeside(io, a, out, "new", false));
     try writeBeside(io, a, out, "new", true);
     var got: [16]u8 = undefined;
     try t.expectEqualStrings("keep", try tmp.dir.readFile(io, "victim", &got));
     try t.expectEqualStrings("new", try tmp.dir.readFile(io, "out.png", &got));
-    try t.expectEqual(.file, (try tmp.dir.statFile(io, "out.png", .{ .follow_symlinks = false })).kind);
+    // The temporary's own name already taken by a link: it is not followed.
+    const before = partial_counter.load(.monotonic);
+    const taken = try partialName(a, out, "tmp");
+    partial_counter.store(before, .monotonic);
+    try Io.Dir.cwd().symLink(io, "victim", taken, .{});
+    try writeBeside(io, a, out, "newer", true);
+    try t.expectEqualStrings("keep", try tmp.dir.readFile(io, "victim", &got));
+    try t.expectEqualStrings("newer", try tmp.dir.readFile(io, "out.png", &got));
+}
+
+test "a result name as long as the file system allows can be written" {
+    const t = std.testing;
+    const io = t.io;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var name: [255]u8 = undefined;
+    @memset(&name, 'n');
+    @memcpy(name[251..], ".png");
+    var buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const root_dir = buf[0..try tmp.dir.realPath(io, &buf)];
+    const out = try std.fmt.allocPrint(a, "{s}/{s}", .{ root_dir, name });
+    try writeBeside(io, a, out, "x", false);
+    _ = try tmp.dir.statFile(io, &name, .{});
+    // The unfinished name of a long target is short, and keeps the extension.
+    const partial = try partialName(a, out, "qoi");
+    try t.expect(std.fs.path.basename(partial).len < 40);
+    try t.expect(std.mem.endsWith(u8, partial, ".part.qoi"));
 }
 
 test "ffmpeg's words are cleaned like names, and a cut never splits a character" {
