@@ -16,7 +16,7 @@ As part of the multicall binary: `util-terminal ithumb [OPTIONS] ...`. The stand
 
 **ithumb** makes a thumbnail of each image and prints the path of the thumbnail file. Thumbnails go where file managers keep theirs, following the freedesktop.org Thumbnail Managing Standard: `$XDG_CACHE_HOME/thumbnails/SIZE/MD5.png` (or `~/.cache/thumbnails/...`), named by the MD5 of the file's `file://` URI, with `Thumb::URI`, `Thumb::MTime`, `Thumb::Size` and image size recorded in the PNG. A thumbnail that exists and was made from the file as it is now (same modification time) is not made again, so running `ithumb` over a folder twice is cheap, and thumbnails made by a file manager are reused as they are.
 
-The image is decoded in a child process, turned upright by its EXIF orientation, shrunk so its longest side fits the size (never enlarged), and written as PNG, RGB when it has no transparency. The file is written under a temporary name and renamed, so a reader never sees half of it. The thumbnail folder is made with mode 0700.
+The image is decoded in a child process, turned upright by its EXIF orientation, shrunk so its longest side fits the size (never enlarged), and written as PNG, RGB when it has no transparency. The file is written under a temporary name and renamed, so a reader never sees half of it. The thumbnail folder is made with mode 0700, and each thumbnail in the cache is written with mode 0600 whatever the folder's mode and the umask, as the Thumbnail Managing Standard asks (section 6.1, Permissions). A file written with `--output` has the ordinary permissions.
 
 # OPTIONS
 

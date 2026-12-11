@@ -235,7 +235,7 @@ fn one(ctx: cli.Context, path: []const u8, dest: []const u8, rule: Rule, force: 
     defer ctx.gpa.free(png);
     var arena: std.heap.ArenaAllocator = .init(ctx.gpa);
     defer arena.deinit();
-    job.writeBeside(ctx.io, arena.allocator(), dest, png, force) catch |e| {
+    job.writeBeside(ctx.io, arena.allocator(), dest, png, force, .default_file) catch |e| {
         safe_text.warn(ctx, "{s}: cannot write ({s})", .{ dest, @errorName(e) });
         return false;
     };

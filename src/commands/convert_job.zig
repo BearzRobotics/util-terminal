@@ -98,15 +98,17 @@ pub fn partialName(arena: Allocator, target: []const u8, extension: []const u8) 
     });
 }
 
-/// Write `data` to `target` by way of a new file beside it. Nothing already
-/// there is written through: the temporary is created exclusively, and a link
-/// at `target` is replaced itself (with `force`) rather than followed.
-pub fn writeBeside(io: Io, arena: Allocator, target: []const u8, data: []const u8, force: bool) !void {
+/// Write `data` to `target` by way of a new file beside it, with the
+/// permissions `permissions` (what the umask leaves of 0666 for
+/// `.default_file`). Nothing already there is written through: the temporary
+/// is created exclusively, and a link at `target` is replaced itself (with
+/// `force`) rather than followed.
+pub fn writeBeside(io: Io, arena: Allocator, target: []const u8, data: []const u8, force: bool, permissions: Io.File.Permissions) !void {
     const partial = try partialName(arena, target, "tmp");
     const cwd = Io.Dir.cwd();
     // A leftover or a trap: remove the name, never what it points to.
     cwd.deleteFile(io, partial) catch {};
-    try cwd.writeFile(io, .{ .sub_path = partial, .data = data, .flags = .{ .exclusive = true } });
+    try cwd.writeFile(io, .{ .sub_path = partial, .data = data, .flags = .{ .exclusive = true, .permissions = permissions } });
     errdefer discard(io, partial);
     try rename(io, partial, target, force);
 }
@@ -290,17 +292,21 @@ test "writing beside a target never goes through a link" {
     const root_dir = buf[0..try tmp.dir.realPath(io, &buf)];
     const out = try std.fmt.allocPrint(a, "{s}/out.png", .{root_dir});
 
-    try t.expectError(error.PathAlreadyExists, writeBeside(io, a, out, "new", false));
-    try writeBeside(io, a, out, "new", true);
+    try t.expectError(error.PathAlreadyExists, writeBeside(io, a, out, "new", false, .default_file));
+    try writeBeside(io, a, out, "new", true, .fromMode(0o600));
     var got: [16]u8 = undefined;
     try t.expectEqualStrings("keep", try tmp.dir.readFile(io, "victim", &got));
     try t.expectEqualStrings("new", try tmp.dir.readFile(io, "out.png", &got));
+    const made = try tmp.dir.statFile(io, "out.png", .{ .follow_symlinks = false });
+    try t.expectEqual(.file, made.kind);
+    // Exactly the mode asked for: 0600 is not what a umask leaves of 0666.
+    try t.expectEqual(@as(u32, 0o600), @as(u32, @intCast(made.permissions.toMode() & 0o7777)));
     // The temporary's own name already taken by a link: it is not followed.
     const before = partial_counter.load(.monotonic);
     const taken = try partialName(a, out, "tmp");
     partial_counter.store(before, .monotonic);
     try Io.Dir.cwd().symLink(io, "victim", taken, .{});
-    try writeBeside(io, a, out, "newer", true);
+    try writeBeside(io, a, out, "newer", true, .default_file);
     try t.expectEqualStrings("keep", try tmp.dir.readFile(io, "victim", &got));
     try t.expectEqualStrings("newer", try tmp.dir.readFile(io, "out.png", &got));
 }
@@ -319,7 +325,7 @@ test "a result name as long as the file system allows can be written" {
     var buf: [Io.Dir.max_path_bytes]u8 = undefined;
     const root_dir = buf[0..try tmp.dir.realPath(io, &buf)];
     const out = try std.fmt.allocPrint(a, "{s}/{s}", .{ root_dir, name });
-    try writeBeside(io, a, out, "x", false);
+    try writeBeside(io, a, out, "x", false, .default_file);
     _ = try tmp.dir.statFile(io, &name, .{});
     // The unfinished name of a long target is short, and keeps the extension.
     const partial = try partialName(a, out, "qoi");

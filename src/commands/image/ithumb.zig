@@ -242,7 +242,11 @@ fn makeOne(ctx: cli.Context, path: []const u8, cache: []const u8, size: thumb.Si
     // Written under another name and renamed, so a reader never sees half a file.
     var arena: std.heap.ArenaAllocator = .init(ctx.gpa);
     defer arena.deinit();
-    job.writeBeside(ctx.io, arena.allocator(), dest, png, true) catch |e| {
+    // A thumbnail in the cache is private (Thumbnail Managing Standard, 6.1
+    // Permissions: files 600, directories 700), whatever the folder's mode
+    // and the umask; one written with --output is an ordinary file.
+    const permissions: Io.File.Permissions = if (output == null) .fromMode(0o600) else .default_file;
+    job.writeBeside(ctx.io, arena.allocator(), dest, png, true, permissions) catch |e| {
         safe_text.warn(ctx, "{s}: cannot write ({s})", .{ dest, @errorName(e) });
         return .failed;
     };
