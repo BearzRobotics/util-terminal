@@ -132,7 +132,9 @@ pub fn main(ctx: cli.Context) u8 {
     if (output != null or !stdout_tty) {
         if (output) |o| if (!std.mem.eql(u8, o, "-")) {
             if (!job.mayWrite(ctx, path, o, force)) return 1;
-            Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = o, .data = c.data }) catch |e| {
+            // Under a name of its own, then renamed: a link at the name is
+            // replaced, never written through, and a failure keeps the old file.
+            job.writeBeside(ctx.io, arena, o, c.data, force, .default_file) catch |e| {
                 safe_text.warn(ctx, "{s}: cannot write ({s})", .{ o, @errorName(e) });
                 return 4;
             };

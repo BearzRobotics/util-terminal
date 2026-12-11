@@ -55,6 +55,14 @@ $bin/${p}athumb -o "$work/c.png" testdata/audio/cover.mp3 && cmp -s "$work/c.png
 thumb=$(XDG_CACHE_HOME="$work/cache" $bin/${p}ithumb -s normal testdata/image/big.png 2>&1)
 want "ithumb size" "$($bin/${p}iinfo "$thumb" 2>&1)" "size: +128 x 96"
 want "ithumb in cache" "$thumb" "$work/cache/thumbnails/normal/[0-9a-f]{32}\\.png"
+# Outputs are never written through a symbolic link: it is replaced itself.
+echo victim > "$work/victim.txt"; ln -s victim.txt "$work/link.png"
+$bin/${p}athumb -f -o "$work/link.png" testdata/audio/cover.mp3 >/dev/null 2>&1
+want "athumb wrote through a link" "$(cat "$work/victim.txt")" "^victim$"
+ln -sf victim.txt "$work/link2.png"
+$bin/${p}vthumb -f -o "$work/link2.png" testdata/video/pattern.mp4 >/dev/null 2>&1
+want "vthumb wrote through a link" "$(cat "$work/victim.txt")" "^victim$"
+want "vthumb made no picture" "$($bin/${p}iinfo "$work/link2.png" 2>&1)" "format: +PNG"
 want "unicode inspect" "$($bin/${p}unicode U+2192 2>&1)" "RIGHTWARDS ARROW$"
 want "unicode search" "$($bin/${p}unicode euro sign 2>&1)" "^U\+20AC"
 want "unicode reads standard input" "$(printf '\033' | $bin/${p}unicode 2>&1)" "U\+001B"

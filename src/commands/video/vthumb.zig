@@ -136,7 +136,9 @@ pub fn main(ctx: cli.Context) u8 {
     };
     if (output) |file| {
         if (!job.mayWrite(ctx, path, file, force)) return 1;
-        Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = file, .data = png }) catch {
+        // Under a name of its own, then renamed: a link at the name is
+        // replaced, never written through, and a failure keeps the old file.
+        job.writeBeside(ctx.io, arena.allocator(), file, png, force, .default_file) catch {
             safe_text.warn(ctx, "{s}: cannot write", .{file});
             return 4;
         };
