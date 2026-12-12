@@ -89,6 +89,11 @@ pub const Session = struct {
     pub fn open(io: Io) Error!Session {
         if (comptime builtin.os.tag == .windows or builtin.os.tag == .wasi) return error.Unsupported;
         const file = Io.Dir.openFileAbsolute(io, "/dev/tty", .{ .mode = .read_write }) catch return error.NoTerminal;
+        return openOn(io, file);
+    }
+
+    /// Raw mode on `file`, which `close` closes. Closed here on failure.
+    fn openOn(io: Io, file: Io.File) Error!Session {
         errdefer file.close(io);
         var saved: posix.termios = undefined;
         if (!getAttr(file.handle, &saved)) return error.NoTerminal;
@@ -196,4 +201,34 @@ test "terminal settings can be read and written back" {
     var now: posix.termios = undefined;
     try t.expect(getAttr(pty.handle, &now));
     try t.expectEqual(settings.lflag.ECHO, now.lflag.ECHO);
+}
+
+test "open puts the terminal in raw mode and close puts it back" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const t = std.testing;
+    const pty = Io.Dir.openFileAbsolute(t.io, "/dev/ptmx", .{ .mode = .read_write }) catch return error.SkipZigTest;
+    // A second handle to look at the settings when the session is closed.
+    const spy = linux.dup(pty.handle);
+    if (linux.errno(spy) != .SUCCESS) {
+        pty.close(t.io);
+        return error.SkipZigTest;
+    }
+    const spy_fd: posix.fd_t = @intCast(spy);
+    defer _ = linux.close(spy_fd);
+    var before: posix.termios = undefined;
+    try t.expect(getAttr(spy_fd, &before));
+    before.lflag.ICANON = true;
+    before.lflag.ECHO = true;
+    before.lflag.ISIG = true;
+    try t.expect(setAttr(spy_fd, before));
+
+    var s = try Session.openOn(t.io, pty);
+    var raw: posix.termios = undefined;
+    try t.expect(getAttr(spy_fd, &raw));
+    try t.expect(!raw.lflag.ICANON and !raw.lflag.ECHO and !raw.lflag.ISIG);
+    s.close();
+    var after: posix.termios = undefined;
+    try t.expect(getAttr(spy_fd, &after));
+    try t.expect(after.lflag.ICANON and after.lflag.ECHO and after.lflag.ISIG);
+    try t.expectEqual(before.lflag, after.lflag);
 }

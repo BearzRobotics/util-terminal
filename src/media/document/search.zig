@@ -172,6 +172,10 @@ test "fixed, basic and extended patterns" {
         .{ .p = "ABC", .s = .fixed, .i = true, .line = "xabc", .want = .{ 1, 4 } },
         .{ .p = "a.c", .s = .basic, .i = false, .line = "xabc", .want = .{ 1, 4 } },
         .{ .p = "(ab)+", .s = .extended, .i = false, .line = "xababx", .want = .{ 1, 5 } },
+        // Only in basic syntax are `+` and `(` plain characters.
+        .{ .p = "a+", .s = .basic, .i = false, .line = "aaa a+", .want = .{ 4, 6 } },
+        .{ .p = "(ab)", .s = .basic, .i = false, .line = "ab (ab)", .want = .{ 3, 7 } },
+        .{ .p = "a+", .s = .extended, .i = false, .line = "aaa a+", .want = .{ 0, 3 } },
         .{ .p = "zzz", .s = .extended, .i = false, .line = "abc", .want = null },
     };
     for (cases) |c| {

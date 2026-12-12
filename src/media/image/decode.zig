@@ -418,7 +418,11 @@ test "unlisted and damaged input is refused, not decoded" {
 
 // ---- isolation ----------------------------------------------------------
 
+/// The process that ran `okWork` last, as far as this process knows.
+var worked_in: i32 = 0;
+
 fn okWork(_: []const u8, dest: []u8) Error!Dim {
+    worked_in = @intCast(std.os.linux.getpid());
     @memset(dest[0..8], 7);
     return .{ .width = 2, .height = 1 };
 }
@@ -439,6 +443,8 @@ test "a child that returns pixels delivers them" {
     defer d.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 2), d.width);
     try std.testing.expectEqualSlices(u8, &.{ 7, 7, 7, 7, 7, 7, 7, 7 }, d.rgba);
+    // It ran in a child: nothing was written here.
+    try std.testing.expectEqual(@as(i32, 0), worked_in);
 }
 
 test "a panic in the child is an error here, not the end of the program" {
@@ -459,9 +465,13 @@ test "without isolation the same work runs here" {
     const old = isolate_decoding;
     isolate_decoding = false;
     defer isolate_decoding = old;
+    worked_in = 0;
+    defer worked_in = 0;
     const d = try run(std.testing.allocator, 2, "", okWork);
     defer d.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 2), d.width);
+    // It ran in this process.
+    try std.testing.expectEqual(@as(i32, @intCast(std.os.linux.getpid())), worked_in);
 }
 
 test "a decoding child cannot take memory far beyond its picture" {

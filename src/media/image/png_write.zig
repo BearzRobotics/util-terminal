@@ -149,6 +149,13 @@ test "encode: opaque pictures as RGB, and bad sizes refused" {
     const png = try encode(t.allocator, &px, 2, 1, &.{}, true);
     defer t.allocator.free(png);
     try t.expectEqual(@as(u8, 2), png[25]); // colour type RGB
+    // The three channels of each pixel come back as they went in.
+    const decode = @import("decode.zig");
+    decode.isolate_decoding = false;
+    defer decode.isolate_decoding = true;
+    const back = try decode.decode(t.allocator, png);
+    defer back.deinit(t.allocator);
+    try t.expectEqualSlices(u8, &px, back.rgba);
     try t.expectError(error.InvalidSize, encode(t.allocator, &px, 3, 1, &.{}, false));
     try t.expectError(error.InvalidSize, encode(t.allocator, &px, 0, 1, &.{}, false));
     try t.expect(!isOpaque(&.{ 0, 0, 0, 254 }));

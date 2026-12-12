@@ -665,6 +665,49 @@ test "our own JSON reads back as the same probe" {
     try t.expectError(error.InvalidProbe, parseJson(arena.allocator(), "{}"));
 }
 
+test "our own JSON keeps every field of every stream" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const t = std.testing;
+    const al = arena.allocator();
+    const p = try parse(al, sample);
+    var first: [8192]u8 = undefined;
+    var w = Io.Writer.fixed(&first);
+    try w.writeByte('[');
+    try writeJson(&w, "a.mkv", p);
+    try w.writeByte(']');
+    const q = (try parseJson(al, w.buffered()))[0].probe;
+    try t.expectEqualStrings(p.format, q.format);
+    try t.expectEqualStrings(p.format_long.?, q.format_long.?);
+    try t.expectEqual(p.size, q.size);
+    try t.expectEqual(p.bit_rate, q.bit_rate);
+    try t.expectEqual(p.streams.len, q.streams.len);
+    for (p.streams, q.streams) |a, b| {
+        try t.expectEqual(a.index, b.index);
+        try t.expectEqual(a.kind, b.kind);
+        try t.expectEqual(a.width, b.width);
+        try t.expectEqual(a.height, b.height);
+        try t.expectEqual(a.sample_rate, b.sample_rate);
+        try t.expectEqual(a.channels, b.channels);
+        try t.expectEqual(a.bit_rate, b.bit_rate);
+        try t.expect((a.fps == null) == (b.fps == null));
+        if (a.fps) |f| try t.expectApproxEqAbs(f, b.fps.?, 0.001);
+        inline for (.{ "codec", "profile", "pix_fmt", "channel_layout", "language", "title" }) |name| {
+            const x: ?[]const u8 = @field(a, name);
+            const y: ?[]const u8 = @field(b, name);
+            try t.expect((x == null) == (y == null));
+            if (x) |text| try t.expectEqualStrings(text, y.?);
+        }
+    }
+    // Written again, the same text.
+    var second: [8192]u8 = undefined;
+    var w2 = Io.Writer.fixed(&second);
+    try w2.writeByte('[');
+    try writeJson(&w2, "a.mkv", q);
+    try w2.writeByte(']');
+    try t.expectEqualStrings(w.buffered(), w2.buffered());
+}
+
 test "cover art is not video; turned and stretched pictures have a shown size" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();

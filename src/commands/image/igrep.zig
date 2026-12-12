@@ -900,4 +900,15 @@ test "duplicate groups keep the earliest member as their root" {
     try t.expectEqual(@as(usize, 1), find(&parent, 4));
     try t.expectEqual(@as(usize, 0), find(&parent, 0));
     try t.expectEqual(@as(usize, 2), find(&parent, 2));
+    // With the earlier member given first, it is still the root.
+    var second = [_]usize{ 0, 1, 2, 3, 4, 5 };
+    unite(&second, 1, 3);
+    try t.expectEqual(@as(usize, 1), find(&second, 3));
+    // Two groups joined: the one holding the earliest member wins.
+    unite(&second, 4, 5);
+    unite(&second, 5, 3);
+    try t.expectEqual(@as(usize, 1), find(&second, 5));
+    unite(&second, 0, 4);
+    try t.expectEqual(@as(usize, 0), find(&second, 5));
+    try t.expectEqual(@as(usize, 0), find(&second, 1));
 }

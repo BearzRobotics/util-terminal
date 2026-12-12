@@ -110,6 +110,17 @@ for f in src/commands/*/*.zig; do
   done
 done
 
+# And the other way: every --option the help shows is one the command parses
+# (named in its table), so a deleted option cannot stay in the help.
+for f in src/commands/*/*.zig; do
+  name=$(basename "$f" .zig)
+  [ -x "$bin/$p$name" ] || continue
+  parsed=$(sed -n 's/.*\.{ \.name = "\([a-z0-9-]*\)".*\.id = .*/\1/p' "$f")
+  for opt in $($bin/$p$name --help 2>&1 | sed -n 's/^ *\(-[A-Za-z0-9],\? *\)\?--\([a-z][a-z0-9-]*\).*/\2/p' | sort -u | grep -vx -e help -e version); do
+    printf '%s\n' "$parsed" | grep -qx -- "$opt" || { echo "FAIL $name --help shows --$opt, which its table lacks"; fail=1; }
+  done
+done
+
 # Tests run only in files that test_all.zig imports.
 for f in $(grep -rl '^test ' src); do
   [ "$f" = src/test_all.zig ] && continue
@@ -119,8 +130,11 @@ done
 for f in huge-claim.png truncated.png; do
   refuses "$f decoded" $bin/${p}iresize -W 8 -f -o "$work/broken.png" testdata/broken/$f
 done
-for f in truncated.wav truncated.pdf; do
+for f in truncated.wav truncated.flac; do
   $bin/${p}ainfo testdata/broken/$f >/dev/null 2>&1; [ $? -lt 125 ] || { echo "FAIL $f crashed ainfo"; fail=1; }
+done
+for tool in pinfo pcat; do
+  $bin/$p$tool testdata/broken/truncated.pdf >/dev/null 2>&1; [ $? -lt 125 ] || { echo "FAIL truncated.pdf crashed $tool"; fail=1; }
 done
 want "animation" "$($bin/${p}iinfo testdata/image/anim.gif 2>&1)" "format: +GIF"
 want "alpha" "$($bin/${p}iinfo testdata/image/alpha.png 2>&1)" "format: +PNG"
@@ -129,7 +143,9 @@ want "alpha" "$($bin/${p}iinfo testdata/image/alpha.png 2>&1)" "format: +PNG"
 for d in data/structured/*.json; do
   name=$(basename "$d" .json)
   help=$($bin/$p$name --help 2>&1)
-  for flag in $(sed -n '/"identify"/,/]/ s/^ *"\(--[^"]*\)",*$/\1/p' "$d"); do
+  flags=$(sed -n '/"identify"/,/^ *\],*$/ s/^ *"\(--[^"]*\)",*$/\1/p' "$d")
+  [ -n "$flags" ] || { echo "FAIL $d names no option to identify it by"; fail=1; }
+  for flag in $flags; do
     printf '%s\n' "$help" | grep -qF -- "$flag" || { echo "FAIL $p$name --help lacks $flag"; fail=1; }
   done
 done

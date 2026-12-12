@@ -334,9 +334,23 @@ test "renaming and trashing do what they say and nothing else" {
             return x.key(.enter);
         }
     }.to;
-    // Not over another file, not out of the folder.
+    // Not over another file, not out of the folder. The folder `x` exists, so
+    // only the check of the name stops "x/y", and a move out of the folder
+    // would otherwise succeed.
+    try tmp.dir.createDir(t.io, "x", .default_dir);
+    try tmp.dir.createDir(t.io, "sub", .default_dir);
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "sub/d", .data = "D" });
     for ([_][]const u8{ "b", "x/y", "..", "." }) |bad| try t.expect(rename(&actions, path, bad) == .none);
     var got: [4]u8 = undefined;
+    try t.expectEqualStrings("A", try tmp.dir.readFile(t.io, "a", &got));
+    try t.expectError(error.FileNotFound, tmp.dir.access(t.io, "x/y", .{}));
+    _ = rename(&actions, path, "x/y");
+    try t.expectEqualStrings("a name cannot be . or .. or hold a /", actions.status().?);
+    // From inside a folder, "../c" would put the file out of it.
+    const inner = try std.fmt.allocPrint(a, "{s}/sub/d", .{base});
+    try t.expect(rename(&actions, inner, "../c") == .none);
+    try t.expectEqualStrings("D", try tmp.dir.readFile(t.io, "sub/d", &got));
+    try t.expectError(error.FileNotFound, tmp.dir.access(t.io, "c", .{}));
     try t.expectEqualStrings("A", try tmp.dir.readFile(t.io, "a", &got));
     try t.expectEqualStrings("B", try tmp.dir.readFile(t.io, "b", &got));
     try t.expect(rename(&actions, path, "c") == .renamed);

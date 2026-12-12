@@ -260,4 +260,14 @@ test "many colours are cut down to the palette" {
     for (0..side * side) |i| rgba[i * 4 ..][0..4].* = .{ @intCast(i % side * 4), @intCast(i / side * 4), 128, 255 };
     const palette = try choose(t.allocator, rgba);
     try t.expectEqual(@as(usize, max_colors), palette.len);
+    // The entries differ, and each is a colour of the picture's kind (every
+    // pixel has blue 128).
+    var distinct: usize = 0;
+    for (palette.colors[0..palette.len], 0..) |c, i| {
+        for (palette.colors[0..i]) |d| {
+            if (std.mem.eql(u8, &c, &d)) break;
+        } else distinct += 1;
+        try t.expect(@abs(@as(i32, c[2]) - 128) <= 8);
+    }
+    try t.expect(distinct > max_colors / 2);
 }

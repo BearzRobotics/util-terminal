@@ -28,5 +28,12 @@ fn mapped() ?u64 {
 
 test "the size of the address space is read" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
-    try std.testing.expect(mapped().? > 0);
+    const before = mapped().?;
+    try std.testing.expect(before > 0);
+    // A mapping of 64 MiB shows in the size (and goes again when freed).
+    const big = try std.heap.page_allocator.alloc(u8, 64 << 20);
+    const during = mapped().?;
+    std.heap.page_allocator.free(big);
+    try std.testing.expect(during >= before + (64 << 20));
+    try std.testing.expect(mapped().? < during);
 }

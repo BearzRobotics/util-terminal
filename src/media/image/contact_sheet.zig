@@ -94,6 +94,10 @@ test "blit centres a small thumbnail and ignores a wrong size" {
     // cell 1 starts at x = 6, +1 gap half, +(4-1)/2 = 1 -> x 8; y = 1 + 1 = 2.
     const at = (2 * 12 + 8) * 4;
     try t.expectEqualSlices(u8, &one, px[at..][0..4]);
+    const before = try a.dupe(u8, px);
+    defer a.free(before);
     blit(l, px, 5, &one, 1, 1); // index out of range: nothing happens
+    try t.expectEqualSlices(u8, before, px);
     blit(l, px, 0, one[0..3], 1, 1); // wrong length: nothing happens
+    try t.expectEqualSlices(u8, before, px);
 }

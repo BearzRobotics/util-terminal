@@ -355,17 +355,21 @@ test "stats: frames per second and throughput" {
 test "the stored PNG is well formed and decodes to the same pixels" {
     const t = std.testing;
     const decode = @import("../../media/image/decode.zig");
-    const w = 70;
-    const h = 40; // stored blocks must span more than one 64 KiB block
-    var px: [w * h * 4]u8 = undefined;
-    fillPixels(&px, .{ .width = w, .height = h });
-    var png: std.ArrayList(u8) = .empty;
-    defer png.deinit(t.allocator);
-    try pngStored(t.allocator, &png, &px, w, h);
     decode.isolate_decoding = false;
     defer decode.isolate_decoding = true;
-    const d = try decode.decode(t.allocator, png.items);
-    defer d.deinit(t.allocator);
-    try t.expectEqual(@as(usize, w), d.width);
-    try t.expectEqualSlices(u8, &px, d.rgba);
+    // One block; two blocks (80100 raw bytes); exactly one full block, and the
+    // block of 65535 bytes plus one more byte.
+    for ([_][2]u32{ .{ 70, 40 }, .{ 200, 100 }, .{ 64, 255 }, .{ 64, 256 } }) |size| {
+        const px = try t.allocator.alloc(u8, size[0] * size[1] * 4);
+        defer t.allocator.free(px);
+        fillPixels(px, .{ .width = size[0], .height = size[1] });
+        var png: std.ArrayList(u8) = .empty;
+        defer png.deinit(t.allocator);
+        try pngStored(t.allocator, &png, px, size[0], size[1]);
+        const d = try decode.decode(t.allocator, png.items);
+        defer d.deinit(t.allocator);
+        try t.expectEqual(@as(usize, size[0]), d.width);
+        try t.expectEqual(@as(usize, size[1]), d.height);
+        try t.expectEqualSlices(u8, px, d.rgba);
+    }
 }

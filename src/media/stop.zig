@@ -14,7 +14,7 @@ pub fn stop(child: *std.process.Child, io: Io) void {
 
 test "a child that will not take no for an answer is still ended" {
     const t = std.testing;
-    var child = std.process.spawn(t.io, .{ .argv = &.{ "sh", "-c", "trap '' TERM; echo ready; exec sleep 600" }, .stdin = .ignore, .stdout = .pipe, .stderr = .ignore }) catch return error.SkipZigTest;
+    var child = std.process.spawn(t.io, .{ .argv = &.{ "sh", "-c", "trap '' TERM; echo ready; exec sleep 600" }, .stdin = .ignore, .stdout = .pipe, .stderr = .ignore }) catch |e| return e;
     // The trap is set once the shell says so.
     var buf: [16]u8 = undefined;
     var bufs = [1][]u8{&buf};

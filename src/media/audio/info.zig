@@ -1005,6 +1005,53 @@ test "parseJson reads what writeJson wrote" {
     try t.expectError(error.InvalidJson, parseJson(a, "nope"));
 }
 
+test "parseJson keeps every field: what is read is written again the same" {
+    const t = std.testing;
+    var arena_state = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const original: Info = .{
+        .format = .flac,
+        .codec = "flac",
+        .sample_rate = 96000,
+        .channels = 6,
+        .bits = 24,
+        .duration = 183.25,
+        .duration_estimated = true,
+        .bit_rate = 1411000,
+        .lossless = true,
+        .cover = true,
+        .tags = .{ .title = "T", .artist = "Ar", .album = "Al", .album_artist = "AA", .date = "2024", .track = "3/9", .genre = "G", .comment = "C \"q\"" },
+    };
+    var first: [4096]u8 = undefined;
+    var w = Io.Writer.fixed(&first);
+    try w.writeByte('[');
+    try writeJson(&w, "x.flac", 7, original);
+    try w.writeByte(']');
+    const files = try parseJson(a, w.buffered());
+    try t.expectEqual(@as(usize, 1), files.len);
+    const got = files[0].info;
+    try t.expectEqual(original.format, got.format);
+    try t.expectEqualStrings(original.codec, got.codec);
+    try t.expectEqual(original.sample_rate, got.sample_rate);
+    try t.expectEqual(original.channels, got.channels);
+    try t.expectEqual(original.bits, got.bits);
+    try t.expectEqual(original.duration, got.duration);
+    try t.expectEqual(original.duration_estimated, got.duration_estimated);
+    try t.expectEqual(original.bit_rate, got.bit_rate);
+    try t.expectEqual(original.lossless, got.lossless);
+    try t.expectEqual(original.cover, got.cover);
+    inline for ([_][]const u8{ "title", "artist", "album", "album_artist", "date", "track", "genre", "comment" }) |name| {
+        try t.expectEqualStrings(@field(original.tags, name).?, @field(got.tags, name) orelse "(missing)");
+    }
+    var second: [4096]u8 = undefined;
+    var w2 = Io.Writer.fixed(&second);
+    try w2.writeByte('[');
+    try writeJson(&w2, files[0].path, files[0].size, got);
+    try w2.writeByte(']');
+    try t.expectEqualStrings(w.buffered(), w2.buffered());
+}
+
 test "text output hides control bytes" {
     const t = std.testing;
     var buf: [1024]u8 = undefined;

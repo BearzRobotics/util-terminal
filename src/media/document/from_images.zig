@@ -117,10 +117,25 @@ test "every orientation keeps the picture on its page" {
             try t.expect(x >= 0 and x <= pw and y >= 0 and y <= ph);
         }
     }
-    // Turned a quarter clockwise, the stored top left goes to the top right.
-    const six = turn(6, w, h);
-    try t.expectEqual(@as(f64, h), six.e);
-    try t.expectEqual(@as(f64, 0), six.f);
+    // Where the stored top left, top right and bottom left corners land, by
+    // the EXIF table (y runs down). Mirror pairs differ in these.
+    const expected = [8][3][2]f64{
+        .{ .{ 0, 0 }, .{ w, 0 }, .{ 0, h } }, // 1: as stored
+        .{ .{ w, 0 }, .{ 0, 0 }, .{ w, h } }, // 2: mirrored left to right
+        .{ .{ w, h }, .{ 0, h }, .{ w, 0 } }, // 3: upside down
+        .{ .{ 0, h }, .{ w, h }, .{ 0, 0 } }, // 4: mirrored top to bottom
+        .{ .{ 0, 0 }, .{ 0, w }, .{ h, 0 } }, // 5: transposed
+        .{ .{ h, 0 }, .{ h, w }, .{ 0, 0 } }, // 6: a quarter clockwise
+        .{ .{ h, w }, .{ h, 0 }, .{ 0, w } }, // 7: transversed
+        .{ .{ 0, w }, .{ 0, 0 }, .{ h, w } }, // 8: a quarter counter-clockwise
+    };
+    for (expected, 1..) |corners, o| {
+        const m = turn(@intCast(o), w, h);
+        for ([_][2]f64{ .{ 0, 0 }, .{ w, 0 }, .{ 0, h } }, corners) |p, want| {
+            try t.expectEqual(want[0], m.a * p[0] + m.c * p[1] + m.e);
+            try t.expectEqual(want[1], m.b * p[0] + m.d * p[1] + m.f);
+        }
+    }
 }
 
 test "a picture becomes a page of its size" {

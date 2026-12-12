@@ -596,8 +596,12 @@ test "Groups: names add up, repeats are harmless, unknown names are refused" {
 test "the default groups are those the manual names, and every name is taken" {
     const t = std.testing;
     try t.expectEqual(Groups{ .graphics = true, .keyboard = true, .mouse = true, .screen = true, .charset = true }, Groups.default);
-    for ([_][]const u8{ "graphics", "keyboard", "mouse", "screen", "charset", "visual", "colors", "text", "input", "bench" }) |name| {
+    // Each name selects its own group and no other.
+    inline for (.{ "graphics", "keyboard", "mouse", "screen", "charset", "visual", "colors", "text", "input", "bench" }) |name| {
         var g: Groups = .{};
         try t.expect(g.add(name));
+        var expected: Groups = .{};
+        @field(expected, name) = true;
+        try t.expectEqual(expected, g);
     }
 }
