@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- pdf-zig 0.14.0 (was 0.13.0), pdfrender-zig 0.3.0-rc.9 (was rc.5) and ebook-zig 0.1.0-rc.9 (was rc.7).
+- **Fixed:** `pview` and `fm` no longer show a dark strip beside a page or picture whose size is not a whole number of cells; it is padded with its own paper colour.
+
 ## 0.1.0-rc.5 (pre-release)
 
 A release of fixes from a review of the whole code base.
