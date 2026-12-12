@@ -41,13 +41,6 @@ pub fn outputName(arena: Allocator, input: []const u8, directory: ?[]const u8, e
     return std.fs.path.join(arena, &.{ dir, name });
 }
 
-/// Whether the two names are one file.
-pub fn sameFile(ctx: cli.Context, input: []const u8, target: []const u8) bool {
-    const a = Io.Dir.cwd().statFile(ctx.io, input, .{}) catch return false;
-    const b = Io.Dir.cwd().statFile(ctx.io, target, .{}) catch return false;
-    return a.inode == b.inode and a.size == b.size and a.mtime.nanoseconds == b.mtime.nanoseconds;
-}
-
 /// Whether `target` is named as some other kind of picture than the PNG that
 /// would be written into it.
 pub fn namedNotPng(target: []const u8) bool {
@@ -58,8 +51,69 @@ pub fn namedNotPng(target: []const u8) bool {
     return false;
 }
 
-/// Whether `input` may be converted into `target`; says why not.
-pub fn mayWrite(ctx: cli.Context, input: []const u8, target: []const u8, force: bool) bool {
+/// What a file is, as far as this run can tell: the identity of one that is
+/// read or was written. The inode alone can repeat on another device, which
+/// the standard library's `Stat` does not name, so size and time join it.
+pub const FileId = struct {
+    inode: Io.File.INode,
+    size: u64,
+    mtime_ns: i96,
+
+    fn of(stat: Io.File.Stat) FileId {
+        return .{ .inode = stat.inode, .size = stat.size, .mtime_ns = stat.mtime.nanoseconds };
+    }
+};
+
+/// The files one run reads and the files it has written. A result may be
+/// none of them: a result that replaced an input before it was read, or
+/// another result of the same run, loses data that --force never meant to
+/// cover (it is for files that were there before the run).
+pub const Claims = struct {
+    ids: std.ArrayList(FileId) = .empty,
+
+    /// Remember every input; "-" and names that cannot be read are skipped
+    /// (they are reported when they are used).
+    pub fn init(ctx: cli.Context, inputs: []const []const u8) Claims {
+        var c: Claims = .{};
+        for (inputs) |in| {
+            if (std.mem.eql(u8, in, "-")) continue;
+            const stat = Io.Dir.cwd().statFile(ctx.io, in, .{}) catch continue;
+            c.ids.append(ctx.gpa, .of(stat)) catch {};
+        }
+        return c;
+    }
+
+    pub fn deinit(c: *Claims, ctx: cli.Context) void {
+        c.ids.deinit(ctx.gpa);
+    }
+
+    /// Whether `target` is, or is a hard link of, a file in the set. A symbolic
+    /// link is looked at itself: it is replaced, not followed.
+    pub fn has(c: Claims, io: Io, target: []const u8) bool {
+        const stat = Io.Dir.cwd().statFile(io, target, .{ .follow_symlinks = false }) catch return false;
+        const id = FileId.of(stat);
+        for (c.ids.items) |known| if (std.meta.eql(known, id)) return true;
+        return false;
+    }
+
+    /// Note that `target` has just been written.
+    pub fn wrote(c: *Claims, ctx: cli.Context, target: []const u8) void {
+        const stat = Io.Dir.cwd().statFile(ctx.io, target, .{ .follow_symlinks = false }) catch return;
+        c.ids.append(ctx.gpa, .of(stat)) catch {};
+    }
+
+    /// Whether `target` may be written: not an input, not a result already
+    /// written by this run. Says why not.
+    pub fn mayWrite(c: Claims, ctx: cli.Context, target: []const u8) bool {
+        if (!c.has(ctx.io, target)) return true;
+        safe_text.warn(ctx, "{s}: is an input or was written earlier in this run; name another with --output or --output-dir", .{target});
+        return false;
+    }
+};
+
+/// Whether `input` may be converted into `target`; says why not. `claims` are
+/// the other inputs and the results so far.
+pub fn mayWrite(ctx: cli.Context, claims: Claims, input: []const u8, target: []const u8, force: bool) bool {
     const cwd = Io.Dir.cwd();
     const in_stat = cwd.statFile(ctx.io, input, .{}) catch {
         safe_text.warn(ctx, "{s}: no such file", .{input});
@@ -71,10 +125,11 @@ pub fn mayWrite(ctx: cli.Context, input: []const u8, target: []const u8, force: 
     }
     // The target itself: a link, even a dangling one, is something that exists.
     const out_stat = cwd.statFile(ctx.io, target, .{ .follow_symlinks = false }) catch return true;
-    if (out_stat.inode == in_stat.inode and out_stat.size == in_stat.size and out_stat.mtime.nanoseconds == in_stat.mtime.nanoseconds) {
+    if (std.meta.eql(FileId.of(out_stat), FileId.of(in_stat))) {
         safe_text.warn(ctx, "{s}: the result would replace the input; name another with --output", .{target});
         return false;
     }
+    if (!claims.mayWrite(ctx, target)) return false;
     if (!force) {
         safe_text.warn(ctx, "{s}: exists (use --force to replace it)", .{target});
         return false;
@@ -331,6 +386,38 @@ test "a result name as long as the file system allows can be written" {
     const partial = try partialName(a, out, "qoi");
     try t.expect(std.fs.path.basename(partial).len < 40);
     try t.expect(std.mem.endsWith(u8, partial, ".part.qoi"));
+}
+
+test "a result may not be an input or an earlier result of the run" {
+    const t = std.testing;
+    const io = t.io;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try tmp.dir.writeFile(io, .{ .sub_path = "photo.png", .data = "original" });
+    var buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const root_dir = buf[0..try tmp.dir.realPath(io, &buf)];
+    const input = try std.fmt.allocPrint(a, "{s}/photo.png", .{root_dir});
+    const other = try std.fmt.allocPrint(a, "{s}/other.png", .{root_dir});
+    const alias = try std.fmt.allocPrint(a, "{s}/./photo.png", .{root_dir});
+
+    var claims: Claims = .{};
+    defer claims.ids.deinit(t.allocator);
+    // Written as an input of the run.
+    try claims.ids.append(t.allocator, FileId.of(try Io.Dir.cwd().statFile(io, input, .{})));
+    try t.expect(claims.has(io, input));
+    try t.expect(claims.has(io, alias));
+    try t.expect(!claims.has(io, other));
+    // A link to the input is a name of its own: it is replaced, not followed.
+    try tmp.dir.symLink(io, "photo.png", "link.png", .{});
+    try t.expect(!claims.has(io, try std.fmt.allocPrint(a, "{s}/link.png", .{root_dir})));
+    // A result written by the run is claimed too.
+    try writeBeside(io, a, other, "result", false, .default_file);
+    try t.expect(!claims.has(io, other));
+    try claims.ids.append(t.allocator, FileId.of(try Io.Dir.cwd().statFile(io, other, .{ .follow_symlinks = false })));
+    try t.expect(claims.has(io, other));
 }
 
 test "ffmpeg's words are cleaned like names, and a cut never splits a character" {

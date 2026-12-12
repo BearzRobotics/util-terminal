@@ -63,6 +63,24 @@ ln -sf victim.txt "$work/link2.png"
 $bin/${p}vthumb -f -o "$work/link2.png" testdata/video/pattern.mp4 >/dev/null 2>&1
 want "vthumb wrote through a link" "$(cat "$work/victim.txt")" "^victim$"
 want "vthumb made no picture" "$($bin/${p}iinfo "$work/link2.png" 2>&1)" "format: +PNG"
+# A result may not replace another input of the same run, even with --force.
+mkdir "$work/same"; cp testdata/image/pattern.png "$work/same/x.png"; cp testdata/image/pattern.jpg "$work/same/x.jpg"
+before=$(cksum < "$work/same/x.png")
+refuses "iconvert replaced another input" $bin/${p}iconvert -f -t png "$work/same/x.jpg" "$work/same/x.png"
+$bin/${p}iconvert -f -t png "$work/same/x.jpg" "$work/same/x.png" >/dev/null 2>&1
+want "iconvert changed an input" "$(cksum < "$work/same/x.png")" "^${before}$"
+cp testdata/image/pattern.png "$work/same/y.png"; cp testdata/image/pattern.png "$work/same/y-resized.png"
+before=$(cksum < "$work/same/y-resized.png")
+$bin/${p}iresize -f -W 8 "$work/same/y.png" "$work/same/y-resized.png" >/dev/null 2>&1
+want "iresize changed an input" "$(cksum < "$work/same/y-resized.png")" "^${before}$"
+# Two documents of one name must not replace each other's pages under --force.
+mkdir "$work/da" "$work/db" "$work/dl" "$work/pout"
+cp testdata/document/pages.pdf "$work/da/doc.pdf"; cp testdata/document/pages.pdf "$work/db/doc.pdf"
+refuses "pconvert let a second doc.pdf replace the first one's pages" $bin/${p}pconvert -t png -r 20 -f -d "$work/pout" "$work/da/doc.pdf" "$work/db/doc.pdf"
+# pconvert never writes through a link: the link is replaced itself.
+cp testdata/document/pages.pdf "$work/dl/s.pdf"; echo victim > "$work/victim2.txt"; ln -s ../victim2.txt "$work/dl/s-1.png"
+$bin/${p}pconvert -t png -r 20 -f "$work/dl/s.pdf" >/dev/null 2>&1
+want "pconvert wrote through a link" "$(cat "$work/victim2.txt")" "^victim$"
 want "unicode inspect" "$($bin/${p}unicode U+2192 2>&1)" "RIGHTWARDS ARROW$"
 want "unicode search" "$($bin/${p}unicode euro sign 2>&1)" "^U\+20AC"
 want "unicode reads standard input" "$(printf '\033' | $bin/${p}unicode 2>&1)" "U\+001B"

@@ -72,42 +72,65 @@ fn pngName(gpa: std.mem.Allocator, path: []const u8, dir: ?[]const u8, page: usi
     return std.fmt.allocPrint(gpa, "{s}/{s}-{d:0>[3]}.png", .{ trimmed, stem, page, digits });
 }
 
-/// A file opened for writing, or standard output.
+/// A file being written, or standard output. The bytes go to a new file of
+/// its own beside `path` (created exclusively, so no link is followed and no
+/// file is touched), which is renamed onto `path` when the sink is closed
+/// without trouble: an old file is kept whole if the new one cannot be
+/// finished, and a link at `path` is replaced, not written through.
 const Sink = struct {
     file: Io.File,
     path: []const u8,
+    /// The unfinished file; empty for standard output. Owned.
+    partial: []const u8 = "",
+    force: bool = false,
+    /// Set when a write failed: the unfinished file is then removed.
+    failed: bool = false,
 
-    /// Null after a diagnostic.
-    fn open(ctx: cli.Context, path: []const u8, force: bool, inputs: []const []const u8) ?Sink {
+    /// Null after a diagnostic. `claims` holds the inputs and what has been
+    /// written already in this run, none of which may be replaced, --force
+    /// or not.
+    fn open(ctx: cli.Context, claims: job.Claims, path: []const u8, force: bool) ?Sink {
         if (std.mem.eql(u8, path, "-")) return .{ .file = Io.File.stdout(), .path = path };
-        // Creating the file empties it, so an input named as output is lost.
-        for (inputs) |in| if (!std.mem.eql(u8, in, "-") and job.sameFile(ctx, in, path)) {
-            safe_text.warn(ctx, "{s}: the result would replace the input; name another with --output", .{path});
+        if (!claims.mayWrite(ctx, path)) return null;
+        if (!force) {
+            // A link, even a dangling one, is something that exists.
+            if (Io.Dir.cwd().statFile(ctx.io, path, .{ .follow_symlinks = false })) |_| {
+                safe_text.warn(ctx, "{s}: exists (use --force to replace it)", .{path});
+                return null;
+            } else |_| {}
+        }
+        const partial = job.partialName(ctx.gpa, path, "tmp") catch return null;
+        const file = Io.Dir.cwd().createFile(ctx.io, partial, .{ .exclusive = true }) catch |e| {
+            safe_text.warn(ctx, "{s}: cannot write ({s})", .{ path, @errorName(e) });
+            ctx.gpa.free(partial);
             return null;
         };
-        const file = Io.Dir.cwd().createFile(ctx.io, path, .{ .exclusive = !force }) catch |e| {
-            if (e == error.PathAlreadyExists)
-                safe_text.warn(ctx, "{s}: exists (use --force to replace it)", .{path})
-            else
-                safe_text.warn(ctx, "{s}: cannot write ({s})", .{ path, @errorName(e) });
-            return null;
-        };
-        return .{ .file = file, .path = path };
+        return .{ .file = file, .path = path, .partial = partial, .force = force };
     }
 
-    fn close(s: Sink, ctx: cli.Context) void {
-        if (!std.mem.eql(u8, s.path, "-")) s.file.close(ctx.io);
+    /// Finish the file: give it its name, or remove it after a failure.
+    /// Whether it is in place.
+    fn close(s: Sink, ctx: cli.Context, claims: *job.Claims) bool {
+        if (s.partial.len == 0) return true;
+        defer ctx.gpa.free(s.partial);
+        s.file.close(ctx.io);
+        if (s.failed) {
+            job.discard(ctx.io, s.partial);
+            return false;
+        }
+        if (!job.publish(ctx, s.partial, s.path, s.force)) return false;
+        claims.wrote(ctx, s.path);
+        return true;
     }
 };
 
-fn write(ctx: cli.Context, path: []const u8, force: bool, inputs: []const []const u8, data: []const u8) bool {
-    const sink = Sink.open(ctx, path, force, inputs) orelse return false;
-    defer sink.close(ctx);
+fn write(ctx: cli.Context, claims: *job.Claims, path: []const u8, force: bool, data: []const u8) bool {
+    var sink = Sink.open(ctx, claims.*, path, force) orelse return false;
     sink.file.writeStreamingAll(ctx.io, data) catch |e| {
         safe_text.warn(ctx, "{s}: cannot write ({s})", .{ path, @errorName(e) });
-        return false;
+        sink.failed = true;
     };
-    return true;
+    return sink.close(ctx, claims);
 }
 
 const Options = struct {
@@ -160,8 +183,9 @@ fn open(ctx: cli.Context, o: Options, path: []const u8, bytes: []const u8, text:
 fn toText(ctx: cli.Context, o: Options, files: []const []const u8) u8 {
     const dest = o.output orelse "-";
     const form_feed = !std.mem.eql(u8, dest, "-") or !(Io.File.stdout().isTty(ctx.io) catch false);
+    var claims: job.Claims = .init(ctx, files);
+    defer claims.deinit(ctx);
     var sink: ?Sink = null;
-    defer if (sink) |s| s.close(ctx);
     var trouble = false;
     var printed = false;
     for (files) |path| {
@@ -173,10 +197,23 @@ fn toText(ctx: cli.Context, o: Options, files: []const []const u8) u8 {
         const got = open(ctx, o, path, bytes, true, form_feed, &trouble) orelse continue;
         defer got.deinit(ctx.gpa);
         // Not opened before there is something to put in it.
-        if (sink == null) sink = Sink.open(ctx, dest, o.force, files) orelse return 1;
-        if (printed and !form_feed) sink.?.file.writeStreamingAll(ctx.io, "\n") catch return 4;
-        sink.?.file.writeStreamingAll(ctx.io, got.text) catch return 4;
+        if (sink == null) sink = Sink.open(ctx, claims, dest, o.force) orelse return 1;
+        if (printed and !form_feed) sink.?.file.writeStreamingAll(ctx.io, "\n") catch {
+            sink.?.failed = true;
+            _ = sink.?.close(ctx, &claims);
+            return 4;
+        };
+        sink.?.file.writeStreamingAll(ctx.io, got.text) catch {
+            sink.?.failed = true;
+            _ = sink.?.close(ctx, &claims);
+            return 4;
+        };
         printed = true;
+    }
+    // The unfinished file is given its name, also when some input had
+    // trouble; after a failed write it was removed above.
+    if (sink) |*sk| {
+        if (!sk.close(ctx, &claims)) trouble = true;
     }
     return @intFromBool(trouble);
 }
@@ -186,6 +223,10 @@ fn toPng(ctx: cli.Context, o: Options, files: []const []const u8) u8 {
     var fonts: std.heap.ArenaAllocator = .init(gpa);
     defer fonts.deinit();
     raster.loadFonts(ctx.io, fonts.allocator());
+    // The inputs and the pictures written so far: two inputs of one name in
+    // different folders must not replace each other's pages under --force.
+    var claims: job.Claims = .init(ctx, files);
+    defer claims.deinit(ctx);
     var trouble = false;
     for (files) |path| {
         const bytes = input.read(ctx, path) orelse {
@@ -220,7 +261,7 @@ fn toPng(ctx: cli.Context, o: Options, files: []const []const u8) u8 {
             const name = if (o.output) |out| gpa.dupe(u8, out) else pngName(gpa, path, o.dir, n, got.pages);
             const dest = name catch return 1;
             defer gpa.free(dest);
-            if (!write(ctx, dest, o.force, files, png)) {
+            if (!write(ctx, &claims, dest, o.force, png)) {
                 trouble = true;
                 continue;
             }
@@ -260,7 +301,9 @@ fn toPdf(ctx: cli.Context, o: Options, files: []const []const u8) u8 {
         safe_text.warn(ctx, "cannot make the document ({s})", .{@errorName(e)});
         return 1;
     };
-    return if (write(ctx, o.output.?, o.force, files, out.written())) 0 else 1;
+    var claims: job.Claims = .init(ctx, files);
+    defer claims.deinit(ctx);
+    return if (write(ctx, &claims, o.output.?, o.force, out.written())) 0 else 1;
 }
 
 pub fn main(ctx: cli.Context) u8 {

@@ -124,6 +124,9 @@ pub fn main(ctx: cli.Context) u8 {
     var out = Io.File.stdout().writerStreaming(ctx.io, &buf);
     const w = &out.interface;
     var failed = false;
+    // A result may not be one of the inputs, or one result another.
+    var claims: job.Claims = .init(ctx, operands);
+    defer claims.deinit(ctx);
     for (operands) |path| {
         const rule: Rule = if (exact) |e| .{ .exact = .{ e.w, e.h } } else if (percent) |pc| .{ .percent = pc } else .{ .fit = .{ width, height, enlarge } };
         const dest = destination(ctx, path, output, out_dir, suffix) orelse {
@@ -131,7 +134,7 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         };
         defer ctx.gpa.free(dest);
-        if (one(ctx, path, dest, rule, force)) {
+        if (one(ctx, &claims, path, dest, rule, force)) {
             safe_text.writeLine(w, dest, safe_text.stdoutIsTerminal(ctx)) catch return 4;
         } else failed = true;
     }
@@ -200,13 +203,13 @@ fn destination(ctx: cli.Context, path: []const u8, output: ?[]const u8, out_dir:
     return std.fmt.allocPrint(ctx.gpa, "{s}/{s}{s}.png", .{ std.mem.trimEnd(u8, dir, "/"), stem, suffix }) catch null;
 }
 
-fn one(ctx: cli.Context, path: []const u8, dest: []const u8, rule: Rule, force: bool) bool {
+fn one(ctx: cli.Context, claims: *job.Claims, path: []const u8, dest: []const u8, rule: Rule, force: bool) bool {
     if (job.namedNotPng(dest)) {
         safe_text.warn(ctx, "{s}: the result is a PNG; name it .png", .{dest});
         return false;
     }
     // Refuses the original itself, even with --force.
-    if (!job.mayWrite(ctx, path, dest, force)) return false;
+    if (!job.mayWrite(ctx, claims.*, path, dest, force)) return false;
     const loaded = image.load.fromFile(ctx.gpa, ctx.io, path) catch |e| {
         safe_text.warn(ctx, "{s}: {s}", .{ path, image.load.describe(e) });
         return false;
@@ -239,6 +242,7 @@ fn one(ctx: cli.Context, path: []const u8, dest: []const u8, rule: Rule, force: 
         safe_text.warn(ctx, "{s}: cannot write ({s})", .{ dest, @errorName(e) });
         return false;
     };
+    claims.wrote(ctx, dest);
     return true;
 }
 

@@ -143,12 +143,15 @@ pub fn main(ctx: cli.Context) u8 {
 
     job.catchInterrupt();
     var status: u8 = 0;
+    // A result may not be one of the inputs, or one result another.
+    var claims: job.Claims = .init(ctx, inputs);
+    defer claims.deinit(ctx);
     for (inputs) |input| {
         var arena_state: std.heap.ArenaAllocator = .init(ctx.gpa);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
         const target = output orelse (job.outputName(arena, input, directory, @tagName(format.?)) catch return 1);
-        const rc = one(ctx, arena, input, target, s, output == null) catch 1;
+        const rc = one(ctx, arena, &claims, input, target, s, output == null) catch 1;
         if (rc == 3 or rc == 130) return rc;
         status = @max(status, rc);
         if (job.wasInterrupted()) return 130;
@@ -156,8 +159,8 @@ pub fn main(ctx: cli.Context) u8 {
     return status;
 }
 
-fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8, s: Settings, announce: bool) !u8 {
-    if (!job.mayWrite(ctx, input, target, s.force)) return 1;
+fn one(ctx: cli.Context, arena: Allocator, claims: *job.Claims, input: []const u8, target: []const u8, s: Settings, announce: bool) !u8 {
+    if (!job.mayWrite(ctx, claims.*, input, target, s.force)) return 1;
     const loaded = image.load.fromFile(ctx.gpa, ctx.io, input) catch |e| {
         safe_text.warn(ctx, "{s}: {s}", .{ input, image.load.describe(e) });
         return 1;
@@ -196,6 +199,7 @@ fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8
         }
     }
     if (!job.publish(ctx, partial, target, s.force)) return 1;
+    claims.wrote(ctx, target);
     if (announce) {
         var buf: [1024]u8 = undefined;
         var out = Io.File.stdout().writerStreaming(ctx.io, &buf);

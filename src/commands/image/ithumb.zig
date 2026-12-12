@@ -171,7 +171,7 @@ fn makeOne(ctx: cli.Context, path: []const u8, cache: []const u8, size: thumb.Si
             safe_text.warn(ctx, "{s}: the thumbnail is a PNG; name it .png", .{o});
             return .failed;
         }
-        if (!job.mayWrite(ctx, path, o, force)) return .failed;
+        if (!job.mayWrite(ctx, .{}, path, o, force)) return .failed;
         dest = o;
     } else {
         const abs = cwd.realPathFileAlloc(ctx.io, path, ctx.gpa) catch |e| {

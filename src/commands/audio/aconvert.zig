@@ -132,12 +132,15 @@ pub fn main(ctx: cli.Context) u8 {
 
     if (!s.print) job.catchInterrupt();
     var status: u8 = 0;
+    // A result may not be one of the inputs, or one result another.
+    var claims: job.Claims = .init(ctx, inputs);
+    defer claims.deinit(ctx);
     for (inputs) |input| {
         var arena_state: std.heap.ArenaAllocator = .init(ctx.gpa);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
         const target = output orelse (job.outputName(arena, input, directory, @tagName(format.?)) catch return 1);
-        const rc = one(ctx, arena, input, target, s, output == null) catch 1;
+        const rc = one(ctx, arena, &claims, input, target, s, output == null) catch 1;
         if (rc == 3 or rc == 130) return rc;
         status = @max(status, rc);
     }
@@ -169,8 +172,8 @@ fn sampleBits(ctx: cli.Context, arena: Allocator, path: []const u8) ?u32 {
     return info.bits;
 }
 
-fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8, s: Settings, announce: bool) !u8 {
-    if (!s.print and !job.mayWrite(ctx, input, target, s.force)) return 1;
+fn one(ctx: cli.Context, arena: Allocator, claims: *job.Claims, input: []const u8, target: []const u8, s: Settings, announce: bool) !u8 {
+    if (!s.print and !job.mayWrite(ctx, claims.*, input, target, s.force)) return 1;
     var options = s.options;
     if (options.format == .wav) options.bits = sampleBits(ctx, arena, input);
     const partial = try job.partialName(arena, target, @tagName(options.format));
@@ -212,6 +215,7 @@ fn one(ctx: cli.Context, arena: Allocator, input: []const u8, target: []const u8
         },
     }
     if (!job.publish(ctx, partial, target, s.force)) return 1;
+    claims.wrote(ctx, target);
     if (announce) {
         try safe_text.writeLine(&out.interface, target, safe_text.stdoutIsTerminal(ctx));
         try out.interface.flush();
