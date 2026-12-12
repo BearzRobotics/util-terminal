@@ -75,7 +75,7 @@ pub fn main(ctx: cli.Context) u8 {
                     safe_text.warn(ctx, "ffprobe not found: install FFmpeg to read video and audio files", .{});
                     return 3;
                 },
-                error.Failed, error.InvalidProbe => safe_text.warn(ctx, "{s}: not a readable media file", .{path}),
+                error.Failed, error.InvalidProbe => safe_text.warn(ctx, "{s}: {s}", .{ path, safe_text.whyNotReadable(ctx, path) }),
                 error.Timeout => safe_text.warn(ctx, "{s}: ffprobe took too long", .{path}),
                 error.TooMuchOutput => safe_text.warn(ctx, "{s}: ffprobe wrote too much output", .{path}),
                 error.OutOfMemory => safe_text.warn(ctx, "out of memory", .{}),

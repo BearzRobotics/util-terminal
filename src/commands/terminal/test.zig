@@ -256,6 +256,16 @@ fn runBench(gpa: std.mem.Allocator, session: *Session, hints: caps.Hints, timeou
     if (bench.slow_build)
         out.add("bench: this is a Debug build, so the encoding times below are inflated (the terminal times are not); build with -Doptimize=ReleaseFast for fair encoding numbers", .{ .outcome = .skipped, .message = "note" }) catch return error.WriteFailed;
 
+    // A terminal that answers the question but ignores the pictures would
+    // "take" every frame: it must show that it takes a picture before any
+    // frame is timed.
+    const takes = kitty_checks.transmit(session, o, &buf) catch |e| return keyError(e);
+    kitty_checks.deleteCheckImage(session, o) catch {};
+    if (takes.outcome != .pass) {
+        out.add("bench: the terminal takes a Kitty picture", .{ .outcome = if (takes.outcome == .fail) .fail else .no_reply, .message = if (takes.message.len > 0) takes.message else "no answer to a picture, so no frame is timed" }) catch return error.WriteFailed;
+        return .some_failed;
+    }
+
     var mean: f64 = 0;
     var worst: f64 = 0;
     bench.useRunId(session.io);
@@ -427,13 +437,16 @@ fn runMouse(session: *Session, timeout_ms: i32, out: *Report) SessionError!Statu
     inline for (modes, 0..) |m, i| {
         was_on[i] = keyboard_checks.modeIsSet(session, timeout_ms, &buf, m.number) catch |e| return keyError(e);
     }
+    // What was on is put back on every way out, an interruption too.
+    defer for (modes, 0..) |m, i| {
+        if (!was_on[i]) continue;
+        var seq: [16]u8 = undefined;
+        session.write(std.fmt.bufPrint(&seq, "\x1b[?{d}h", .{m.number}) catch continue) catch {};
+    };
     inline for (modes) |m| {
         const r = keyboard_checks.modeSetReset(session, timeout_ms, &buf, m.number) catch |e| return keyError(e);
         out.add(m.name, r) catch return error.WriteFailed;
         if (r.outcome != .pass) all = false;
-    }
-    inline for (modes, 0..) |m, i| {
-        if (was_on[i]) session.write(std.fmt.comptimePrint("\x1b[?{d}h", .{m.number})) catch |e| return keyError(e);
     }
     return if (all) .all_passed else .some_failed;
 }

@@ -18,6 +18,17 @@ const cli = @import("util_core").cli;
 /// output is split at tabs (lists, tables) show it as `?`.
 pub const Tab = enum { space, mark };
 
+/// Why a program that reads media could not read `path`: a name that is not
+/// there or is a folder is said so, whatever the other program answered.
+pub fn whyNotReadable(ctx: cli.Context, path: []const u8) []const u8 {
+    const stat = Io.Dir.cwd().statFile(ctx.io, path, .{}) catch |e| return switch (e) {
+        error.FileNotFound => "no such file",
+        error.AccessDenied, error.PermissionDenied => "permission denied",
+        else => "not a readable media file",
+    };
+    return if (stat.kind == .directory) "is a directory" else "not a readable media file";
+}
+
 /// One step through `s` at `i`: the length of the character there and whether
 /// it may be shown as it is. An invalid or truncated byte is a step of 1.
 const Step = struct { len: usize, ok: bool };

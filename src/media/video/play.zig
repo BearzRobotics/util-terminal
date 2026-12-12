@@ -86,6 +86,8 @@ pub const Options = struct {
     fps: u32,
     /// Seconds to skip at the start.
     start: f64 = 0,
+    /// The stream the size was worked out from; ffmpeg would pick by itself.
+    stream: ?u32 = null,
 };
 
 /// ffmpeg's command line: raw RGBA frames of `o.width` x `o.height` at `o.fps`
@@ -97,6 +99,9 @@ pub fn argv(arena: std.mem.Allocator, url: []const u8, o: Options) std.mem.Alloc
     if (o.start > 0) try a.appendSlice(arena, &.{ "-ss", try std.fmt.allocPrint(arena, "{d:.3}", .{o.start}) });
     try a.appendSlice(arena, &.{
         "-i",       url,
+    });
+    if (o.stream) |index| try a.appendSlice(arena, &.{ "-map", try std.fmt.allocPrint(arena, "0:{d}", .{index}) });
+    try a.appendSlice(arena, &.{
         "-an",      "-sn",
         "-dn",      "-vf",
         try std.fmt.allocPrint(arena, "fps={d},scale={d}:{d}:flags=bilinear,format=rgba", .{ o.fps, o.width, o.height }),
@@ -165,6 +170,9 @@ test "argv names the file with file: and asks for rgba on a pipe" {
     }
     try t.expect(found_i);
     try t.expectEqualStrings("pipe:1", a[a.len - 1]);
+    // Only files may be opened, said before the input it is for.
+    const white = std.mem.indexOf(u8, std.mem.join(arena_state.allocator(), "\x00", a) catch "", "-protocol_whitelist\x00file\x00-ss\x005.000\x00-i\x00") != null;
+    try t.expect(white);
     var vf: ?[]const u8 = null;
     for (a, 0..) |x, i| if (std.mem.eql(u8, x, "-vf")) {
         vf = a[i + 1];

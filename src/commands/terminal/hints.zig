@@ -83,8 +83,13 @@ fn search(ctx: cli.Context, arena: Allocator, text: []const u8, settings: Settin
             while (at < line.len) {
                 const hit = (try m.find(line, at)) orelse break;
                 if (hit.end() > hit.start()) {
-                    try spans.append(arena, .{ .start = hit.start(), .end = hit.end(), .kind = .word });
-                    at = hit.end();
+                    // A match may begin or end inside a character: the whole of it counts.
+                    var from = hit.start();
+                    while (from > at and from < line.len and line[from] & 0xc0 == 0x80) from -= 1;
+                    var to = hit.end();
+                    while (to < line.len and line[to] & 0xc0 == 0x80) to += 1;
+                    try spans.append(arena, .{ .start = from, .end = to, .kind = .word });
+                    at = to;
                 } else at = hit.start() + 1;
             }
         } else try finder.find(arena, line, settings.kinds, &spans);

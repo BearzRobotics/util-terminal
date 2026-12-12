@@ -208,7 +208,9 @@ pub fn shownSize(width: u32, height: u32, options: Options) scale.Size {
         const by_rows = @as(f64, @floatFromInt(@as(u64, r) * options.cell_height)) / h;
         factor = if (factor) |f| @min(f, by_rows) else by_rows;
     }
-    const f = factor orelse 1;
+    var f = factor orelse 1;
+    // Too large on either side: both shrink by the same factor.
+    f = @min(f, 8192 / w, 8192 / h);
     return .{
         .width = @intFromFloat(std.math.clamp(@round(w * f), 1, 8192)),
         .height = @intFromFloat(std.math.clamp(@round(h * f), 1, 8192)),
@@ -306,6 +308,10 @@ test "pictures are scaled to the sides given, in proportion" {
     try t.expectEqual(scale.Size{ .width = 100, .height = 67 }, shownSize(300, 200, o));
     o.rows = 2;
     try t.expectEqual(scale.Size{ .width = 60, .height = 40 }, shownSize(300, 200, o));
+    // A side over the limit shrinks both, so the proportions stay.
+    const tall = shownSize(200, 20000, .{});
+    try t.expectEqual(@as(u32, 8192), tall.height);
+    try t.expectEqual(@as(u32, 82), tall.width);
 }
 
 test "a character picture covers the cells asked for" {

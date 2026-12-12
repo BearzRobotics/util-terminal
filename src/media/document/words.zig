@@ -29,6 +29,13 @@ pub const Word = struct {
 const max_words = 20_000;
 const max_word = 200;
 
+/// At most `max_word` bytes of a word, never cutting a character in two.
+fn cutWord(text: []const u8) []const u8 {
+    var n = @min(text.len, max_word);
+    while (n > 0 and n < text.len and text[n] & 0xc0 == 0x80) n -= 1;
+    return text[0..n];
+}
+
 /// A piece of a line standing together.
 const Piece = struct { rect: Rect, first: usize, end: usize };
 
@@ -102,7 +109,7 @@ fn work(job: Job, arena: Allocator, w: *Io.Writer) u8 {
 fn writeWord(w: *Io.Writer, line: usize, rect: [4]f32, text: []const u8) Io.Writer.Error!void {
     try w.writeInt(u32, @intCast(line), .little);
     for (rect) |v| try w.writeInt(u32, @bitCast(v), .little);
-    const kept = text[0..@min(text.len, max_word)];
+    const kept = cutWord(text);
     try w.writeInt(u16, @intCast(kept.len), .little);
     try w.writeAll(kept);
 }
@@ -164,7 +171,7 @@ fn find(job: Job, arena: Allocator, w: *Io.Writer) !void {
                 try pieces.append(arena, .{ .rect = box, .first = words.items.len, .end = words.items.len + 1 });
                 open = true;
             }
-            try words.append(arena, .{ .rect = box, .text = text[0..@min(text.len, max_word)], .line = 0 });
+            try words.append(arena, .{ .rect = box, .text = cutWord(text), .line = 0 });
         }
     }
 

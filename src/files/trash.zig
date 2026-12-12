@@ -34,7 +34,23 @@ pub fn put(gpa: Allocator, io: Io, path: []const u8, place: Place) Error!void {
     if (!std.fs.path.isAbsolute(home_trash)) return error.NoTrash;
     // Not the root or the home folder, nor anything that holds the trash or
     // is part of it.
-    if (std.mem.eql(u8, real, "/") or within(place.home, real) or within(home_trash, real) or within(real, home_trash)) return error.Protected;
+    // Each of them also by the name a link leads to: the folder may be
+    // reached either way.
+    var home_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    var trash_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    var trash_full_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    const guarded = [_][]const u8{
+        place.home,
+        ops.realName(io, &home_buf, place.home) orelse place.home,
+    };
+    const trashes = [_][]const u8{
+        home_trash,
+        ops.realName(io, &trash_buf, home_trash) orelse home_trash,
+        if (Io.Dir.cwd().realPathFile(io, home_trash, &trash_full_buf)) |n| trash_full_buf[0..n] else |_| home_trash,
+    };
+    if (std.mem.eql(u8, real, "/")) return error.Protected;
+    for (guarded) |h| if (within(h, real)) return error.Protected;
+    for (trashes) |t| if (within(t, real) or within(real, t)) return error.Protected;
 
     if (try into(arena, io, home_trash, real, real)) return;
     // Another file system: its own trash, at its top.
@@ -118,12 +134,19 @@ fn into(arena: Allocator, io: Io, trash: []const u8, real: []const u8, recorded:
         const name = if (n == 1) stem else try std.fmt.allocPrint(arena, "{s}.{d}", .{ stem, n });
         const info_path = try std.fmt.allocPrint(arena, "{s}/{s}.trashinfo", .{ info, name });
         // Creating the record first, exclusively, claims the name.
-        cwd.writeFile(io, .{ .sub_path = info_path, .data = content.items, .flags = .{ .exclusive = true } }) catch |e| {
+        var record = cwd.createFile(io, info_path, .{ .exclusive = true }) catch |e| {
             if (e == error.PathAlreadyExists) continue;
             return failure(e);
         };
+        record.writeStreamingAll(io, content.items) catch |e| {
+            // Not left behind empty: it would hold the name and be no record.
+            record.close(io);
+            cwd.deleteFile(io, info_path) catch {};
+            return failure(e);
+        };
+        record.close(io);
         const target = try std.fs.path.join(arena, &.{ files, name });
-        Io.Dir.renamePreserve(cwd, real, cwd, target, io) catch |e| {
+        ops.renameNoReplace(io, real, target) catch |e| {
             cwd.deleteFile(io, info_path) catch {};
             return switch (e) {
                 error.PathAlreadyExists => continue,

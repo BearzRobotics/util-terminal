@@ -388,7 +388,8 @@ const Run = struct {
         // Per-file data lives in a scratch arena unless the result is kept.
         var scratch = std.heap.ArenaAllocator.init(r.ctx.gpa);
         defer scratch.deinit();
-        const target = if (r.o.sort != null) r.arena.allocator() else scratch.allocator();
+        // Kept in the run's arena only when a match is listed for sorting.
+        const target = scratch.allocator();
         const bytes = info_mod.readBytes(target, r.ctx.io, file) catch |e| {
             switch (e) {
                 error.OutOfMemory => safe_text.warn(r.ctx, "out of memory", .{}),
@@ -427,7 +428,8 @@ const Run = struct {
         if (r.o.count_only) return;
         if (r.o.sort != null) {
             const a = r.arena.allocator();
-            r.held.append(a, .{ .path = a.dupe(u8, path) catch return, .size = size, .info = info }) catch return;
+            const kept = info.keep(a) catch return;
+            r.held.append(a, .{ .path = a.dupe(u8, path) catch return, .size = size, .info = kept }) catch return;
             return;
         }
         writeMatch(r.w, r.o, r.matches == 1, path, size, info) catch {

@@ -76,6 +76,8 @@ const Entry = struct {
     arena: ?std.heap.ArenaAllocator = null,
     probe: ?probe.Probe = null,
     probe_tried: bool = false,
+    /// `probe` came from standard input (not from ffprobe) and is kept.
+    probe_from_json: bool = false,
     png: ?[]const u8 = null,
     thumb_tried: bool = false,
 };
@@ -164,9 +166,9 @@ const App = struct {
             const p = e.probe orelse return;
             if (probe_firstVideo(p) == null) return;
             var o: frames.Options = .{ .width = 200 };
-            if ((p.duration orelse 0) > 0) {
+            if ((root.media.video.filter.videoDuration(p) orelse 0) > 0) {
                 o.tiles = .{ .cols = 3, .rows = 2 };
-                o.duration = p.duration.?;
+                o.duration = root.media.video.filter.videoDuration(p).?;
             } else o.width = 400;
             e.png = frames.make(arena, a.ctx.io, e.path, o) catch null;
             a.cached += 1;
@@ -180,8 +182,10 @@ const App = struct {
             if (e.arena) |*ar| {
                 ar.deinit();
                 e.arena = null;
-                e.probe = null;
-                e.probe_tried = false;
+                if (!e.probe_from_json) {
+                    e.probe = null;
+                    e.probe_tried = false;
+                }
                 e.png = null;
                 e.thumb_tried = false;
             }
@@ -232,21 +236,24 @@ const App = struct {
         try w.print("\x1b[{d};1H\x1b[7m", .{a.term.rows});
         try w.splatByteAll(' ', a.term.cols);
         try w.print("\x1b[{d};1H", .{a.term.rows});
-        if (a.typing) {
-            var nb: [160]u8 = undefined;
-            try w.print(" filter: {s}_", .{browse.fitName(&nb, a.queryText())});
-        } else if (a.files.status()) |said| {
-            var nb: [160]u8 = undefined;
-            try w.print(" {s}", .{browse.fitName(&nb, said)});
-        } else if (a.message_len > 0) {
-            var nb: [160]u8 = undefined;
-            try w.print(" {s}", .{browse.fitName(&nb, a.message[0..a.message_len])});
-        } else {
-            try w.writeAll(" Enter play  / filter  y copy path  F2 rename  F8 trash  q quit");
-        }
         const count = a.visible.items.len;
-        var nb: [48]u8 = undefined;
-        const right = std.fmt.bufPrint(&nb, "{d}/{d} ", .{ if (count == 0) 0 else a.sel + 1, count }) catch "";
+        var rb: [48]u8 = undefined;
+        const right = std.fmt.bufPrint(&rb, "{d}/{d} ", .{ if (count == 0) 0 else a.sel + 1, count }) catch "";
+        // What is said must end before the counter, or the counter hides its end.
+        const room = @max(1, a.term.cols -| right.len -| 2);
+        if (a.typing) {
+            var nb: [256]u8 = undefined;
+            try w.print(" filter: {s}_", .{browse.fitName(nb[0..@min(nb.len, room)], a.queryText())});
+        } else if (a.files.status()) |said| {
+            var nb: [256]u8 = undefined;
+            try w.print(" {s}", .{browse.fitName(nb[0..@min(nb.len, room)], said)});
+        } else if (a.message_len > 0) {
+            var nb: [256]u8 = undefined;
+            try w.print(" {s}", .{browse.fitName(nb[0..@min(nb.len, room)], a.message[0..a.message_len])});
+        } else {
+            var nb: [256]u8 = undefined;
+            try w.print("{s}", .{browse.fitText(nb[0..@min(nb.len, room + 1)], " Enter play  / filter  y copy path  F2 rename  F8 trash  q quit")});
+        }
         if (a.term.cols > right.len) try w.print("\x1b[{d};{d}H{s}", .{ a.term.rows, a.term.cols - right.len + 1, right });
         try w.writeAll("\x1b[0m");
     }
@@ -297,7 +304,7 @@ const App = struct {
     fn line(a: *App, w: *Io.Writer, row: u32, x: u32, pane_w: usize, label: []const u8, secs: ?f64, _: ?u8) !u32 {
         var buf: [32]u8 = undefined;
         const s = secs orelse return row;
-        const total: u64 = @intFromFloat(@max(0, s));
+        const total: u64 = @intFromFloat(std.math.clamp(s, 0, 1e15));
         const clock = if (total >= 3600)
             std.fmt.bufPrint(&buf, "{d}:{d:0>2}:{d:0>2}", .{ total / 3600, total / 60 % 60, total % 60 }) catch ""
         else
@@ -370,7 +377,7 @@ const App = struct {
         var stats: vplay.Stats = .{};
         const characters = if (a.display.backend == .kitty) null else a.display.colors;
         if (characters != null) lay = lay.inCharacters();
-        const out = vplay.playLoop(a.ctx, a.session, e.path, lay, fps, 0, false, a.timeout_ms, &stats, false, .auto, characters);
+        const out = vplay.playLoop(a.ctx, a.session, e.path, v.index, lay, fps, 0, false, a.timeout_ms, &stats, false, .auto, characters);
         switch (out) {
             .refused => a.setMessage("the terminal refused a frame", .{}),
             .no_ffmpeg => a.setMessage("ffmpeg not found", .{}),
@@ -467,7 +474,7 @@ pub fn main(ctx: cli.Context) u8 {
                 safe_text.warn(ctx, "standard input: not a JSON array of media objects as written by vinfo or vgrep --json", .{});
                 return 2;
             };
-            for (files) |f| list.append(ctx.gpa, .{ .path = f.path, .probe = f.probe, .probe_tried = true }) catch return oom(ctx);
+            for (files) |f| list.append(ctx.gpa, .{ .path = f.path, .probe = f.probe, .probe_tried = true, .probe_from_json = true }) catch return oom(ctx);
         } else {
             var parts = std.mem.splitScalar(u8, bytes, if (nul) 0 else '\n');
             while (parts.next()) |name| {

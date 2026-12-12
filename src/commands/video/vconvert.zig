@@ -186,6 +186,14 @@ fn one(ctx: cli.Context, arena: Allocator, claims: *job.Claims, input: []const u
     // The length is only for the percentage; ffmpeg judges the file itself.
     var total: ?f64 = null;
     if (probe.run(arena, ctx.io, input)) |info| {
+        // Said once, so that nothing is lost without a word.
+        if (!(s.options.copy and s.options.format == .mkv)) {
+            var left_out: usize = 0;
+            for (info.streams) |st| {
+                if (st.kind == .subtitle or st.kind == .data or st.kind == .attachment) left_out += 1;
+            }
+            if (left_out > 0 and s.options.format != .gif) safe_text.warn(ctx, "{s}: {d} subtitle, data or attachment stream(s) are not kept (--copy to mkv keeps everything)", .{ input, left_out });
+        }
         if (info.duration) |d| {
             if (s.options.start >= d) {
                 safe_text.warn(ctx, "{s}: --start is past the end ({d:.1} s long)", .{ input, d });

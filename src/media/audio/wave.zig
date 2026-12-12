@@ -166,7 +166,7 @@ pub fn renderText(w: *Io.Writer, peaks: []const Peak, rows: u32) Io.Writer.Error
 
 /// `m:ss` or `h:mm:ss`.
 pub fn clock(buf: []u8, seconds: f64) []const u8 {
-    const total: u64 = @intFromFloat(@max(0, seconds));
+    const total: u64 = @intFromFloat(std.math.clamp(seconds, 0, 1e15));
     return (if (total >= 3600)
         std.fmt.bufPrint(buf, "{d}:{d:0>2}:{d:0>2}", .{ total / 3600, total / 60 % 60, total % 60 })
     else

@@ -241,9 +241,8 @@ pub const Actions = struct {
             std.fs.path.join(a.arena, &.{ dir, value }) catch return .none
         else
             a.arena.dupe(u8, value) catch return .none;
-        const cwd = Io.Dir.cwd();
         // Never over another file.
-        Io.Dir.renamePreserve(cwd, a.target, cwd, target, a.io) catch |e| {
+        ops.renameNoReplace(a.io, a.target, target) catch |e| {
             a.say("not renamed: {s}", .{ops.describe(e)});
             return .none;
         };

@@ -119,6 +119,12 @@ const Input = struct {
     size: u64,
 };
 
+fn readStream(ctx: cli.Context, file: Io.File, buf: []u8) !usize {
+    var rbuf: [4096]u8 = undefined;
+    var r = file.readerStreaming(ctx.io, &rbuf);
+    return r.interface.readSliceShort(buf);
+}
+
 /// Read the start of `path` (all of standard input for `-`); null, after
 /// printing a diagnostic, on failure.
 fn readInput(ctx: cli.Context, path: []const u8) ?Input {
@@ -146,11 +152,13 @@ fn readInput(ctx: cli.Context, path: []const u8) ?Input {
         safe_text.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) });
         return null;
     }).size;
-    const buf = ctx.gpa.alloc(u8, @intCast(@min(size, header_bytes))) catch {
+    // A pipe, a process substitution or a /proc file says 0: read it as a stream.
+    const streamed = size == 0;
+    const buf = ctx.gpa.alloc(u8, if (streamed) header_bytes else @intCast(@min(size, header_bytes))) catch {
         safe_text.warn(ctx, "out of memory", .{});
         return null;
     };
-    const n = file.readPositionalAll(ctx.io, buf, 0) catch |e| {
+    const n = (if (streamed) readStream(ctx, file, buf) else file.readPositionalAll(ctx.io, buf, 0)) catch |e| {
         ctx.gpa.free(buf);
         safe_text.warn(ctx, "{s}: cannot read: {s}", .{ path, @errorName(e) });
         return null;

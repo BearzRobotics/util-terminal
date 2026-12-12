@@ -61,7 +61,7 @@ pub const Filter = struct {
 fn textHas(value: ?[]const u8, needle: ?[]const u8) bool {
     const n = needle orelse return true;
     const v = value orelse return false;
-    return std.ascii.findIgnoreCase(v, n) != null;
+    return @import("../meta.zig").containsFold(v, n);
 }
 
 pub fn hasAnyTag(i: Info) bool {

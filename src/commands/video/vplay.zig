@@ -136,7 +136,7 @@ pub fn main(ctx: cli.Context) u8 {
             return 3;
         },
         else => {
-            safe_text.warn(ctx, "{s}: not a readable media file", .{path});
+            safe_text.warn(ctx, "{s}: {s}", .{ path, safe_text.whyNotReadable(ctx, path) });
             return 1;
         },
     };
@@ -185,7 +185,7 @@ pub fn main(ctx: cli.Context) u8 {
         return 4;
     };
     var stats: Stats = .{};
-    const outcome = playLoop(ctx, &session, path, lay, fps, start, loop, timeout_ms, &stats, true, medium, characters);
+    const outcome = playLoop(ctx, &session, path, video.index, lay, fps, start, loop, timeout_ms, &stats, true, medium, characters);
     session.close();
 
     if (!quiet) {
@@ -250,7 +250,7 @@ fn nowMs(io: Io, since: Io.Timestamp) f64 {
 /// Play `path` on `session`. With `alt_screen` the alternate screen is entered
 /// and left here; without it the caller owns the screen, which is cleared
 /// first and left cleared (only the picture is removed).
-pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play.Layout, fps: u32, start: f64, loop: bool, timeout_ms: i32, stats: *Stats, alt_screen: bool, medium: transfer.Request, characters: ?renderer.ansi.Colors) Outcome {
+pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, stream: u32, lay: play.Layout, fps: u32, start: f64, loop: bool, timeout_ms: i32, stats: *Stats, alt_screen: bool, medium: transfer.Request, characters: ?renderer.ansi.Colors) Outcome {
     const o: kg.Options = .{ .mode = .none, .idle_timeout_ms = timeout_ms };
     // Differs from run to run, so two players (or a player and icat) never
     // replace each other's picture.
@@ -259,7 +259,7 @@ pub fn playLoop(ctx: cli.Context, session: *Session, path: []const u8, lay: play
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const url = std.fmt.allocPrint(arena, "file:{s}", .{path}) catch return .failed;
-    const argv = play.argv(arena, url, .{ .width = lay.width, .height = lay.height, .fps = fps, .start = start }) catch return .failed;
+    const argv = play.argv(arena, url, .{ .width = lay.width, .height = lay.height, .fps = fps, .start = start, .stream = stream }) catch return .failed;
 
     const frame_len = @as(usize, lay.width) * lay.height * 4;
     const frame = ctx.gpa.alloc(u8, frame_len) catch return .failed;

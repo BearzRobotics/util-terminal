@@ -74,6 +74,15 @@ fn classify(token: []const u8, kinds: Kinds) ?Span {
     }
     // "key=value": the value is what is wanted.
     if (std.mem.indexOfScalar(u8, token[s..e], '=')) |at| s += at + 1;
+    // "1::" ends in what the sentence's punctuation would be taken for.
+    if (std.mem.endsWith(u8, token[s..], "::") and isAddress(token[s..])) {
+        return if (kinds.contains(.ip)) .{ .start = s, .end = token.len, .kind = .ip } else null;
+    }
+    // "sha256:HEX": the digest is what is wanted.
+    if (std.mem.indexOfScalar(u8, token[s..e], ':')) |at| {
+        const name = token[s .. s + at];
+        if (name.len > 0 and name.len <= 12 and isAlnum(name) and isHash(token[s + at + 1 .. e])) s += at + 1;
+    }
     const t = token[s..e];
     if (t.len == 0) return null;
     const kind: Kind = if (isEmail(t))
@@ -95,15 +104,21 @@ fn classify(token: []const u8, kinds: Kinds) ?Span {
 /// sentence; a closing bracket stays if its opening one is inside.
 fn trimEnd(token: []const u8, from: usize, to: usize) usize {
     var e = to;
+    // Counted once, then kept up as characters are given up: a long run of
+    // closing brackets is not quadratic.
+    const opened = [3]usize{ std.mem.count(u8, token[from..to], "("), std.mem.count(u8, token[from..to], "["), std.mem.count(u8, token[from..to], "{") };
+    var closed = [3]usize{ std.mem.count(u8, token[from..to], ")"), std.mem.count(u8, token[from..to], "]"), std.mem.count(u8, token[from..to], "}") };
     while (e > from) {
         const c = token[e - 1];
-        const unmatched = switch (c) {
-            ')' => std.mem.count(u8, token[from..e], "(") < std.mem.count(u8, token[from..e], ")"),
-            ']' => std.mem.count(u8, token[from..e], "[") < std.mem.count(u8, token[from..e], "]"),
-            '}' => std.mem.count(u8, token[from..e], "{") < std.mem.count(u8, token[from..e], "}"),
-            else => std.mem.indexOfScalar(u8, ".,;:!?=", c) != null,
+        const kind: ?usize = switch (c) {
+            ')' => 0,
+            ']' => 1,
+            '}' => 2,
+            else => null,
         };
+        const unmatched = if (kind) |k| opened[k] < closed[k] else std.mem.indexOfScalar(u8, ".,;:!?=", c) != null;
         if (!unmatched) break;
+        if (kind) |k| closed[k] -= 1;
         e -= 1;
     }
     return e;
@@ -145,13 +160,21 @@ fn isAddress(t: []const u8) bool {
         if ((std.fmt.parseInt(u16, p, 10) catch 256) > 255) break;
     } else if (n == 4) return true;
 
-    const colons = std.mem.count(u8, t, ":");
-    if (colons < 2 or (std.mem.indexOf(u8, t, "::") == null and colons != 7)) return false;
+    // An address on a link says which: "fe80::1%eth0".
+    var v6 = t;
+    if (std.mem.indexOfScalar(u8, t, '%')) |at| {
+        if (at == 0 or at + 1 == t.len or !isAlnum(t[at + 1 ..])) return false;
+        v6 = t[0..at];
+    }
+    const colons = std.mem.count(u8, v6, ":");
+    const shortened = std.mem.indexOf(u8, v6, "::") != null;
+    if (colons < 2 or (!shortened and colons != 7)) return false;
     var digits: usize = 0;
-    for (t) |c| {
+    for (v6) |c| {
         if (std.ascii.isHex(c)) digits += 1 else if (c != ':') return false;
     }
-    return digits >= 2;
+    // "::1" is the loopback; "::" alone is nothing.
+    return digits >= (if (shortened) @as(usize, 1) else 2);
 }
 
 fn isDigits(t: []const u8) bool {
@@ -161,6 +184,12 @@ fn isDigits(t: []const u8) bool {
 
 /// A hash as git and the checksum tools write them.
 fn isHash(t: []const u8) bool {
+    // A range of commits: "a..b", "a...b".
+    if (std.mem.indexOf(u8, t, "..")) |at| {
+        const rest = std.mem.trimStart(u8, t[at + 2 ..], ".");
+        if (t[at + 2 ..].len - rest.len > 1) return false;
+        return isHash(t[0..at]) and isHash(rest);
+    }
     if (t.len < 7 or t.len > 128) return false;
     var digit = false;
     var letter = false;
@@ -170,6 +199,11 @@ fn isHash(t: []const u8) bool {
         else => return false,
     };
     return digit and letter;
+}
+
+fn isAlnum(t: []const u8) bool {
+    for (t) |c| if (!std.ascii.isAlphanumeric(c)) return false;
+    return true;
 }
 
 fn isNumber(t: []const u8) bool {
@@ -292,6 +326,22 @@ test "what is found" {
     try expectFound("commit 6434cf8 at 10.0.0.1:8080 and fe80::1 on 12:34:56", default_kinds, &.{ "6434cf8", "10.0.0.1:8080", "fe80::1" });
     try expectFound("deadbeef 1234567 999.1.1.1 // a / b", default_kinds, &.{});
     try expectFound("│ build.zig:3 │", default_kinds, &.{"build.zig:3"});
+}
+
+test "loopback, zones, prefixed digests and ranges" {
+    try expectFound("::1 and 1:: and fe80::1%eth0", default_kinds, &.{ "::1", "1::", "fe80::1%eth0" });
+    try expectFound("a1b2c3d..e4f5a6b x", default_kinds, &.{"a1b2c3d..e4f5a6b"});
+    try expectFound("sha256:9f86d081884c7d659a2feaa0c55ad015", default_kinds, &.{"9f86d081884c7d659a2feaa0c55ad015"});
+}
+
+test "a long run of closing brackets is trimmed in one pass" {
+    const t = std.testing;
+    var line: [200_000]u8 = undefined;
+    line[0] = 'x';
+    @memset(line[1..], ')');
+    var spans: std.ArrayList(Span) = .empty;
+    defer spans.deinit(t.allocator);
+    try find(t.allocator, &line, default_kinds, &spans);
 }
 
 test "kinds that are asked for" {

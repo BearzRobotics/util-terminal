@@ -165,26 +165,61 @@ pub const Page = struct {
 
     /// Page `index` of the book. Everything comes from `arena`.
     pub fn open(arena: Allocator, bytes: []const u8, index: usize) !Page {
-        const b = try arena.create(book.Book);
-        b.* = try book.Book.open(arena, bytes);
-        const cr = measuring();
-        const known = counted_for == @intFromPtr(bytes.ptr) and counted.len == b.chapters.len;
-        var first: usize = 0;
-        for (0..b.chapters.len) |n| {
-            // Without the counts every chapter before has to be laid out.
-            var chapter: ?Chapter = null;
-            const pages: usize = if (known) counted[n] else blk: {
-                chapter = Chapter.of(arena, cr, b, n) catch null;
-                break :blk if (chapter) |c| c.layout.pageCount() else 1;
-            };
-            if (index < first + pages) {
-                const found = chapter orelse try Chapter.of(arena, cr, b, n);
-                return .{ .layout = found.layout, .local = @min(index - first, found.layout.pageCount() - 1), .cr = cr };
-            }
-            first += pages;
-        }
-        return error.NoSuchPage;
+        var r = try Reader.init(arena, bytes);
+        return r.page(index);
     }
+
+    /// A book opened once for any number of its pages: a chapter is laid out
+    /// once however many of its pages are taken, and the page count of a
+    /// chapter once however many pages come after it.
+    pub const Reader = struct {
+        arena: Allocator,
+        b: *book.Book,
+        cr: *canvas.Context,
+        known: bool,
+        /// Pages by chapter, as far as they are known (0: not yet).
+        pages: []usize,
+        /// The chapter laid out last, and which it was.
+        last: ?Chapter = null,
+        last_n: usize = 0,
+
+        pub fn init(arena: Allocator, bytes: []const u8) !Reader {
+            const b = try arena.create(book.Book);
+            b.* = try book.Book.open(arena, bytes);
+            const known = counted_for == @intFromPtr(bytes.ptr) and counted.len == b.chapters.len;
+            const pages = try arena.alloc(usize, b.chapters.len);
+            for (pages, 0..) |*p, n| p.* = if (known) counted[n] else 0;
+            return .{ .arena = arena, .b = b, .cr = measuring(), .known = known, .pages = pages };
+        }
+
+        /// The chapter `n` laid out, from the last one when it is the same.
+        fn chapter(r: *Reader, n: usize) !Chapter {
+            if (r.last) |c| if (r.last_n == n) return c;
+            const c = try Chapter.of(r.arena, r.cr, r.b, n);
+            r.last = c;
+            r.last_n = n;
+            r.pages[n] = c.layout.pageCount();
+            return c;
+        }
+
+        pub fn page(r: *Reader, index: usize) !Page {
+            var first: usize = 0;
+            for (0..r.b.chapters.len) |n| {
+                var pages = r.pages[n];
+                // Without the counts every chapter before has to be laid out.
+                if (pages == 0) pages = if (r.chapter(n)) |c| c.layout.pageCount() else |_| blk: {
+                    r.pages[n] = 1;
+                    break :blk 1;
+                };
+                if (index < first + pages) {
+                    const found = try r.chapter(n);
+                    return .{ .layout = found.layout, .local = @min(index - first, found.layout.pageCount() - 1), .cr = r.cr };
+                }
+                first += pages;
+            }
+            return error.NoSuchPage;
+        }
+    };
 
     /// The lines of the page, each with its words and where they are.
     pub fn lines(p: *Page, arena: Allocator) ![]const Line {

@@ -9,7 +9,7 @@
 //! Restoring uses TCSAFLUSH, which also discards replies that arrived late and
 //! would otherwise show up at the shell prompt.
 //!
-//! SIGTERM, SIGHUP and SIGQUIT are caught for as long as a session is open and
+//! SIGTERM, SIGHUP, SIGQUIT and SIGINT are caught for as long as a session is open and
 //! also make `read` report `error.Interrupted`, so that they too end through
 //! the caller's cleanup. A second one ends the program at once.
 //!
@@ -69,7 +69,7 @@ pub const Error = error{
     WriteFailed,
 };
 
-const ending_signals = [_]posix.SIG{ .TERM, .HUP, .QUIT };
+const ending_signals = [_]posix.SIG{ .TERM, .HUP, .QUIT, .INT };
 var ending: std.atomic.Value(bool) = .init(false);
 
 fn onSignal(_: posix.SIG) callconv(.c) void {

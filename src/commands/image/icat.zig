@@ -297,13 +297,20 @@ pub fn main(ctx: cli.Context) u8 {
         options.reply_id = reply_id;
         fitter.base.reply_id = reply_id;
         const png_size = if (fmt == .png) image.format.pngSize(data) catch null else null;
-        var plan: Plan = if (png_size) |sz| fitter.plan(sz.width, sz.height) else .{ .options = options, .newlines = 1 };
+        // iTerm2 is given a JPEG as it is, and sizes it itself unless told: the
+        // size the file's header names plans it like a PNG.
+        const planned = png_size orelse if (backend == .iterm2 and fmt == .jpeg) blk: {
+            const got = image.info.read(data) orelse break :blk null;
+            break :blk image.format.Size{ .width = got.width, .height = got.height };
+        } else null;
+        var plan: Plan = if (planned) |sz| fitter.plan(sz.width, sz.height) else .{ .options = options, .newlines = 1 };
         // A PNG goes to the terminal as the file only when the terminal will
         // not have to scale it down and it is not huge: some terminals refuse
         // big PNGs (dkconsole: over 40 megapixels), and decoding a large one
         // is the terminal's work. Raw pixels are not decoded by the terminal.
         // A terminal that said it cannot take PNG data gets raw pixels.
-        const as_file = !force_raw and (backend != .kitty or detected.graphics.kitty_png != .unsupported) and
+        // An animation goes to iTerm2 as its first picture, not whole.
+        const as_file = !force_raw and !(backend == .iterm2 and fmt == .gif) and (backend != .kitty or detected.graphics.kitty_png != .unsupported) and
             if (png_size) |sz| pngFitsAsFile(fitter, sz) else true;
         // Holds a compressed copy or a shared memory object until the
         // terminal has answered.
@@ -491,7 +498,16 @@ const Fitter = struct {
                 o.rows = side.rows;
             }
         };
-        if (!f.tmux) return .{ .options = o, .newlines = 1 };
+        if (!f.tmux) {
+            // Both sides asked for: a box to fit the picture into, not a shape
+            // to stretch it to.
+            if (f.term) |term| if (o.columns) |cols| if (o.rows) |rows| {
+                const side = root.terminal.size.oneSide(width, height, .{ .cols = cols, .rows = rows }, term.cell_width, term.cell_height, term.cell_known);
+                o.columns = side.columns;
+                o.rows = side.rows;
+            };
+            return .{ .options = o, .newlines = 1 };
+        }
         const c = root.terminal.size.fillCells(f.cells, width, height, o.columns, o.rows);
         o.columns = c.cols;
         o.rows = c.rows;

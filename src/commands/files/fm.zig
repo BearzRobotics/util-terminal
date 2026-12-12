@@ -501,7 +501,13 @@ const App = struct {
         std.posix.sigaction(.INT, &action, &before);
         defer std.posix.sigaction(.INT, &before, null);
         var failed = false;
-        if (std.process.spawn(a.ctx.io, .{ .argv = argv, .cwd = cwd })) |spawned| {
+        // The program is given the terminal itself, not fm's standard streams:
+        // in `cp "$(fm)" ...` those lead into the capture, and what the program
+        // shows would be taken for the answer.
+        const tty = Io.Dir.openFileAbsolute(a.ctx.io, "/dev/tty", .{ .mode = .read_write }) catch null;
+        defer if (tty) |t| t.close(a.ctx.io);
+        const stream: std.process.SpawnOptions.StdIo = if (tty) |t| .{ .file = t } else .inherit;
+        if (std.process.spawn(a.ctx.io, .{ .argv = argv, .cwd = cwd, .stdin = stream, .stdout = stream, .stderr = stream })) |spawned| {
             var child = spawned;
             const term = child.wait(a.ctx.io) catch null;
             failed = term == null or term.? != .exited or term.?.exited != 0;
@@ -690,8 +696,7 @@ const App = struct {
         }
         if (std.mem.eql(u8, value, std.fs.path.basename(source))) return;
         const target = std.fs.path.join(a.pending_arena.allocator(), &.{ a.panel().dir(), value }) catch return;
-        const cwd = Io.Dir.cwd();
-        Io.Dir.renamePreserve(cwd, source, cwd, target, a.ctx.io) catch |e| return a.message("Rename", "{s}", .{ops.describe(e)});
+        ops.renameNoReplace(a.ctx.io, source, target) catch |e| return a.message("Rename", "{s}", .{ops.describe(e)});
         a.refresh(a.panel());
         a.panel().goTo(value);
         a.refresh(a.other());

@@ -57,9 +57,13 @@ pub fn kittyKeyboardPushPop(session: *Session, idle_timeout_ms: i32, buf: []u8) 
     const first = (try ask(session, idle_timeout_ms, buf, queries.kitty_keyboard_request)) orelse return .{ .outcome = .no_reply };
     const initial = flagsIn(first) orelse return .{ .outcome = .no_reply };
 
+    // Interrupted between the push and the pop: the push is taken back.
+    var popped_already = false;
+    errdefer if (!popped_already) session.write(esc.CSI ++ "<u") catch {};
     const pushed = try ask(session, idle_timeout_ms, buf, esc.CSI ++ ">1u" ++ queries.kitty_keyboard_request);
     const after_push: ?u32 = if (pushed) |b| flagsIn(b) else null;
     // Always pop what was pushed, whatever the answer was.
+    popped_already = true;
     const popped = try ask(session, idle_timeout_ms, buf, esc.CSI ++ "<u" ++ queries.kitty_keyboard_request);
     const after_pop: ?u32 = if (popped) |b| flagsIn(b) else null;
 
@@ -88,12 +92,19 @@ pub fn modeSetReset(session: *Session, idle_timeout_ms: i32, buf: []u8, comptime
     const first = (try ask(session, idle_timeout_ms, buf, query)) orelse return .{ .outcome = .no_reply };
     const initial = modeIn(first, mode) orelse return .{ .outcome = .no_reply };
     if (!initial.recognized()) return .{ .outcome = .fail, .message = "the terminal does not recognise the mode" };
+    // Interrupted while it is set or reset: it goes back to how it was found.
+    var restored = false;
+    errdefer if (!restored) session.write(switch (initial) {
+        .set, .permanently_set => set_seq,
+        else => reset_seq,
+    }) catch {};
 
     const on = try ask(session, idle_timeout_ms, buf, set_seq ++ query);
     const on_state: ?queries.ModeState = if (on) |b| modeIn(b, mode) else null;
     const off = try ask(session, idle_timeout_ms, buf, reset_seq ++ query);
     const off_state: ?queries.ModeState = if (off) |b| modeIn(b, mode) else null;
     // Put it back as it was found.
+    restored = true;
     switch (initial) {
         .set, .permanently_set => try session.write(set_seq),
         else => {},

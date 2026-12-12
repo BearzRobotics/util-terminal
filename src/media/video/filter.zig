@@ -105,6 +105,14 @@ pub const Filter = struct {
 /// The first video stream that is a real picture, not cover art or a thumbnail
 /// stream: those have no frame rate, and a file with only such streams has
 /// the picture's size but no moving video.
+/// How long the picture lasts: the first video stream's own length where it
+/// has one, else the container's (which is the longest stream: a long sound
+/// under a short picture would put every position past the last frame).
+pub fn videoDuration(p: probe.Probe) ?f64 {
+    if (firstVideo(p)) |v| if (v.duration) |d| if (d > 0) return d;
+    return p.duration;
+}
+
 pub fn firstVideo(p: probe.Probe) ?probe.Stream {
     for (p.streams) |s| {
         if (s.kind == .video) return s;

@@ -55,6 +55,10 @@ pub const Job = struct {
     policy: Policy = .skip,
     watcher: ?Watcher = null,
     report: Report = .{},
+    /// How deep the folders copied so far lie inside one another.
+    depth: u32 = 0,
+    /// For tests: a move is never a rename, as between two file systems.
+    never_rename: bool = false,
 
     pub const Error = error{ Cancelled, OutOfMemory };
 
@@ -139,9 +143,9 @@ pub const Job = struct {
             return false;
         }
         // Within one file system a move is a rename.
-        if (moving and (to == null or from.kind != .directory)) {
+        if (moving and !job.never_rename and (to == null or from.kind != .directory)) {
             const renamed = if (to == null)
-                Io.Dir.renamePreserve(cwd, source, cwd, target, job.io)
+                renameNoReplace(job.io, source, target)
             else
                 Io.Dir.rename(cwd, source, cwd, target, job.io);
             if (renamed) {
@@ -165,7 +169,7 @@ pub const Job = struct {
                     return false;
                 },
             },
-            .sym_link => job.link(source, target, to != null) catch |e| {
+            .sym_link => job.link(source, target, from, to != null) catch |e| {
                 job.report.fail(source, describe(e));
                 return false;
             },
@@ -184,6 +188,14 @@ pub const Job = struct {
 
     fn tree(job: *Job, source: []const u8, target: []const u8, from: Io.File.Stat, exists: bool, moving: bool) Error!bool {
         const cwd = Io.Dir.cwd();
+        // Each level takes some of the stack: a tree deeper than any sensible
+        // one is refused, not allowed to end the program.
+        if (job.depth >= max_depth) {
+            job.report.fail(source, "is nested too deeply");
+            return false;
+        }
+        job.depth += 1;
+        defer job.depth -= 1;
         // Private while it is being filled: the source may be.
         if (!exists) cwd.createDir(job.io, target, .fromMode(0o700)) catch |e| {
             job.report.fail(target, describe(e));
@@ -221,8 +233,12 @@ pub const Job = struct {
             defer job.gpa.free(b);
             if (!try job.transfer(a, b, moving)) complete = false;
         }
-        // A new folder takes the old one's permissions, once filled.
-        if (!exists) cwd.setFilePermissions(job.io, target, from.permissions, .{}) catch {};
+        // A new folder takes the old one's permissions (the setgid and sticky
+        // bits may stay), once filled, and its time.
+        if (!exists) {
+            cwd.setFilePermissions(job.io, target, .fromMode(from.permissions.toMode() & 0o1777), .{}) catch {};
+            cwd.setTimestamps(job.io, target, .{ .modify_timestamp = .{ .new = from.mtime } }) catch {};
+        }
         if (moving and complete) cwd.deleteDir(job.io, source) catch |e| {
             job.report.fail(source, describe(e));
             return false;
@@ -250,19 +266,59 @@ pub const Job = struct {
             if (n < buf.len) break;
         }
         // Not every file system keeps these; the contents matter most.
-        out.file.setPermissions(job.io, from.permissions) catch {};
+        // Not the setuid and setgid bits: the copy is its copier's, and must not
+        // lend the copier's name to what another user made.
+        out.file.setPermissions(job.io, .fromMode(from.permissions.toMode() & 0o777)) catch {};
         out.file.setTimestamps(job.io, .{ .modify_timestamp = .{ .new = from.mtime } }) catch {};
         if (replace) try out.replace(job.io) else try out.link(job.io);
     }
 
-    fn link(job: *Job, source: []const u8, target: []const u8, replace: bool) !void {
+    fn link(job: *Job, source: []const u8, target: []const u8, from: Io.File.Stat, replace: bool) !void {
         const cwd = Io.Dir.cwd();
         var buf: [Io.Dir.max_path_bytes]u8 = undefined;
         const points_at = buf[0..try cwd.readLink(job.io, source, &buf)];
-        if (replace) try cwd.deleteFile(job.io, target);
-        try cwd.symLink(job.io, points_at, target, .{});
+        if (!replace) {
+            try cwd.symLink(job.io, points_at, target, .{});
+        } else {
+            // Made under a name of its own and renamed over the old file, which
+            // so survives a link that cannot be made (FAT, a full disk).
+            var name_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+            const dir = std.fs.path.dirname(target);
+            const temporary = try std.fmt.bufPrint(&name_buf, "{s}{s}.fm-{d}-{d}.link", .{
+                dir orelse "",                 if (dir != null) "/" else "",
+                std.os.linux.getpid(), link_counter.fetchAdd(1, .monotonic),
+            });
+            cwd.deleteFile(job.io, temporary) catch {};
+            try cwd.symLink(job.io, points_at, temporary, .{});
+            Io.Dir.rename(cwd, temporary, cwd, target, job.io) catch |e| {
+                cwd.deleteFile(job.io, temporary) catch {};
+                return e;
+            };
+        }
+        // The link's own time, not that of what it leads to.
+        cwd.setTimestamps(job.io, target, .{ .follow_symlinks = false, .modify_timestamp = .{ .new = from.mtime } }) catch {};
     }
 };
+
+/// Deepest folder nesting that is copied.
+const max_depth = 256;
+var link_counter: std.atomic.Value(u32) = .init(0);
+
+/// Rename `from` to `to`, which must not exist. File systems that cannot
+/// refuse an existing name in the rename itself (NFS, some FUSE) are given
+/// a check beforehand instead: a small window, but folders can be renamed
+/// there, and a folder never replaces a non-empty one.
+pub fn renameNoReplace(io: Io, from: []const u8, to: []const u8) !void {
+    const cwd = Io.Dir.cwd();
+    Io.Dir.renamePreserve(cwd, from, cwd, to, io) catch |e| switch (e) {
+        error.PermissionDenied, error.AccessDenied, error.OperationUnsupported => {
+            // The fall-back to a hard link (which a folder cannot have) failed.
+            if (cwd.statFile(io, to, .{ .follow_symlinks = false })) |_| return error.PathAlreadyExists else |_| {}
+            return Io.Dir.rename(cwd, from, cwd, to, io);
+        },
+        else => return e,
+    };
+}
 
 /// Whether the two names are one file, not following a link at either.
 fn sameFile(a: []const u8, b: []const u8) bool {
@@ -410,6 +466,68 @@ test "moving merges folders and leaves behind what it skips" {
     try replace.move(try f.path("src"), try f.path("dst"));
     try f.expect("dst/a", "new a");
     try t.expectError(error.FileNotFound, f.tmp.dir.statFile(t.io, "src", .{}));
+}
+
+test "a move that cannot rename copies, and removes only what was copied" {
+    const t = std.testing;
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.tmp.dir.setTimestamps(t.io, "src/sub", .{ .modify_timestamp = .{ .new = .fromNanoseconds(981158400 * std.time.ns_per_s) } });
+    var job: Job = .{ .io = t.io, .gpa = t.allocator, .never_rename = true };
+    try job.move(try f.path("src"), try f.path("dst"));
+    try t.expectEqual(@as(usize, 0), job.report.failed);
+    try f.expect("dst/a", "new a");
+    try f.expect("dst/sub/b", "b");
+    try t.expectError(error.FileNotFound, f.tmp.dir.statFile(t.io, "src", .{}));
+    // The folder keeps its time.
+    const st = try f.tmp.dir.statFile(t.io, "dst/sub", .{});
+    try t.expectEqual(@as(i96, 981158400 * std.time.ns_per_s), st.mtime.nanoseconds);
+
+    // One that cannot be read stays behind, and so does the folder around it.
+    var g = try Fixture.init();
+    defer g.deinit();
+    try g.tmp.dir.setFilePermissions(t.io, "src/sub/b", .fromMode(0o000), .{});
+    var partial: Job = .{ .io = t.io, .gpa = t.allocator, .never_rename = true };
+    try partial.move(try g.path("src"), try g.path("dst"));
+    if (std.os.linux.getuid() != 0) {
+        try t.expect(partial.report.failed > 0);
+        try g.tmp.dir.setFilePermissions(t.io, "src/sub/b", .fromMode(0o600), .{});
+        try g.expect("src/sub/b", "b");
+    }
+
+    // Cancelled at once: nothing is removed.
+    var h = try Fixture.init();
+    defer h.deinit();
+    const Stop = struct {
+        fn step(_: *anyopaque, _: []const u8, _: *const Report) bool {
+            return false;
+        }
+    };
+    var dummy: u8 = 0;
+    var stopped: Job = .{ .io = t.io, .gpa = t.allocator, .never_rename = true, .watcher = .{ .context = &dummy, .step = Stop.step } };
+    try t.expectError(error.Cancelled, stopped.move(try h.path("src"), try h.path("dst")));
+    try h.expect("src/a", "new a");
+}
+
+test "a copy does not keep setuid or setgid, and a replaced link survives a failed link" {
+    const t = std.testing;
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.tmp.dir.setFilePermissions(t.io, "src/a", .fromMode(0o6755), .{});
+    var job: Job = .{ .io = t.io, .gpa = t.allocator };
+    try job.copy(try f.path("src/a"), try f.path("copy"));
+    const st = try f.tmp.dir.statFile(t.io, "copy", .{});
+    try t.expectEqual(@as(std.posix.mode_t, 0o755), st.permissions.toMode() & 0o7777);
+    // A link replaces a file in one step, with no stray temporary left.
+    try f.tmp.dir.writeFile(t.io, .{ .sub_path = "dst-l", .data = "old" });
+    var replace: Job = .{ .io = t.io, .gpa = t.allocator, .policy = .replace };
+    try replace.copy(try f.path("src/l"), try f.path("dst-l"));
+    var buf: [64]u8 = undefined;
+    try t.expectEqualStrings("../secret", buf[0..try f.tmp.dir.readLink(t.io, "dst-l", &buf)]);
+    var dir = try f.tmp.dir.openDir(t.io, ".", .{ .iterate = true });
+    defer dir.close(t.io);
+    var it = dir.iterate();
+    while (try it.next(t.io)) |e| try t.expect(std.mem.indexOf(u8, e.name, ".fm-") == null);
 }
 
 test "a link never replaces the file it leads to" {

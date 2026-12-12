@@ -94,9 +94,17 @@ pub fn fitText(out: []u8, text: []const u8) []const u8 {
     return out[0 .. n + dots];
 }
 
+pub const Cells = struct { cols: u32, rows: u32 };
+
 /// Size of the preview in cells: as large as fits in `max_cols` x `max_rows`
 /// at the picture's aspect ratio, and not more than twice its natural size.
-pub fn previewCells(width: u32, height: u32, cell_w: u32, cell_h: u32, max_cols: u32, max_rows: u32) struct { cols: u32, rows: u32 } {
+pub fn previewCells(width: u32, height: u32, cell_w: u32, cell_h: u32, max_cols: u32, max_rows: u32) Cells {
+    return previewCellsUpTo(width, height, cell_w, cell_h, max_cols, max_rows, 2);
+}
+
+/// As `previewCells`, but enlarged up to `max_scale` times the natural size
+/// (a large view passes a big number: as large as the box allows).
+pub fn previewCellsUpTo(width: u32, height: u32, cell_w: u32, cell_h: u32, max_cols: u32, max_rows: u32, max_scale: u32) Cells {
     if (width == 0 or height == 0 or max_cols == 0 or max_rows == 0) return .{ .cols = 1, .rows = 1 };
     const box_w: u64 = @as(u64, max_cols) * cell_w;
     const box_h: u64 = @as(u64, max_rows) * cell_h;
@@ -110,8 +118,8 @@ pub fn previewCells(width: u32, height: u32, cell_w: u32, cell_h: u32, max_cols:
         w = @max(1, w * box_h / h);
         h = box_h;
     }
-    w = @min(w, @as(u64, width) * 2);
-    h = @min(h, @as(u64, height) * 2);
+    w = @min(w, @as(u64, width) * max_scale);
+    h = @min(h, @as(u64, height) * max_scale);
     const cols: u32 = @intCast(std.math.clamp((w + cell_w - 1) / cell_w, 1, max_cols));
     const rows: u32 = @intCast(std.math.clamp((h + cell_h - 1) / cell_h, 1, max_rows));
     return .{ .cols = cols, .rows = rows };
@@ -198,6 +206,9 @@ test "previewCells fits the box and keeps the aspect" {
     const c = previewCells(20, 20, 10, 20, 100, 100);
     try t.expect(c.cols <= 4 and c.rows <= 2);
     try t.expectEqual(@as(u32, 1), previewCells(0, 5, 10, 20, 10, 10).cols);
+    // A large view fills the box.
+    const d = previewCellsUpTo(20, 20, 10, 20, 100, 10, 1000);
+    try t.expectEqual(@as(u32, 10), d.rows);
 }
 
 test "matches: all words, any case" {

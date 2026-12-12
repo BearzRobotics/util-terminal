@@ -204,7 +204,7 @@ const App = struct {
             if (e == keep) continue;
             if (e.arena) |*ar| {
                 ar.deinit();
-                e.* = .{ .path = e.path };
+                e.* = .{ .path = e.path, .gone = e.gone };
             }
         }
         a.cached = 1;
@@ -246,15 +246,17 @@ const App = struct {
         try w.print("\x1b[{d};1H\x1b[7m", .{a.term.rows});
         try w.splatByteAll(' ', a.term.cols);
         try w.print("\x1b[{d};1H", .{a.term.rows});
-        var nb: [200]u8 = undefined;
-        if (a.typing) {
-            try w.print(" filter: {s}_", .{browse.fitName(&nb, a.queryText())});
-        } else {
-            try w.print(" {s}", .{browse.fitName(&nb, a.files.status() orelse left)});
-        }
         const count = a.visible.items.len;
         var rb: [48]u8 = undefined;
         const right = std.fmt.bufPrint(&rb, "{d}/{d} ", .{ if (count == 0) 0 else a.sel + 1, count }) catch "";
+        // What is said must end before the counter, or the counter hides its end.
+        const room = @max(1, a.term.cols -| right.len -| 2);
+        var nb: [256]u8 = undefined;
+        if (a.typing) {
+            try w.print(" filter: {s}_", .{browse.fitName(nb[0..@min(nb.len, room)], a.queryText())});
+        } else {
+            try w.print(" {s}", .{browse.fitName(nb[0..@min(nb.len, room)], a.files.status() orelse left)});
+        }
         if (a.term.cols > right.len) try w.print("\x1b[{d};{d}H{s}", .{ a.term.rows, a.term.cols - right.len + 1, right });
         try w.writeAll("\x1b[0m");
     }
@@ -299,13 +301,13 @@ const App = struct {
         row += 1;
         var r = row;
         while (r < a.term.rows) : (r += 1) try w.print("\x1b[{d};{d}H\x1b[K", .{ r, x });
-        if (e.ok) try a.drawPicture(w, e, x, row, @intCast(pane_w), a.term.rows -| row -| 1);
+        if (e.ok) try a.drawPicture(w, e, x, row, @intCast(pane_w), a.term.rows -| row -| 1, 2);
     }
 
     /// The picture in a box of `max_cols` x `max_rows` cells at (`row`, `x`).
-    fn drawPicture(a: *App, w: *Io.Writer, e: *Entry, x: u32, row: u32, max_cols: u32, max_rows: u32) !void {
+    fn drawPicture(a: *App, w: *Io.Writer, e: *Entry, x: u32, row: u32, max_cols: u32, max_rows: u32, max_scale: u32) !void {
         if (max_rows < 2 or max_cols < 2) return;
-        const cells = browse.previewCells(e.width, e.height, a.term.cell_width, a.term.cell_height, max_cols, max_rows);
+        const cells = browse.previewCellsUpTo(e.width, e.height, a.term.cell_width, a.term.cell_height, max_cols, max_rows, max_scale);
         // Send no more pixels than the picture will cover on screen.
         var pw = e.width;
         var ph = e.height;
@@ -361,7 +363,8 @@ const App = struct {
             defer w.deinit();
             renderer.clear(&w.writer, a.display.backend, .none) catch {};
             w.writer.writeAll("\x1b[2J") catch {};
-            if (e.ok) a.drawPicture(&w.writer, e, 1, 1, a.term.cols, a.term.rows -| 2) catch {};
+            // The large view is as large as the terminal allows.
+            if (e.ok) a.drawPicture(&w.writer, e, 1, 1, a.term.cols, a.term.rows -| 2, 1000) catch {};
             var title: [300]u8 = undefined;
             const dims = if (e.info) |i| std.fmt.bufPrint(&title, "{s}  {d} x {d}", .{ std.fs.path.basename(e.path), i.width, i.height }) catch "" else e.why;
             a.drawStatus(&w.writer, dims) catch {};

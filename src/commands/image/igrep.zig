@@ -468,7 +468,13 @@ const Run = struct {
             return;
         };
         var found = info_mod.read(r.header[0..n]);
-        if (found == null and n == first and first == first_read_bytes and root.media.image.format.sniff(r.header[0..n]) == .jpeg) {
+        // Where later bytes tell more (a GIF's frames, a PNG's chunks after a large
+        // profile, a JPEG's markers), the rest of the header is read too.
+        const later = if (root.media.image.format.sniff(r.header[0..n])) |f| switch (f) {
+            .png, .gif, .jpeg, .webp => true,
+            else => false,
+        } else false;
+        if (n == first and first == first_read_bytes and later) {
             n = file.readPositionalAll(r.ctx.io, r.header, 0) catch |e| {
                 r.fail(shown, e);
                 return;

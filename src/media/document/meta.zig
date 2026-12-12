@@ -82,4 +82,10 @@ test "Info keys: standard and custom, and XMP" {
     try expectKey(e, "Title", "Hello");
     try expectKey(e, "Project", "Falcon");
     try expectKey(e, "Revision", "7");
+    // The XMP stream's value comes under its own group.
+    var found = false;
+    for (e) |x| if (std.mem.eql(u8, x.group, "xmp") and std.mem.eql(u8, x.key, "dc:creator") and std.mem.eql(u8, x.value, "Alice")) {
+        found = true;
+    };
+    try std.testing.expect(found);
 }

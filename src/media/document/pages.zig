@@ -44,9 +44,11 @@ fn extractBook(job: Job, arena: Allocator, w: *Io.Writer) !void {
     const end = job.first +| job.count;
     try w.writeInt(u32, @intCast(end), .little);
     try w.writeInt(u32, @intCast(job.count), .little);
+    // The book is opened once and each chapter laid out once.
+    var reader: ?book_pages.Page.Reader = book_pages.Page.Reader.init(arena, job.bytes) catch null;
     for (job.first..end) |n| {
         var text: std.ArrayList(u8) = .empty;
-        var page = book_pages.Page.open(arena, job.bytes, n) catch null;
+        var page = if (reader) |*r| r.page(n) catch null else null;
         if (page) |*p| {
             for (try p.lines(arena)) |line| {
                 if (text.items.len > 0) try text.append(arena, '\n');

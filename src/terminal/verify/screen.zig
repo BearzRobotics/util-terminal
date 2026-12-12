@@ -92,6 +92,13 @@ pub fn run(session: *Session, o: Options, buf: []u8, scratch: []u8, c: Check) Se
 /// The cursor must come back where it was after a visit to the alternate
 /// screen. Run on the main screen, before `enter`.
 pub fn alternateScreenKeepsCursor(session: *Session, o: Options, buf: []u8, scratch: []u8) SessionError!Result {
+    // The cursor is where it was found when the check ends, not at the place
+    // the check moved it to.
+    const was = try where(session, o, buf, "");
+    defer if (was) |p| {
+        var put: [32]u8 = undefined;
+        if (std.fmt.bufPrint(&put, csi ++ "{d};{d}H", .{ p.row, p.col })) |seq| session.write(seq) catch {} else |_| {}
+    };
     return expectAt(session, o, buf, csi ++ "7;12H" ++ csi ++ "?1049h" ++ csi ++ "3;3H" ++ csi ++ "?1049l", 7, 12, scratch);
 }
 

@@ -125,7 +125,10 @@ pub fn main(ctx: cli.Context) u8 {
     b.finish() catch return 1;
     if (spectrogram) spec.finish() catch return 1;
     if (b.frames == 0) {
-        safe_text.warn(ctx, "{s}: no sound could be decoded{s}", .{ path, if (ended_ok) "" else " (damaged, or an unsupported variant)" });
+        const why = safe_text.whyNotReadable(ctx, path);
+        if (!std.mem.eql(u8, why, "not a readable media file")) {
+            safe_text.warn(ctx, "{s}: {s}", .{ path, why });
+        } else safe_text.warn(ctx, "{s}: no sound could be decoded{s}", .{ path, if (ended_ok) "" else " (damaged, or an unsupported variant)" });
         return 1;
     }
     const seconds = @as(f64, @floatFromInt(b.frames)) / @as(f64, @floatFromInt(stream.rate));

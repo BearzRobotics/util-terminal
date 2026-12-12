@@ -188,7 +188,7 @@ const Run = struct {
     }
 
     fn directory(r: *Run, path: []const u8) void {
-        const names = pdfNames(r.ctx, path) catch {
+        const names = pdfNames(r.ctx, path, &r.trouble) catch {
             safe_text.warn(r.ctx, "{s}: cannot list the directory", .{path});
             r.trouble = true;
             return;
@@ -205,7 +205,8 @@ const Run = struct {
 };
 
 /// The .pdf and .epub files below `path`, sorted. Links are not followed.
-fn pdfNames(ctx: cli.Context, path: []const u8) ![][]u8 {
+/// A folder below that cannot be read is named and passed over, with `trouble` set.
+fn pdfNames(ctx: cli.Context, path: []const u8, trouble: *bool) ![][]u8 {
     var names: std.ArrayList([]u8) = .empty;
     errdefer {
         for (names.items) |n| ctx.gpa.free(n);
@@ -213,10 +214,17 @@ fn pdfNames(ctx: cli.Context, path: []const u8) ![][]u8 {
     }
     var dir = try Io.Dir.cwd().openDir(ctx.io, path, .{ .iterate = true });
     defer dir.close(ctx.io);
-    var walker = try dir.walk(ctx.gpa);
+    var walker = try dir.walkSelectively(ctx.gpa);
     defer walker.deinit();
     const prefix = std.mem.trimEnd(u8, path, "/");
     while (try walker.next(ctx.io)) |entry| {
+        if (entry.kind == .directory) {
+            walker.enter(ctx.io, entry) catch {
+                safe_text.warn(ctx, "{s}/{s}: cannot list the directory", .{ prefix, entry.path });
+                trouble.* = true;
+            };
+            continue;
+        }
         if (entry.kind != .file) continue;
         if (!std.ascii.endsWithIgnoreCase(entry.basename, ".pdf") and !std.ascii.endsWithIgnoreCase(entry.basename, ".epub")) continue;
         const full = try std.fmt.allocPrint(ctx.gpa, "{s}/{s}", .{ prefix, entry.path });

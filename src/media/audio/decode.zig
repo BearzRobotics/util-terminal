@@ -84,12 +84,18 @@ pub const Stream = struct {
         return .{ .rate = h.rate, .channels = h.channels, .total_frames = h.total_frames, .source = .{ .native = .{ .fd = fds[0], .pid = pid } } };
     }
 
+    /// The command that decodes any file to 48 kHz stereo: only `file:` names
+    /// may be read, whatever a playlist or a container inside names.
+    pub fn ffmpegArgv(url: []const u8) [18][]const u8 {
+        return .{ "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-i", url, "-vn", "-sn", "-dn", "-f", "s16le", "-ar", "48000", "-ac", "2", "pipe:1" };
+    }
+
     /// Start ffmpeg converting `path` to 48 kHz stereo PCM.
     pub fn openFfmpeg(io: Io, path: []const u8) Error!Stream {
         var url_buf: [4200]u8 = undefined;
         const url = std.fmt.bufPrint(&url_buf, "file:{s}", .{path}) catch return error.PathTooLong;
         const child = std.process.spawn(io, .{
-            .argv = &.{ "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-i", url, "-vn", "-sn", "-dn", "-f", "s16le", "-ar", "48000", "-ac", "2", "pipe:1" },
+            .argv = &ffmpegArgv(url),
             .stdin = .ignore,
             .stdout = .pipe,
             .stderr = .ignore,
@@ -215,6 +221,19 @@ fn childMain(path: [*:0]const u8, out_fd: i32) noreturn {
     }
     ua.ua_dec_close(dec);
     linux.exit_group(0);
+}
+
+test "the decoding ffmpeg may read only files, and names its input after that" {
+    const a = Stream.ffmpegArgv("file:x.wav");
+    var white: ?usize = null;
+    var input: ?usize = null;
+    for (a, 0..) |x, i| {
+        if (std.mem.eql(u8, x, "-protocol_whitelist")) white = i;
+        if (std.mem.eql(u8, x, "-i")) input = i;
+    }
+    try std.testing.expect(white.? + 2 == input.?);
+    try std.testing.expectEqualStrings("file", a[white.? + 1]);
+    try std.testing.expectEqualStrings("file:x.wav", a[input.? + 1]);
 }
 
 test "native decoders are tried only for files that look like WAV, FLAC or MP3" {

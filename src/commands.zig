@@ -48,24 +48,22 @@ pub const modules = .{
     .@"test" = @import("commands/terminal/test.zig"),
 };
 
-/// The frontend for command `name`. `name` must be in `all`.
-pub fn get(name: []const u8) cli.CommandFn {
-    inline for (names.all) |command| {
-        if (std.mem.eql(u8, command, name)) return &@field(modules, command).main;
-    }
-    unreachable;
+/// The frontend for command `name` (known when the program is built, so that
+/// only the commands that were asked for are compiled in).
+pub fn get(comptime name: []const u8) cli.CommandFn {
+    return &@field(modules, name).main;
 }
 
 /// Multicall subcommand lookup: `util-terminal detect`.
-pub fn findByName(enabled: []const []const u8, name: []const u8) ?cli.CommandFn {
-    for (enabled) |e| if (std.mem.eql(u8, e, name)) return get(e);
+pub fn findByName(comptime enabled: []const []const u8, name: []const u8) ?cli.CommandFn {
+    inline for (enabled) |e| if (std.mem.eql(u8, e, name)) return get(e);
     return null;
 }
 
 /// Lookup by the name the program was invoked as: a link named for a command,
 /// with or without the build's prefix.
-pub fn findByExe(enabled: []const []const u8, prefix: []const u8, exe: []const u8) ?struct { name: []const u8, run: cli.CommandFn } {
-    for (enabled) |e| {
+pub fn findByExe(comptime enabled: []const []const u8, prefix: []const u8, exe: []const u8) ?struct { name: []const u8, run: cli.CommandFn } {
+    inline for (enabled) |e| {
         const prefixed = exe.len == prefix.len + e.len and std.mem.startsWith(u8, exe, prefix) and std.mem.endsWith(u8, exe, e);
         if (prefixed or std.mem.eql(u8, exe, e)) return .{ .name = e, .run = get(e) };
     }
@@ -74,7 +72,7 @@ pub fn findByExe(enabled: []const []const u8, prefix: []const u8, exe: []const u
 
 test "a link may carry the prefix or not" {
     const t = std.testing;
-    const enabled = [_][]const u8{ "icat", "test" };
+    const enabled = comptime [_][]const u8{ "icat", "test" };
     try t.expectEqualStrings("icat", findByExe(&enabled, "t", "ticat").?.name);
     try t.expectEqualStrings("test", findByExe(&enabled, "t", "test").?.name);
     try t.expectEqualStrings("test", findByExe(&enabled, "t", "ttest").?.name);

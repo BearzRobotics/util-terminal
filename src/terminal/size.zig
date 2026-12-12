@@ -99,7 +99,8 @@ pub fn fillCells(term: Size, width: u32, height: u32, cols: ?u32, rows: ?u32) Ce
         c = divCeil(width, term.cell_width);
         r = divCeil(height, term.cell_height);
     }
-    return .{ .cols = @intCast(@max(c, 1)), .rows = @intCast(@max(r, 1)) };
+    const most = std.math.maxInt(u32);
+    return .{ .cols = @intCast(std.math.clamp(c, 1, most)), .rows = @intCast(std.math.clamp(r, 1, most)) };
 }
 
 fn divCeil64(a: u64, b: u64) u64 {

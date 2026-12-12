@@ -461,21 +461,24 @@ const App = struct {
         try w.print("\x1b[{d};1H\x1b[7m", .{a.term.rows});
         try w.splatByteAll(' ', a.term.cols);
         try w.print("\x1b[{d};1H", .{a.term.rows});
-        if (a.typing) {
-            var nb: [160]u8 = undefined;
-            try w.print(" filter: {s}_", .{browse.fitName(&nb, a.queryText())});
-        } else if (a.files.status()) |said| {
-            var nb: [160]u8 = undefined;
-            try w.print(" {s}", .{browse.fitName(&nb, said)});
-        } else if (a.message_len > 0) {
-            var nb: [160]u8 = undefined;
-            try w.print(" {s}", .{browse.fitName(&nb, a.message[0..a.message_len])});
-        } else {
-            try w.writeAll(" j/k move  Enter play  space pause  a queue  n next  s stop  / filter  q quit");
-        }
         const count = a.visible.items.len;
-        var nb: [48]u8 = undefined;
-        const right = std.fmt.bufPrint(&nb, "{d}/{d} ", .{ if (count == 0) 0 else a.sel + 1, count }) catch "";
+        var rb: [48]u8 = undefined;
+        const right = std.fmt.bufPrint(&rb, "{d}/{d} ", .{ if (count == 0) 0 else a.sel + 1, count }) catch "";
+        // What is said must end before the counter, or the counter hides its end.
+        const room = @max(1, a.term.cols -| right.len -| 2);
+        if (a.typing) {
+            var nb: [256]u8 = undefined;
+            try w.print(" filter: {s}_", .{browse.fitName(nb[0..@min(nb.len, room)], a.queryText())});
+        } else if (a.files.status()) |said| {
+            var nb: [256]u8 = undefined;
+            try w.print(" {s}", .{browse.fitName(nb[0..@min(nb.len, room)], said)});
+        } else if (a.message_len > 0) {
+            var nb: [256]u8 = undefined;
+            try w.print(" {s}", .{browse.fitName(nb[0..@min(nb.len, room)], a.message[0..a.message_len])});
+        } else {
+            var nb: [256]u8 = undefined;
+            try w.print("{s}", .{browse.fitText(nb[0..@min(nb.len, room + 1)], " j/k move  Enter play  space pause  a queue  n next  s stop  / filter  q quit")});
+        }
         if (a.term.cols > right.len) try w.print("\x1b[{d};{d}H{s}", .{ a.term.rows, a.term.cols - right.len + 1, right });
         try w.writeAll("\x1b[0m");
     }

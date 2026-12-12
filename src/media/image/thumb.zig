@@ -42,13 +42,15 @@ pub const Size = enum {
 };
 
 /// `file://` URI of the absolute path `path`, as the standard writes it:
-/// every byte except letters, digits, `-._~` and `/` is %XX (upper-case hex).
+/// every byte except letters, digits, `-._~!$&'()*+,:=@` and `/` is %XX
+/// (upper-case hex): what GLib's `g_filename_to_uri` leaves, so the names of
+/// the thumbnails match those of the file managers.
 pub fn fileUri(gpa: std.mem.Allocator, path: []const u8) std.mem.Allocator.Error![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
     try out.appendSlice(gpa, "file://");
     for (path) |c| {
-        const plain = std.ascii.isAlphanumeric(c) or c == '-' or c == '.' or c == '_' or c == '~' or c == '/';
+        const plain = std.ascii.isAlphanumeric(c) or c == '-' or c == '.' or c == '_' or c == '~' or c == '/' or std.mem.indexOfScalar(u8, "!$&'()*+,:=@", c) != null;
         if (plain) {
             try out.append(gpa, c);
         } else {
@@ -112,6 +114,13 @@ test "fileUri encodes like the standard" {
     const u = try fileUri(t.allocator, "/home/a b/\u{e9}.png");
     defer t.allocator.free(u);
     try t.expectEqualStrings("file:///home/a%20b/%C3%A9.png", u);
+}
+
+test "fileUri leaves what GLib leaves, so the thumbnail names are shared" {
+    const t = std.testing;
+    const u = try fileUri(t.allocator, "/t (1)/it's,&+=@:!$*.png;x");
+    defer t.allocator.free(u);
+    try t.expectEqualStrings("file:///t%20(1)/it's,&+=@:!$*.png%3Bx", u);
 }
 
 test "fileName is the MD5 of the URI in hex plus .png" {

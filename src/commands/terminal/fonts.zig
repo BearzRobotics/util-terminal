@@ -79,9 +79,16 @@ const File = struct {
 };
 
 /// Add the fonts in one file; false if it holds none that can be read.
-fn readFile(ctx: cli.Context, arena: Allocator, path: []const u8, coverage: bool, out: *std.ArrayList(Found)) !bool {
+const Identity = struct { inode: Io.File.INode, size: u64, mtime_ns: i96 };
+
+fn readFile(ctx: cli.Context, arena: Allocator, path: []const u8, coverage: bool, out: *std.ArrayList(Found), seen: ?*std.ArrayList(Identity)) !bool {
     const stat = Io.Dir.cwd().statFile(ctx.io, path, .{}) catch return false;
     if (stat.kind != .file) return false;
+    if (seen) |list| {
+        const id: Identity = .{ .inode = stat.inode, .size = stat.size, .mtime_ns = stat.mtime.nanoseconds };
+        for (list.items) |known| if (std.meta.eql(known, id)) return false;
+        try list.append(arena, id);
+    }
     var file: File = .{ .io = ctx.io, .handle = Io.Dir.cwd().openFile(ctx.io, path, .{}) catch return false };
     defer file.handle.close(ctx.io);
     const source: sfnt.Source = .{ .context = &file, .readAt = File.readAt };
@@ -120,15 +127,28 @@ fn scan(ctx: cli.Context, arena: Allocator, dirs: []const []const u8, coverage: 
         try all.append(arena, "/usr/local/share/fonts");
         try all.append(arena, "/usr/share/fonts");
     }
+    // The files already read, by what they are: a link to a font is not another.
+    var seen: std.ArrayList(Identity) = .empty;
     for (all.items) |path| {
         var dir = Io.Dir.cwd().openDir(ctx.io, path, .{ .iterate = true }) catch continue;
         defer dir.close(ctx.io);
-        var walker = try dir.walk(arena);
+        var walker = try dir.walkSelectively(arena);
         defer walker.deinit();
-        while (walker.next(ctx.io) catch null) |entry| {
-            if (entry.kind == .directory or !isFontName(entry.basename)) continue;
+        // A folder that cannot be read is passed over, not the rest of the tree.
+        var failures: usize = 0;
+        while (true) {
+            const entry = (walker.next(ctx.io) catch {
+                failures += 1;
+                if (failures > 10_000) break;
+                continue;
+            }) orelse break;
+            if (entry.kind == .directory) {
+                walker.enter(ctx.io, entry) catch {};
+                continue;
+            }
+            if (!isFontName(entry.basename)) continue;
             const full = try std.fs.path.join(arena, &.{ path, entry.path });
-            _ = try readFile(ctx, arena, full, coverage, &out);
+            _ = try readFile(ctx, arena, full, coverage, &out, &seen);
         }
     }
     std.mem.sort(Found, out.items, {}, struct {
@@ -159,7 +179,7 @@ fn named(face: sfnt.Face, words: []const []const u8) bool {
 fn resolve(ctx: cli.Context, arena: Allocator, installed: *?[]Found, dirs: []const []const u8, name: []const u8) !?Found {
     var direct: std.ArrayList(Found) = .empty;
     const kept = try arena.dupe(u8, name);
-    if (try readFile(ctx, arena, kept, true, &direct)) return direct.items[0];
+    if (try readFile(ctx, arena, kept, true, &direct, null)) return direct.items[0];
     if (installed.* == null) installed.* = try scan(ctx, arena, dirs, true);
     var best: ?Found = null;
     var best_score: u32 = std.math.maxInt(u32);

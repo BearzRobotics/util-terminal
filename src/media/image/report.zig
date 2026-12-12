@@ -82,6 +82,8 @@ const JsonExif = struct {
 };
 const JsonFile = struct {
     file: []const u8,
+    /// The exact bytes of a name that is not UTF-8, in hex.
+    path_bytes: ?[]const u8 = null,
     format: []const u8,
     width: u32,
     height: u32,
@@ -131,8 +133,14 @@ pub fn parseJson(arena: Allocator, bytes: []const u8) ParseError![]File {
             .frames = j.frames,
         };
         if (j.icc) |name| info.setIcc(name);
+        var path = j.file;
+        if (j.path_bytes) |hex| {
+            if (hex.len == 0 or hex.len % 2 != 0) return error.InvalidJson;
+            const raw = try arena.alloc(u8, hex.len / 2);
+            path = std.fmt.hexToBytes(raw, hex) catch return error.InvalidJson;
+        }
         f.* = .{
-            .path = j.file,
+            .path = path,
             .size = j.file_size,
             .info = info,
             .exif = if (j.exif) |x| .{

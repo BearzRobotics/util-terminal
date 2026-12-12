@@ -152,15 +152,70 @@ fn keyFits(pattern: []const u8, e: Entry) bool {
     return wild(pattern, full);
 }
 
-/// Whether `hay` holds `needle`, ignoring ASCII case.
+/// The lower case of a letter of the scripts people tag their music in: Latin
+/// (with the supplements and Extended-A), Greek and Cyrillic; any other code
+/// point is its own.
+fn foldCp(c: u21) u21 {
+    return switch (c) {
+        'A'...'Z' => c + 32,
+        0xC0...0xD6, 0xD8...0xDE => c + 32,
+        0x100...0x137, 0x14A...0x177 => if (c % 2 == 0) c + 1 else c,
+        0x139...0x148, 0x179...0x17E => if (c % 2 == 1) c + 1 else c,
+        0x178 => 0xFF,
+        0x386 => 0x3AC,
+        0x388...0x38A => c + 37,
+        0x38C => 0x3CC,
+        0x38E, 0x38F => c + 63,
+        0x391...0x3A1, 0x3A3...0x3AB => c + 32,
+        0x400...0x40F => c + 80,
+        0x410...0x42F => c + 32,
+        0x460...0x481, 0x48A...0x4BF, 0x4D0...0x52F => if (c % 2 == 0) c + 1 else c,
+        else => c,
+    };
+}
+
+/// Whether `text` begins with `pat`, letters of either case being the same.
+/// Bytes that are not UTF-8 stand for themselves.
+fn startsWithFolded(text: []const u8, pat: []const u8) bool {
+    var i: usize = 0;
+    var j: usize = 0;
+    while (j < pat.len) {
+        if (i >= text.len) return false;
+        const a = nextCp(text, i);
+        const b = nextCp(pat, j);
+        if (foldCp(a.cp) != foldCp(b.cp)) return false;
+        i += a.len;
+        j += b.len;
+    }
+    return true;
+}
+
+fn nextCp(s: []const u8, at: usize) struct { cp: u21, len: usize } {
+    const n = std.unicode.utf8ByteSequenceLength(s[at]) catch return .{ .cp = s[at], .len = 1 };
+    if (at + n > s.len) return .{ .cp = s[at], .len = 1 };
+    const cp = std.unicode.utf8Decode(s[at..][0..n]) catch return .{ .cp = s[at], .len = 1 };
+    return .{ .cp = cp, .len = n };
+}
+
+/// Whether `hay` holds `needle`, ignoring case (of Latin, Greek and Cyrillic
+/// letters).
 pub fn containsFold(hay: []const u8, needle: []const u8) bool {
     if (needle.len == 0) return true;
-    if (needle.len > hay.len) return false;
     var i: usize = 0;
-    while (i + needle.len <= hay.len) : (i += 1) {
-        if (std.ascii.startsWithIgnoreCase(hay[i..], needle)) return true;
+    while (i < hay.len) {
+        if (startsWithFolded(hay[i..], needle)) return true;
+        i += nextCp(hay, i).len;
     }
     return false;
+}
+
+test "case is ignored beyond ASCII" {
+    try std.testing.expect(containsFold("ÉTÉ Ænima", "été"));
+    try std.testing.expect(containsFold("été", "ÉTÉ"));
+    try std.testing.expect(containsFold("ПРИВЕТ мир", "привет"));
+    try std.testing.expect(containsFold("ΑΘΗΝΑ", "αθηνα"));
+    try std.testing.expect(!containsFold("été", "ete"));
+    try std.testing.expect(containsFold("abc", ""));
 }
 
 pub fn entryMatches(q: Query, e: Entry) bool {
@@ -306,7 +361,7 @@ fn decode(arena: Allocator, text: []const u8) Allocator.Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     var i: usize = 0;
     while (i < text.len) {
-        if (text[i] == '&') if (std.mem.indexOfScalarPos(u8, text, i, ';')) |semi| if (semi - i <= 10) {
+        if (text[i] == '&') if (std.mem.indexOfScalarPos(u8, text[0..@min(text.len, i + 11)], i, ';')) |semi| if (semi - i <= 10) {
             const ent = text[i + 1 .. semi];
             const named: ?u8 = if (std.mem.eql(u8, ent, "amp")) '&' else if (std.mem.eql(u8, ent, "lt")) '<' else if (std.mem.eql(u8, ent, "gt")) '>' else if (std.mem.eql(u8, ent, "quot")) '"' else if (std.mem.eql(u8, ent, "apos")) '\'' else null;
             if (named) |c| {

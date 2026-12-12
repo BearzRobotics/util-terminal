@@ -48,7 +48,24 @@ pub const Info = struct {
     lossless: bool = false,
     cover: bool = false,
     tags: Tags = .{},
+
+    /// A copy whose strings belong to `arena` (the codec is a literal).
+    pub fn keep(i: Info, arena: Allocator) Allocator.Error!Info {
+        var copy = i;
+        inline for ([_][]const u8{ "title", "artist", "album", "album_artist", "date", "track", "genre", "comment" }) |name| {
+            if (@field(i.tags, name)) |text| @field(copy.tags, name) = try arena.dupe(u8, text);
+        }
+        return copy;
+    }
 };
+
+/// Bits a second for `size` bytes over `seconds`; null when it cannot be said
+/// (a crafted file can make the quotient larger than any number).
+fn bitRate(size: u64, seconds: f64) ?u32 {
+    const rate = @as(f64, @floatFromInt(size)) * 8 / seconds;
+    if (!std.math.isFinite(rate) or rate < 0 or rate > std.math.maxInt(u32)) return null;
+    return @intFromFloat(rate);
+}
 
 /// The first bytes of a file (at most a few hundred KiB), the last bytes of it
 /// (may be empty) and its whole size. Returns null when the format is not
@@ -65,7 +82,7 @@ pub fn readParts(arena: Allocator, parts: Bytes) Allocator.Error!?Info {
     if (head.len >= 12 and std.mem.eql(u8, head[0..4], "RIFF") and std.mem.eql(u8, head[8..12], "WAVE")) return try readWav(arena, head, size);
     if (head.len >= 4 and std.mem.eql(u8, head[0..4], "fLaC")) return try readFlac(arena, head, size);
     if (head.len >= 4 and std.mem.eql(u8, head[0..4], "OggS")) return try readOgg(arena, head, tail, size);
-    return try readMp3(arena, head, size, parts.after_tag);
+    return try readMp3(arena, head, tail, size, parts.after_tag);
 }
 
 pub const head_bytes = 256 * 1024;
@@ -96,6 +113,15 @@ pub fn readBytes(arena: Allocator, io: Io, file: Io.File) error{ OutOfMemory, Re
         const n = file.readPositionalAll(io, t, size - tn) catch 0;
         tail = t[0..n];
     }
+    var head_used: []const u8 = head[0..hn];
+    // A cover can push the tags past the head: read as far as they go.
+    if (size > hn and hn >= 4) {
+        if (std.mem.eql(u8, head[0..4], "OggS")) {
+            head_used = try widerOgg(arena, io, file, size, head_used);
+        } else if (std.mem.eql(u8, head[0..4], "fLaC")) {
+            head_used = try widerFlac(arena, io, file, size, head_used);
+        }
+    }
     var after_tag: []const u8 = &.{};
     if (id3End(head[0..hn])) |end| if (end + frame_scan > hn and end < size) {
         // Room for a whole first frame and the start of the next.
@@ -103,7 +129,48 @@ pub fn readBytes(arena: Allocator, io: Io, file: Io.File) error{ OutOfMemory, Re
         const n = file.readPositionalAll(io, buf, end) catch 0;
         after_tag = buf[0..n];
     };
-    return .{ .head = head[0..hn], .tail = tail, .size = size, .after_tag = after_tag };
+    return .{ .head = head_used, .tail = tail, .size = size, .after_tag = after_tag };
+}
+
+/// The most that is read to find the tags of an Ogg or FLAC file.
+const tags_limit = 16 << 20;
+
+/// An Ogg file's start, long enough to hold its first two packets (the second
+/// holds the tags and may carry a picture).
+fn widerOgg(arena: Allocator, io: Io, file: Io.File, size: u64, head: []const u8) error{ OutOfMemory, ReadFailed }![]const u8 {
+    var have = head;
+    while (have.len < @min(size, tags_limit)) {
+        if ((try oggPackets(arena, have)).done >= 2) break;
+        const want: usize = @intCast(@min(size, @min(tags_limit, have.len * 4)));
+        const buf = try arena.alloc(u8, want);
+        const n = file.readPositionalAll(io, buf, 0) catch return error.ReadFailed;
+        have = buf[0..n];
+        if (n < want) break;
+    }
+    return have;
+}
+
+/// A FLAC file's start, long enough to hold the metadata blocks up to its
+/// comments (a picture may come before them).
+fn widerFlac(arena: Allocator, io: Io, file: Io.File, size: u64, head: []const u8) error{ OutOfMemory, ReadFailed }![]const u8 {
+    // Walk the block headers; they are four bytes each.
+    var o: u64 = 4;
+    var end: u64 = 0;
+    while (o + 4 <= size and o < tags_limit) {
+        var h: [4]u8 = undefined;
+        const got = file.readPositionalAll(io, &h, o) catch return error.ReadFailed;
+        if (got < 4) break;
+        const len = (@as(u64, h[1]) << 16) | (@as(u64, h[2]) << 8) | h[3];
+        o += 4 + len;
+        if (h[0] & 0x7F == 4 or h[0] & 0x80 != 0) {
+            end = o;
+            break;
+        }
+    }
+    if (end <= head.len or end > tags_limit or end > size) return head;
+    const buf = try arena.alloc(u8, @intCast(end));
+    const n = file.readPositionalAll(io, buf, 0) catch return error.ReadFailed;
+    return buf[0..n];
 }
 
 /// Read the start (and end) of an open file and interpret it. Null when the
@@ -398,7 +465,7 @@ fn readFlac(arena: Allocator, b: []const u8, size: u64) Allocator.Error!?Info {
     }
     if (!got_streaminfo) return null;
     if (info.duration) |d| if (d > 0) {
-        info.bit_rate = std.math.cast(u32, @as(u64, @intFromFloat(@as(f64, @floatFromInt(size)) * 8 / d)));
+        info.bit_rate = bitRate(size, d);
     };
     return info;
 }
@@ -477,7 +544,66 @@ fn readId3(arena: Allocator, b: []const u8, tags: *Tags, cover: *bool) Allocator
     return end;
 }
 
-fn readMp3(arena: Allocator, head: []const u8, size: u64, after_tag: []const u8) Allocator.Error!?Info {
+/// An MPEG audio frame header at `b[o..]`: its length and bit rate; null where
+/// there is none.
+fn frameAt(b: []const u8, o: usize) ?struct { len: u32, kbps: u32 } {
+    if (o + 4 > b.len or b[o] != 0xFF or b[o + 1] & 0xE0 != 0xE0) return null;
+    const ver_bits = (b[o + 1] >> 3) & 3;
+    const layer_bits = (b[o + 1] >> 1) & 3;
+    const br_idx = b[o + 2] >> 4;
+    const sr_idx = (b[o + 2] >> 2) & 3;
+    if (ver_bits == 1 or layer_bits == 0 or br_idx == 0 or br_idx == 15 or sr_idx == 3) return null;
+    const v1 = ver_bits == 3;
+    const rates = [_]u32{ 44100, 48000, 32000 };
+    var rate = rates[sr_idx];
+    if (ver_bits == 2) rate /= 2;
+    if (ver_bits == 0) rate /= 4;
+    const kbps: u32 = switch (layer_bits) {
+        3 => if (v1) bitrates_v1_l1[br_idx] else bitrates_v2_l1[br_idx],
+        2 => if (v1) bitrates_v1_l2[br_idx] else bitrates_v2_l23[br_idx],
+        else => if (v1) bitrates_v1_l3[br_idx] else bitrates_v2_l23[br_idx],
+    };
+    const pad: u32 = (b[o + 2] >> 1) & 1;
+    const len: u32 = switch (layer_bits) {
+        3 => (12 * kbps * 1000 / rate + pad) * 4,
+        2 => 144 * kbps * 1000 / rate + pad,
+        else => (if (v1) @as(u32, 144) else 72) * kbps * 1000 / rate + pad,
+    };
+    if (len < 8) return null;
+    return .{ .len = len, .kbps = kbps };
+}
+
+/// The mean bit rate over the chain of frames that starts at `b[o..]`, by the
+/// number of frames (what a variable bit rate file needs: the first frame says
+/// little). Null when not even two frames follow one another.
+fn chainRate(b: []const u8, start: usize) ?f64 {
+    var o = start;
+    var sum: u64 = 0;
+    var n: u32 = 0;
+    while (n < 4000) {
+        const f = frameAt(b, o) orelse break;
+        sum += f.kbps;
+        n += 1;
+        o += f.len;
+    }
+    if (n < 2) return null;
+    return @as(f64, @floatFromInt(sum)) / @as(f64, @floatFromInt(n));
+}
+
+/// A frame in `b` that three others follow, from the end of the buffer's
+/// first quarter on (the tail of a file may begin in the middle of a frame).
+fn chainStart(b: []const u8) ?usize {
+    var o: usize = 0;
+    while (o + 4 <= b.len and o < 4096) : (o += 1) {
+        const f1 = frameAt(b, o) orelse continue;
+        const f2 = frameAt(b, o + f1.len) orelse continue;
+        _ = frameAt(b, o + f1.len + f2.len) orelse continue;
+        return o;
+    }
+    return null;
+}
+
+fn readMp3(arena: Allocator, head: []const u8, tail: []const u8, size: u64, after_tag: []const u8) Allocator.Error!?Info {
     var info: Info = .{ .format = .mp3, .codec = "mp3" };
     const tag_end = try readId3(arena, head, &info.tags, &info.cover);
     // Find the first plausible frame header after the tag, in `head` or in
@@ -535,13 +661,22 @@ fn readMp3(arena: Allocator, head: []const u8, size: u64, after_tag: []const u8)
             if (frames > 0) {
                 const d = @as(f64, @floatFromInt(frames)) * @as(f64, @floatFromInt(spf)) / @as(f64, @floatFromInt(rate));
                 info.duration = d;
-                info.bit_rate = std.math.cast(u32, @as(u64, @intFromFloat(@as(f64, @floatFromInt(size -| (base + o))) * 8 / d)));
+                info.bit_rate = bitRate(size -| (base + o), d);
                 return info;
             }
         }
-        info.bit_rate = kbps * 1000;
-        if (kbps > 0 and size > base + o) {
-            info.duration = @as(f64, @floatFromInt(size - (base + o))) * 8 / @as(f64, @floatFromInt(kbps * 1000));
+        // Frames of differing rates mean variable bit rate without a count: the
+        // mean over what is at the start and what is at the end stands for it.
+        var mean: f64 = @floatFromInt(kbps);
+        if (chainRate(b, o)) |from_start| {
+            mean = from_start;
+            if (size > head.len + tail.len) if (chainStart(tail)) |t| if (chainRate(tail, t)) |from_end| {
+                mean = (from_start + from_end) / 2;
+            };
+        }
+        info.bit_rate = @intFromFloat(mean * 1000);
+        if (mean > 0 and size > base + o) {
+            info.duration = @as(f64, @floatFromInt(size - (base + o))) * 8 / (mean * 1000);
             info.duration_estimated = true;
         }
         return info;
@@ -570,7 +705,7 @@ pub fn oggPackets(arena: Allocator, b: []const u8) Allocator.Error!Packets {
         for (table) |seg| {
             if (p + seg > b.len) return pk;
             if (pk.done < 2) {
-                if (pk.data[pk.done].items.len + seg > 1 << 20) return pk;
+                if (pk.data[pk.done].items.len + seg > 16 << 20) return pk;
                 try pk.data[pk.done].appendSlice(arena, b[p..][0..seg]);
             }
             p += seg;
@@ -624,7 +759,7 @@ fn readOgg(arena: Allocator, head: []const u8, tail: []const u8, size: u64) Allo
                 const d = @as(f64, @floatFromInt(samples)) / @as(f64, @floatFromInt(granule_rate));
                 if (d > 0) {
                     info.duration = d;
-                    info.bit_rate = std.math.cast(u32, @as(u64, @intFromFloat(@as(f64, @floatFromInt(size)) * 8 / d)));
+                    info.bit_rate = bitRate(size, d);
                 }
             }
             break;
@@ -685,7 +820,7 @@ pub fn writeTextWith(w: *Io.Writer, path: []const u8, size: u64, i: Info, entrie
     try writeSafe(w, path);
     try w.print("\nformat:      {s}\ncodec:       {s}{s}\n", .{ i.format.name(), i.codec, if (i.lossless) " (lossless)" else "" });
     if (i.duration) |d| {
-        const total: u64 = @intFromFloat(d);
+        const total: u64 = @intFromFloat(std.math.clamp(d, 0, 1e15));
         try w.print("duration:    {d}:{d:0>2}:{d:0>2}.{d:0>3}{s}\n", .{ total / 3600, total / 60 % 60, total % 60, @as(u64, @intFromFloat((d - @floor(d)) * 1000)), if (i.duration_estimated) " (estimated)" else "" });
     }
     if (i.sample_rate) |r| try w.print("sample rate: {d} Hz\n", .{r});

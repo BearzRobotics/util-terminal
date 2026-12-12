@@ -29,6 +29,8 @@ pub const Stream = struct {
     channels: ?u32 = null,
     channel_layout: ?[]const u8 = null,
     bit_rate: ?u64 = null,
+    /// Seconds, when the stream says it (often only the container does).
+    duration: ?f64 = null,
     language: ?[]const u8 = null,
     title: ?[]const u8 = null,
     /// Degrees the picture is turned when shown, from the display matrix.
@@ -97,6 +99,7 @@ const RawStream = struct {
     channels: ?u32 = null,
     channel_layout: ?[]const u8 = null,
     bit_rate: ?[]const u8 = null,
+    duration: ?[]const u8 = null,
     tags: ?Tags = null,
     sample_aspect_ratio: ?[]const u8 = null,
     disposition: ?struct { attached_pic: ?u8 = null } = null,
@@ -191,6 +194,7 @@ pub fn parse(arena: std.mem.Allocator, bytes: []const u8) ParseError!Probe {
             .channels = r.channels,
             .channel_layout = r.channel_layout,
             .bit_rate = uint(u64, r.bit_rate),
+            .duration = float(r.duration),
             .language = tag(r.tags, "language"),
             .title = tag(r.tags, "title"),
         };

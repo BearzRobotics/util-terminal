@@ -232,7 +232,10 @@ fn exchange(ctx: cli.Context, session: *Session, o: Options, action: Action, dat
     while (true) {
         const n = try session.read(&buf, o.timeout_ms);
         if (n == 0) {
-            safe_text.warn(ctx, "the terminal did not answer; it may not allow reading the clipboard", .{});
+            if (action == .copy or action == .clear)
+                safe_text.warn(ctx, "the terminal did not answer; it may not support the Kitty clipboard protocol", .{})
+            else
+                safe_text.warn(ctx, "the terminal did not answer; it may not allow reading the clipboard", .{});
             return 5;
         }
         if (replies.items.len + n > max_data / 3 * 5) return error.BadReply;

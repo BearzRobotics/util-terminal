@@ -78,6 +78,9 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    // What a dependant needs to link the audio C code and `localtime_r`.
+    lib.linkLibrary(ua_lib);
+    lib.link_libc = true;
     lib.addImport("util_core", core_mod);
     lib.addImport("kitty", kitty_mod);
     lib.addImport("zigimg", zigimg_mod);

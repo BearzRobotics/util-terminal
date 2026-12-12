@@ -52,6 +52,19 @@ pub fn decode(allocator: std.mem.Allocator, bytes: []const u8) Error!Decoded {
 
 fn own(allocator: std.mem.Allocator, bytes: []const u8) Error!Decoded {
     if (!trusted(bytes)) return error.Unsupported;
+    // Only the first picture of an animation is wanted, whatever the length of
+    // the animation: the decoder is given that much and the trailer.
+    if (gifFirstFrameEnd(bytes)) |end| {
+        const cut = allocator.alloc(u8, end + 1) catch return error.OutOfMemory;
+        defer allocator.free(cut);
+        @memcpy(cut[0..end], bytes[0..end]);
+        cut[end] = 0x3B;
+        return ownWhole(allocator, cut);
+    }
+    return ownWhole(allocator, bytes);
+}
+
+fn ownWhole(allocator: std.mem.Allocator, bytes: []const u8) Error!Decoded {
     // zigimg takes its memory as the header asks, so the header is read first:
     // a file of a few bytes can claim a picture of gigabytes.
     const claimed = headerPixels(bytes) orelse return error.Unsupported;
@@ -285,6 +298,34 @@ fn gifPixels(b: []const u8) ?u64 {
     return largest *| @max(frames, 1);
 }
 
+/// Where the first picture of a GIF that has more blocks after it ends; null
+/// for any other file, for one of a single picture and for a damaged one.
+fn gifFirstFrameEnd(b: []const u8) ?usize {
+    if (!std.mem.startsWith(u8, b, "GIF8") or b.len < 13) return null;
+    var i: usize = 13;
+    if (b[10] & 0x80 != 0) i += @as(usize, 3) << @intCast((b[10] & 7) + 1);
+    var seen_image = false;
+    while (i < b.len) {
+        const kind = b[i];
+        i += 1;
+        if (kind == 0x3B) return null;
+        if (kind == 0x21) {
+            i += 1;
+        } else if (kind == 0x2C) {
+            if (seen_image) return i - 1;
+            seen_image = true;
+            if (i + 9 > b.len) return null;
+            const flags = b[i + 8];
+            i += 9;
+            if (flags & 0x80 != 0) i += @as(usize, 3) << @intCast((flags & 7) + 1);
+            i += 1;
+        } else return null;
+        while (i < b.len and b[i] != 0) i += @as(usize, b[i]) + 1;
+        i += 1;
+    }
+    return null;
+}
+
 fn netpbmPixels(b: []const u8) ?u64 {
     if (b.len < 3 or b[0] != 'P') return null;
     const pam = b[1] == '7';
@@ -346,6 +387,10 @@ test "a picture too large is refused from its header, before anything is taken f
     // Three frames of a 10 by 10 screen are 300 pixels.
     const frame = "\x2c\x00\x00\x00\x00\x0a\x00\x0a\x00\x00\x02\x01\x00\x00";
     try std.testing.expectEqual(@as(?u64, 300), headerPixels("GIF89a\x0a\x00\x0a\x00\x00\x00\x00" ++ frame ++ frame ++ frame ++ "\x3b"));
+    // The first picture of an animation is the whole of what is decoded.
+    const gif = "GIF89a\x0a\x00\x0a\x00\x00\x00\x00" ++ frame ++ frame ++ frame ++ "\x3b";
+    try std.testing.expectEqual(@as(?usize, 7 + 6 + frame.len), gifFirstFrameEnd(gif));
+    try std.testing.expectEqual(@as(?usize, null), gifFirstFrameEnd("GIF89a\x0a\x00\x0a\x00\x00\x00\x00" ++ frame ++ "\x3b"));
 }
 
 const test_png = @import("format.zig").sample_png;

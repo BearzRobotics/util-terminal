@@ -14,8 +14,14 @@ const progress_line = @import("../media/video/convert.zig").readLine;
 
 var interrupted: std.atomic.Value(bool) = .init(false);
 
+/// The ffmpeg being waited for (0 when none): a signal sent to this program
+/// alone (kill, a closed terminal) is passed on to it.
+var running_child: std.atomic.Value(std.posix.pid_t) = .init(0);
+
 fn onInterrupt(_: std.posix.SIG) callconv(.c) void {
     interrupted.store(true, .monotonic);
+    const pid = running_child.load(.monotonic);
+    if (pid > 0) std.posix.kill(pid, .TERM) catch {};
 }
 
 /// Note an interrupt instead of dying of it, so the temporary file can be
@@ -28,6 +34,7 @@ pub fn catchInterrupt() void {
     };
     std.posix.sigaction(.INT, &action, null);
     std.posix.sigaction(.TERM, &action, null);
+    std.posix.sigaction(.HUP, &action, null);
 }
 
 pub fn wasInterrupted() bool {
@@ -123,6 +130,18 @@ pub fn mayWrite(ctx: cli.Context, claims: Claims, input: []const u8, target: []c
         safe_text.warn(ctx, "{s}: not a regular file", .{input});
         return false;
     }
+    // The folder the result goes into must be there: otherwise the program that
+    // writes it complains about a temporary name the user never saw.
+    if (std.fs.path.dirname(target)) |dir| if (dir.len > 0) {
+        const d = cwd.statFile(ctx.io, dir, .{}) catch {
+            safe_text.warn(ctx, "{s}: no such directory", .{dir});
+            return false;
+        };
+        if (d.kind != .directory) {
+            safe_text.warn(ctx, "{s}: not a directory", .{dir});
+            return false;
+        }
+    };
     // The target itself: a link, even a dangling one, is something that exists.
     const out_stat = cwd.statFile(ctx.io, target, .{ .follow_symlinks = false }) catch return true;
     if (std.meta.eql(FileId.of(out_stat), FileId.of(in_stat))) {
@@ -234,8 +253,10 @@ pub fn ffmpeg(ctx: cli.Context, r: Run) Outcome {
         child.stdin.?.close(ctx.io);
         child.stdin = null;
     }
+    running_child.store(child.id orelse 0, .monotonic);
     follow(ctx, child.stderr.?, r.input, r.total, r.progress);
     const term = child.wait(ctx.io) catch null;
+    running_child.store(0, .monotonic);
     if (wasInterrupted()) return .interrupted;
     return if (term != null and term.? == .exited and term.?.exited == 0) .done else .failed;
 }

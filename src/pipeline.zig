@@ -56,7 +56,9 @@ pub fn writePath(w: *Io.Writer, path: []const u8) Io.Writer.Error!void {
     if (std.mem.eql(u8, path, "-")) return w.writeAll("\"path\":null");
     try w.writeAll("\"path\":");
     try core.json.writeString(w, path);
-    if (std.unicode.utf8ValidateSlice(path)) return;
+    // Also for a name that holds U+FFFD itself: a reader cannot otherwise tell
+    // it from a name that lost bytes.
+    if (std.unicode.utf8ValidateSlice(path) and std.mem.indexOf(u8, path, "\u{fffd}") == null) return;
     try w.writeAll(",\"path_bytes\":\"");
     for (path) |c| try w.print("{x:0>2}", .{c});
     try w.writeByte('"');

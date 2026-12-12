@@ -111,7 +111,7 @@ pub fn main(ctx: cli.Context) u8 {
     // The length of the video decides the default position and the tile spacing.
     if (!at_given or o.tiles != null) {
         const info = probe.run(arena.allocator(), ctx.io, path) catch |e| return probeFailed(ctx, path, e);
-        const dur = info.duration orelse 0;
+        const dur = root.media.video.filter.videoDuration(info) orelse 0;
         if (o.tiles != null) {
             if (dur <= 0) {
                 safe_text.warn(ctx, "{s}: the length of the video is unknown, so --tiles cannot place the frames", .{path});
@@ -158,7 +158,7 @@ fn probeFailed(ctx: cli.Context, path: []const u8, e: probe.RunError) u8 {
             return 3;
         },
         else => {
-            safe_text.warn(ctx, "{s}: not a readable media file", .{path});
+            safe_text.warn(ctx, "{s}: {s}", .{ path, safe_text.whyNotReadable(ctx, path) });
             return 1;
         },
     }

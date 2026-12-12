@@ -34,8 +34,8 @@ pub fn argv(arena: Allocator, input: []const u8, output: []const u8, o: Options)
     if (o.duration) |d| try a.appendSlice(arena, &.{ "-t", try std.fmt.allocPrint(arena, "{d:.3}", .{d}) });
 
     if (o.copy) {
-        // Matroska holds anything; the others get ffmpeg's choice of streams.
-        if (o.format == .mkv) try a.appendSlice(arena, &.{ "-map", "0" });
+        // Matroska holds anything; the others get the first picture and all the sound.
+        if (o.format == .mkv) try a.appendSlice(arena, &.{ "-map", "0" }) else try mapKept(arena, &a, o);
         try a.appendSlice(arena, &.{ "-c", "copy" });
         if (!o.audio) try a.append(arena, "-an");
     } else if (o.format == .gif) {
@@ -52,6 +52,7 @@ pub fn argv(arena: Allocator, input: []const u8, output: []const u8, o: Options)
         else
             "scale=trunc(iw/2)*2:trunc(ih/2)*2";
         const filter = if (o.fps) |f| try std.fmt.allocPrint(arena, "fps={d},{s}", .{ f, scale }) else scale;
+        try mapKept(arena, &a, o);
         try a.appendSlice(arena, &.{ "-vf", filter, "-pix_fmt", "yuv420p" });
         const webm = o.format == .webm;
         const crf = try std.fmt.allocPrint(arena, "{d}", .{o.crf orelse @as(u8, if (webm) 32 else 23)});
@@ -70,6 +71,13 @@ pub fn argv(arena: Allocator, input: []const u8, output: []const u8, o: Options)
     }
     try a.append(arena, output);
     return a.items;
+}
+
+/// The first picture and every sound track (not one picked by ffmpeg's own
+/// rules): subtitles and other streams are not carried into these containers.
+fn mapKept(arena: Allocator, a: *std.ArrayList([]const u8), o: Options) Allocator.Error!void {
+    try a.appendSlice(arena, &.{ "-map", "0:v:0?" });
+    if (o.audio) try a.appendSlice(arena, &.{ "-map", "0:a?" });
 }
 
 pub const Line = union(enum) {
@@ -143,5 +151,7 @@ test "every format reads only files, seeks before the input and writes the outpu
         try t.expect(std.mem.startsWith(u8, after(a, "-vf"), "fps=12"));
         try t.expectEqualStrings(c[1], after(a, "-c:v"));
         if (c[0] != .gif) try t.expectEqualStrings("19", after(a, "-crf"));
+        // All the sound is kept, not the one track ffmpeg would pick.
+        if (c[0] != .gif) try t.expect(std.mem.indexOf(u8, std.mem.join(arena.allocator(), " ", a) catch "", "-map 0:v:0? -map 0:a?") != null);
     }
 }

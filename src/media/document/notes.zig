@@ -51,11 +51,16 @@ fn escape(w: *Io.Writer, text: []const u8) Io.Writer.Error!void {
 }
 
 /// Control characters become spaces, so that a note cannot work the terminal
-/// it is shown on; new lines are kept.
-fn unescape(arena: Allocator, field: []const u8) Allocator.Error![]const u8 {
+/// it is shown on; new lines are kept. Too long a text is cut and a byte that
+/// is not UTF-8 ends it; `whole` says whether neither happened.
+fn decode(arena: Allocator, field: []const u8, whole: *bool) Allocator.Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     var i: usize = 0;
-    while (i < field.len and out.items.len < max_text) : (i += 1) {
+    while (i < field.len) : (i += 1) {
+        if (out.items.len >= max_text) {
+            whole.* = false;
+            break;
+        }
         var c = field[i];
         if (c == '\\' and i + 1 < field.len) {
             i += 1;
@@ -67,8 +72,16 @@ fn unescape(arena: Allocator, field: []const u8) Allocator.Error![]const u8 {
         } else if (c < 0x20 or c == 0x7f) c = ' ';
         try out.append(arena, c);
     }
-    while (out.items.len > 0 and !std.unicode.utf8ValidateSlice(out.items)) _ = out.pop();
+    while (out.items.len > 0 and !std.unicode.utf8ValidateSlice(out.items)) {
+        _ = out.pop();
+        whole.* = false;
+    }
     return out.items;
+}
+
+fn unescape(arena: Allocator, field: []const u8) Allocator.Error![]const u8 {
+    var whole = true;
+    return decode(arena, field, &whole);
 }
 
 pub fn write(w: *Io.Writer, marks: []const Mark) Io.Writer.Error!void {
@@ -124,8 +137,12 @@ fn parseLine(arena: Allocator, line: []const u8) Allocator.Error!?Mark {
         if (values.next() != null or !onPage(v) or rects.items.len == max_rects) return null;
         try rects.append(arena, .{ .x0 = v[0], .y0 = v[1], .x1 = v[2], .y1 = v[3] });
     }
-    const quote = try unescape(arena, fields.next() orelse "");
-    const note = try unescape(arena, fields.next() orelse "");
+    // What cannot be kept whole makes the line "not understood", so that the
+    // file is not written over it.
+    var whole = true;
+    const quote = try decode(arena, fields.next() orelse "", &whole);
+    const note = try decode(arena, fields.next() orelse "", &whole);
+    if (!whole or fields.next() != null) return null;
     return .{ .page = page - 1, .rects = rects.items, .quote = quote, .note = note };
 }
 
@@ -428,6 +445,19 @@ test "a notes file is not trusted" {
     try t.expectEqual(@as(usize, 3), skipped);
     try t.expectEqual(@as(usize, 1), marks.len);
     try t.expectEqualStrings("bell  [2J", marks[0].note);
+}
+
+test "a line that cannot be kept whole is not understood, so the file is not written over it" {
+    const t = std.testing;
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    var skipped: usize = 0;
+    const long: *const [max_text + 1]u8 = &@splat('x');
+    const text = header ++ "\n1\t\t\tcaf\xe9 meeting\n1\t\t\t" ++ long ++ "\n1\t\t\tfine\textra\n1\t\tq\tfine\n";
+    const marks = try parse(arena.allocator(), text, &skipped);
+    try t.expectEqual(@as(usize, 3), skipped);
+    try t.expectEqual(@as(usize, 1), marks.len);
+    try t.expectEqualStrings("fine", marks[0].note);
 }
 
 test "painting tints, marks the margin and stays inside the picture" {

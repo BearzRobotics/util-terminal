@@ -176,12 +176,40 @@ fn writeKeyName(w: *Io.Writer, k: CsiKey) Io.Writer.Error!void {
         },
     };
     if (name) |n| return w.writeAll(n);
+    if (k.final == 'u' and try writeProtocolKey(w, k.code)) return;
     // Codes from 57344 are Kitty's own for keys with no character.
     if (k.final == 'u' and k.code > 0x20 and (k.code < 57344 or k.code > 63743)) {
         var utf8: [4]u8 = undefined;
         if (k.code <= 0x10ffff) if (std.unicode.utf8Encode(@intCast(k.code), &utf8)) |n| return w.writeAll(utf8[0..n]) else |_| {};
     }
     try w.print("number {d}", .{k.code});
+}
+
+/// The keys the Kitty keyboard protocol numbers from 57376 on that the table
+/// above does not hold: F13 to F35, the keypad, media keys, hyper and meta.
+fn writeProtocolKey(w: *Io.Writer, code: u32) Io.Writer.Error!bool {
+    switch (code) {
+        57376...57398 => try w.print("F{d}", .{code - 57376 + 13}),
+        57399...57408 => try w.print("keypad {d}", .{code - 57399}),
+        57409...57427 => try w.print("keypad {s}", .{([_][]const u8{
+            "decimal", "divide", "multiply", "subtract", "add", "enter", "equal", "separator",
+            "left",    "right",  "up",       "down",     "page up", "page down", "home", "end",
+            "insert",  "delete", "begin",
+        })[code - 57409]}),
+        57428...57440 => try w.writeAll(([_][]const u8{
+            "media play",  "media pause",         "media play/pause", "media reverse", "media stop",
+            "media fast forward", "media rewind", "media next track", "media previous track", "media record",
+            "volume down", "volume up",           "mute",
+        })[code - 57428]),
+        57445 => try w.writeAll("left hyper"),
+        57446 => try w.writeAll("left meta"),
+        57451 => try w.writeAll("right hyper"),
+        57452 => try w.writeAll("right meta"),
+        57453 => try w.writeAll("iso level 3 shift"),
+        57454 => try w.writeAll("iso level 5 shift"),
+        else => return false,
+    }
+    return true;
 }
 
 fn describeMouse(w: *Io.Writer, e: []const u8) Io.Writer.Error!void {
@@ -231,6 +259,10 @@ test "keys, mouse and markers in words" {
     try expectSays("\x1b[57441;2:2u", "key shift+left shift, repeated");
     try expectSays("\x1b[1;3A", "key alt+up, pressed");
     try expectSays("\x1b[3~", "key delete, pressed");
+    try expectSays("\x1b[57414u", "key keypad enter, pressed");
+    try expectSays("\x1b[57376u", "key F13, pressed");
+    try expectSays("\x1b[57435u", "key media next track, pressed");
+    try expectSays("\x1b[57445u", "key left hyper, pressed");
     try expectSays("\x1bOP", "key F1");
     try expectSays("\x1bx", "with alt: text x");
     try expectSays("\x03", "key ctrl+c");

@@ -59,7 +59,7 @@ pub const timeout_seconds = 120;
 /// Everything is allocated from `arena`.
 pub fn argv(arena: std.mem.Allocator, path_url: []const u8, o: Options) RunError![]const []const u8 {
     var a: std.ArrayList([]const u8) = .empty;
-    try a.appendSlice(arena, &.{ "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file" });
+    try a.appendSlice(arena, &.{ "ffmpeg", "-v", "error", "-nostdin" });
     const frames: u32 = if (o.tiles) |t| t.cols * t.rows else 1;
     if (o.width < min_width or o.width > max_width) return error.InvalidOptions;
     if (o.tiles != null and !(o.duration > 0)) return error.InvalidOptions;
@@ -69,7 +69,8 @@ pub fn argv(arena: std.mem.Allocator, path_url: []const u8, o: Options) RunError
             o.duration * (@as(f64, @floatFromInt(i)) + 0.5) / @as(f64, @floatFromInt(frames))
         else
             o.at;
-        try a.appendSlice(arena, &.{ "-ss", try std.fmt.allocPrint(arena, "{d:.3}", .{at}), "-i", path_url });
+        // An input option: each input names it for itself.
+        try a.appendSlice(arena, &.{ "-protocol_whitelist", "file", "-ss", try std.fmt.allocPrint(arena, "{d:.3}", .{at}), "-i", path_url });
     }
     // One scaled stream per input, joined into rows and the rows into a column.
     var f: std.Io.Writer.Allocating = .init(arena);
@@ -166,6 +167,8 @@ test "argv: one frame, and a grid of evenly spaced frames" {
     const grid = try argv(al, "file:x.mp4", .{ .width = 100, .tiles = .{ .cols = 2, .rows = 2 }, .duration = 40 });
     const times = try after(al, grid, "-ss");
     try t.expectEqual(@as(usize, 4), times.len);
+    // Each input has its own list of what it may open.
+    try t.expectEqual(@as(usize, 4), (try after(al, grid, "-protocol_whitelist")).len);
     try t.expectEqualStrings("5.000", times[0]);
     try t.expectEqualStrings("15.000", times[1]);
     try t.expectEqualStrings("35.000", times[3]);

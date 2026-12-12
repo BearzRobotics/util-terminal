@@ -110,8 +110,8 @@ const key_help =
     \\b                 contents
     \\h  a  l           highlight, note, list of notes
     \\  choosing:       arrows or hjkl, v select, V lines, x box, Enter
-    \\y  P             copy the file's path; quit and print it
-    \\F2  F8           rename; move to the trash
+    \\y  P              copy the file's path; quit and print it
+    \\F2  F8            rename; move to the trash
     \\Ctrl-O            open        q     quit
 ;
 
@@ -248,6 +248,12 @@ const App = struct {
     path_len: usize = 0,
     password: document.input.Password = .{},
     typed_password: [256]u8 = undefined,
+    /// The file a failed or unfinished Open names, and the password tried for
+    /// it. They replace `path_buf` and `password` only when it opens.
+    cand_buf: [4096]u8 = undefined,
+    cand_len: usize = 0,
+    cand_password: [512]u8 = undefined,
+    cand_password_len: usize = 0,
 
     page: usize = 0,
     top: usize = 0,
@@ -292,6 +298,8 @@ const App = struct {
     chosen_note: usize = 0,
 
     message_buf: [512]u8 = undefined,
+    /// The first line shown of a message taller than the screen.
+    message_top: usize = 0,
     note_buf: [200]u8 = undefined,
     note_len: usize = 0,
     cols: usize = 80,
@@ -309,27 +317,36 @@ const App = struct {
 
     fn message(a: *App, title: []const u8, comptime fmt: []const u8, args: anytype) void {
         const s = std.fmt.bufPrint(&a.message_buf, fmt, args) catch "(too long to show)";
+        a.message_top = 0;
         a.dialog = .{ .message = .{ .title = title, .text = s } };
     }
 
     // ---- the document ----
 
-    /// Open `name`. On failure the document shown before stays.
-    fn open(a: *App, name: []const u8) void {
-        if (name.len == 0 or name.len > a.path_buf.len) return;
-        std.mem.copyForwards(u8, &a.path_buf, name);
-        a.path_len = name.len;
-        a.load();
+    /// Open `name` with `password`. On failure the document shown before
+    /// stays, under its own name and password.
+    fn open(a: *App, name: []const u8, password: []const u8) void {
+        if (name.len == 0 or name.len > a.cand_buf.len or password.len > a.cand_password.len) return;
+        std.mem.copyForwards(u8, &a.cand_buf, name);
+        a.cand_len = name.len;
+        std.mem.copyForwards(u8, &a.cand_password, password);
+        a.cand_password_len = password.len;
+        a.load(a.cand_buf[0..a.cand_len], a.cand_password[0..a.cand_password_len]);
     }
 
-    fn load(a: *App) void {
+    /// Read the shown document again (its file has changed).
+    fn reload(a: *App) void {
+        a.open(a.path(), a.password.get());
+    }
+
+    fn load(a: *App, name: []const u8, password: []const u8) void {
         const gpa = a.ctx.gpa;
         var arena: std.heap.ArenaAllocator = .init(gpa);
-        const bytes = Io.Dir.cwd().readFileAlloc(a.ctx.io, a.path(), arena.allocator(), .limited(document.input.max_bytes)) catch |e| {
+        const bytes = Io.Dir.cwd().readFileAlloc(a.ctx.io, name, arena.allocator(), .limited(document.input.max_bytes)) catch |e| {
             arena.deinit();
-            return a.message("Open", "{s}\n{s}", .{ baseName(a.path()), if (e == error.FileNotFound) "no such file" else "cannot be read" });
+            return a.message("Open", "{s}\n{s}", .{ baseName(name), if (e == error.FileNotFound) "no such file" else "cannot be read" });
         };
-        const outcome = document.pages.load(gpa, arena.allocator(), bytes, a.password.get()) catch {
+        const outcome = document.pages.load(gpa, arena.allocator(), bytes, password) catch {
             arena.deinit();
             return a.message("Open", "out of memory", .{});
         };
@@ -356,6 +373,11 @@ const App = struct {
                 };
                 @memset(word_cache, null);
                 a.arena.deinit();
+                // Now the candidate is the document: its name and password.
+                std.mem.copyForwards(u8, &a.path_buf, name);
+                a.path_len = name.len;
+                std.mem.copyForwards(u8, &a.password.buf, password);
+                a.password.text = a.password.buf[0..password.len];
                 a.in_pdf = in_pdf;
                 a.line_cache = line_cache;
                 a.word_cache = word_cache;
@@ -376,13 +398,13 @@ const App = struct {
             },
             .needs_password => {
                 arena.deinit();
-                if (a.password.text.len > 0) a.note("that password does not open it", .{});
+                if (password.len > 0) a.note("that password does not open it", .{});
                 a.field_len = 0;
                 a.dialog = .{ .prompt = .password };
             },
             .failed => |why| {
                 arena.deinit();
-                a.message("Open", "{s}\n{s}", .{ baseName(a.path()), why });
+                a.message("Open", "{s}\n{s}", .{ baseName(name), why });
             },
         }
     }
@@ -513,9 +535,17 @@ const App = struct {
         var out: Io.Writer.Allocating = .init(a.ctx.gpa);
         defer out.deinit();
         try notes.write(&out.writer, a.marks.items);
-        var atomic = try cwd.createFileAtomic(a.ctx.io, file, .{ .replace = true });
+        // A link is followed (the file it names is the one kept up to date); an
+        // existing file keeps its mode, a new one takes the document's.
+        var real_buf: [Io.Dir.max_path_bytes]u8 = undefined;
+        const target = if (cwd.realPathFile(a.ctx.io, file, &real_buf)) |n| real_buf[0..n] else |_| file;
+        const permissions: Io.File.Permissions = if (cwd.statFile(a.ctx.io, target, .{})) |st|
+            st.permissions
+        else |_| if (cwd.statFile(a.ctx.io, a.path(), .{})) |st| st.permissions else |_| .default_file;
+        var atomic = try cwd.createFileAtomic(a.ctx.io, target, .{ .replace = true });
         defer atomic.deinit(a.ctx.io);
         try atomic.file.writeStreamingAll(a.ctx.io, out.written());
+        try atomic.file.setPermissions(a.ctx.io, permissions);
         try atomic.replace(a.ctx.io);
     }
 
@@ -948,6 +978,8 @@ const App = struct {
 
     fn openNotes(a: *App) void {
         if (a.doc == null) return;
+        // Deleting the last note comes here with the list open: it closes.
+        a.dialog = .none;
         _ = a.list_arena.reset(.free_all);
         const arena = a.list_arena.allocator();
         a.list = &.{};
@@ -1021,7 +1053,10 @@ const App = struct {
                 a.top = (y / a.cell_height) -| a.viewRows() / 3;
             }
         }
-        if (m.note.len > 0) a.message("Note", "{s}", .{clip(m.note, 400)});
+        if (m.note.len > 0) {
+            a.message_top = 0;
+            a.dialog = .{ .message = .{ .title = "Note", .text = m.note } };
+        }
     }
 
     fn removeNote(a: *App, i: usize) void {
@@ -1068,6 +1103,7 @@ const App = struct {
     fn askSave(a: *App) void {
         if (a.doc == null) return;
         if (a.marks.items.len == 0) return a.note("there are no notes of yours to save into the PDF", .{});
+        if (a.notes_locked) return a.message("Save", "The notes file has lines pview does not understand,\nso it cannot be emptied after saving. Fix or remove\nthose lines first.", .{});
         a.dialog = .confirm_save;
     }
 
@@ -1101,7 +1137,7 @@ const App = struct {
         _ = a.saveNotes();
         const page = a.page;
         const top = a.top;
-        a.load();
+        a.reload();
         a.page = page;
         a.top = top;
         a.note("{d} saved into the PDF", .{count});
@@ -1480,7 +1516,15 @@ const App = struct {
                 const to = std.fmt.bufPrint(&new, "{s}" ++ notes.file_suffix, .{name}) catch "";
                 if (from.len > 0 and to.len > 0) {
                     const cwd = Io.Dir.cwd();
-                    Io.Dir.renamePreserve(cwd, from, cwd, to, a.ctx.io) catch {};
+                    Io.Dir.renamePreserve(cwd, from, cwd, to, a.ctx.io) catch |e| {
+                        // Notes already at the new name are not ours to replace: the
+                        // marks stay with the old notes file, which is kept as it is.
+                        const here = cwd.statFile(a.ctx.io, from, .{ .follow_symlinks = false }) catch null;
+                        if (e != error.FileNotFound and here != null) {
+                            a.notes_locked = true;
+                            a.message("Notes", "{s}\nalready exists. The notes stay in\n{s}\nand will not be changed.", .{ baseName(to), baseName(from) });
+                        }
+                    };
                 }
                 @memcpy(a.path_buf[0..name.len], name);
                 a.path_len = name.len;
@@ -1520,8 +1564,19 @@ const App = struct {
             .none => {},
             .prompt => |p| return a.promptKey(p, key),
             .message => {
-                const click = key == .mouse and key.mouse.kind == .press;
-                if (key != .mouse or click) a.dialog = .none;
+                // A long text scrolls; anything else closes it.
+                switch (key) {
+                    .up => a.message_top -|= 1,
+                    .down => a.message_top += 1,
+                    .page_up => a.message_top -|= 10,
+                    .page_down => a.message_top += 10,
+                    .home => a.message_top = 0,
+                    .end => a.message_top = std.math.maxInt(u16),
+                    .mouse => |m| if (m.kind == .press) {
+                        a.dialog = .none;
+                    },
+                    else => a.dialog = .none,
+                }
                 return;
             },
             .bookmarks => return a.bookmarkKey(key),
@@ -1622,8 +1677,8 @@ const App = struct {
             .mouse => |m| if (m.kind == .press) {
                 const d = a.promptBox();
                 if (m.y != d.y + 4) return;
-                if (m.x >= d.x + d.w - 20 and m.x < d.x + d.w - 14) a.accept(purpose);
-                if (m.x >= d.x + d.w - 12 and m.x < d.x + d.w - 2) a.dialog = .none;
+                if (m.x + 20 >= d.x + d.w and m.x + 14 < d.x + d.w) a.accept(purpose);
+                if (m.x + 12 >= d.x + d.w and m.x + 2 < d.x + d.w) a.dialog = .none;
             },
             else => {},
         }
@@ -1633,15 +1688,14 @@ const App = struct {
         const value = a.field[0..a.field_len];
         a.dialog = .none;
         switch (purpose) {
-            .open => if (value.len > 0) {
-                a.password.text = "";
-                a.open(value);
-            },
+            .open => if (value.len > 0) a.open(value, ""),
             .password => {
                 const n = @min(value.len, a.typed_password.len);
                 @memcpy(a.typed_password[0..n], value[0..n]);
-                a.password.text = a.typed_password[0..n];
-                a.load();
+                // The same candidate again, now with the password.
+                std.mem.copyForwards(u8, &a.cand_password, a.typed_password[0..n]);
+                a.cand_password_len = n;
+                if (a.cand_len > 0) a.load(a.cand_buf[0..a.cand_len], a.cand_password[0..n]);
             },
             .find => if (value.len > 0) {
                 const n = @min(value.len, a.query.len);
@@ -1728,13 +1782,14 @@ const App = struct {
         switch (a.dialog) {
             .none => {},
             .prompt => |p| a.drawPrompt(s, p),
-            .message => |m| drawMessage(s, m.title, m.text),
+            .message => |m| drawMessage(s, m.title, m.text, &a.message_top),
             .bookmarks => a.drawBookmarks(s),
             .notes => a.drawNotes(s),
             .confirm_save => {
                 var buf: [300]u8 = undefined;
                 const text = std.fmt.bufPrint(&buf, "Write {d} highlights and notes into\n{s}?\nThe PDF file itself will be changed.\n\ny saves, any other key cancels", .{ a.marks.items.len, clip(baseName(a.path()), 60) }) catch "Save into the PDF? y saves";
-                drawMessage(s, "Save into the PDF", text);
+                var top: usize = 0;
+                drawMessage(s, "Save into the PDF", text, &top);
             },
         }
     }
@@ -1896,7 +1951,8 @@ const App = struct {
             // The buttons stay where the mouse handling expects them.
             left = std.fmt.bufPrint(&found, "{s}  {s}  {s}  page {d}: {s}", .{ previous_button.label, next_button.label, done_button.label, a.match_page + 1, a.query[0..a.query_len] }) catch left;
         }
-        if (a.note_len > 0 and !a.marking) left = a.note_buf[0..a.note_len];
+        // A pending note comes before the search controls (the next key clears it).
+        if (a.note_len > 0) left = a.note_buf[0..a.note_len];
         if (a.files.status()) |said| left = said;
         if (a.select) |sel| left = if (sel.box != null)
             "Box: arrows move (HJKL far)  v corner  Enter mark  a note  x words  Esc"
@@ -1955,23 +2011,58 @@ const App = struct {
         }
     }
 
-    fn drawMessage(s: *Screen, title: []const u8, text: []const u8) void {
-        var lines = std.mem.splitScalar(u8, text, '\n');
+    /// A box of text, wrapped to the screen. A text taller than the screen
+    /// scrolls: `top` is the first line shown and is kept in range.
+    fn drawMessage(s: *Screen, title: []const u8, text: []const u8, top: *usize) void {
+        const room = @min(s.cols -| 4, 76);
         var widest: usize = 20;
         var count: usize = 0;
-        while (lines.next()) |l| : (count += 1) widest = @max(widest, l.len);
+        var lines = Wrapped{ .rest = text, .width = @max(room, 1) };
+        while (lines.next()) |l| : (count += 1) widest = @max(widest, @min(l.len, room));
         const w = @min(s.cols, widest + 4);
         const h = @min(s.rows, count + 4);
+        const shown = h -| 4;
+        top.* = @min(top.*, count -| shown);
         const x = (s.cols - w) / 2;
         const y = (s.rows - h) / 2;
         s.box(x, y, w, h, title, .dialog);
-        lines.reset();
+        lines = .{ .rest = text, .width = @max(room, 1) };
         var row: usize = 0;
-        while (lines.next()) |l| : (row += 1) {
-            if (row + 3 >= h) break;
+        var at: usize = 0;
+        while (lines.next()) |l| : (at += 1) {
+            if (at < top.*) continue;
+            if (row >= shown) break;
             _ = s.text(x + 2, y + 1 + row, w -| 4, l, .dialog, 0);
+            row += 1;
         }
         _ = s.text(x + (w -| 6) / 2, y + h -| 2, 6, "< OK >", .selected, 0);
+    }
+};
+
+/// The lines of a text cut to `width` bytes at a space where there is one,
+/// never inside a character; a newline always ends a line.
+const Wrapped = struct {
+    rest: []const u8,
+    width: usize,
+    done: bool = false,
+
+    fn next(w: *Wrapped) ?[]const u8 {
+        if (w.done) return null;
+        const newline = std.mem.indexOfScalar(u8, w.rest, '\n');
+        const whole = if (newline) |n| w.rest[0..n] else w.rest;
+        if (whole.len <= w.width) {
+            w.rest = if (newline) |n| w.rest[n + 1 ..] else "";
+            if (newline == null) w.done = true;
+            return whole;
+        }
+        var cut = clip(whole, w.width).len;
+        if (std.mem.lastIndexOfScalar(u8, whole[0..@min(cut + 1, whole.len)], ' ')) |sp| if (sp > 0) {
+            w.rest = w.rest[sp + 1 ..];
+            return whole[0..sp];
+        };
+        if (cut == 0) cut = @min(whole.len, 1);
+        w.rest = w.rest[cut..];
+        return whole[0..cut];
     }
 };
 
@@ -2152,7 +2243,7 @@ pub fn main(ctx: cli.Context) u8 {
     defer out.deinit();
     const colour = cli.getenv(ctx, "NO_COLOR") == null;
 
-    if (files.len == 1) app.open(files[0]);
+    if (files.len == 1) app.open(files[0], password.text);
     // A file named on the command line that cannot be opened at all ends the
     // program, with the reason where it can be read afterwards.
     if (files.len == 1 and app.doc == null and app.dialog == .message) {
@@ -2226,4 +2317,17 @@ test "the status line buttons do not overlap" {
 
 test "help names the options" {
     try std.testing.expect(std.mem.indexOf(u8, help_text, "--password-file") != null);
+}
+
+test "a long note is wrapped at spaces and never inside a character" {
+    var w: Wrapped = .{ .rest = "alpha beta gamma\nx", .width = 10 };
+    try std.testing.expectEqualStrings("alpha beta", w.next().?);
+    try std.testing.expectEqualStrings("gamma", w.next().?);
+    try std.testing.expectEqualStrings("x", w.next().?);
+    try std.testing.expect(w.next() == null);
+    var v: Wrapped = .{ .rest = "ééééé", .width = 5 };
+    try std.testing.expectEqualStrings("éé", v.next().?);
+    try std.testing.expectEqualStrings("éé", v.next().?);
+    try std.testing.expectEqualStrings("é", v.next().?);
+    try std.testing.expect(v.next() == null);
 }

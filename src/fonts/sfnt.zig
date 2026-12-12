@@ -142,23 +142,30 @@ pub const Wanted = struct { coverage: bool = true };
 /// Read the font at `base`. Everything returned is allocated in `arena`.
 pub fn read(arena: Allocator, s: Source, base: u32, wanted: Wanted) Error!Face {
     const t = try directory(s, base);
+    // The tables are read to be parsed and dropped: a collection of faces that
+    // share big tables must not keep a copy of them for each.
+    var temporary: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer temporary.deinit();
+    const scratch = temporary.allocator();
     var f: Face = .{ .cff = t.cff };
-    if (try table(arena, s, t.name, max_table)) |d| try readNames(arena, d, &f);
-    if (try table(arena, s, t.head, 54)) |d| {
+    if (try table(scratch, s, t.name, max_table)) |d| try readNames(arena, d, &f);
+    _ = temporary.reset(.retain_capacity);
+    if (try table(scratch, s, t.head, 54)) |d| {
         f.units_per_em = try u16At(d, 18);
         f.italic = (try u16At(d, 44)) & 2 != 0;
     }
-    if (try table(arena, s, t.maxp, 6)) |d| f.glyphs = try u16At(d, 4);
-    if (try table(arena, s, t.os2, 78)) |d| {
+    if (try table(scratch, s, t.maxp, 6)) |d| f.glyphs = try u16At(d, 4);
+    if (try table(scratch, s, t.os2, 78)) |d| {
         if (d.len >= 6) f.weight = try u16At(d, 4);
         // PANOSE proportion 9: monospaced.
         if (d.len >= 36 and d[32] == 2 and d[35] == 9) f.monospace = true;
     }
-    if (try table(arena, s, t.post, 16)) |d| {
+    if (try table(scratch, s, t.post, 16)) |d| {
         if (d.len >= 16 and (try u32At(d, 12)) != 0) f.monospace = true;
     }
     if (wanted.coverage) {
-        if (try table(arena, s, t.cmap, max_table)) |d| f.coverage = try readCoverage(arena, d);
+        _ = temporary.reset(.retain_capacity);
+        if (try table(scratch, s, t.cmap, max_table)) |d| f.coverage = try readCoverage(arena, d);
     }
     return f;
 }
