@@ -37,6 +37,24 @@ Command names below are used both for the multicall subcommands (`util-terminal 
 
     zig build -Doptimize=ReleaseSafe -Dprogram-prefix=t    # ticat, tpgrep, ttest, ...
 
+## Install
+
+Building needs Zig 0.17.1. The release tarball holds every dependency, so it builds offline. Build as your own user (a root account usually has no Zig), then copy the result into `/opt`:
+
+    wget https://github.com/BearzRobotics/util-terminal/releases/download/v0.1.0-rc.6/util-terminal-0.1.0-rc.6.tar.gz
+    echo "576091c279a0263275ffc4e2cde1acb855367e973b2f427178a0a2b0175b561e  util-terminal-0.1.0-rc.6.tar.gz" | sha256sum -c -
+    tar xzf util-terminal-0.1.0-rc.6.tar.gz
+    cd util-terminal-0.1.0-rc.6
+    zig build --system zig-pkg -Doptimize=ReleaseSafe --prefix "$PWD/stage"
+    sudo mkdir -p /opt/util-terminal
+    sudo cp -a stage/. /opt/util-terminal/
+
+Then put the commands on your `PATH` after the system directories, so the system's own `test`, `pgrep` and the others keep winning (see the clashing names above), in `~/.profile` or `~/.bashrc`:
+
+    export PATH="$PATH:/opt/util-terminal/bin"
+
+Without `sudo`, use `--prefix "$HOME/.local/util-terminal"` and add its `bin` directory instead. `ffmpeg` and `ffprobe` are needed only for video, WebP and some audio. To remove it, delete `/opt/util-terminal` and the `PATH` line.
+
 Text output is the default and `--json` is optional on every command that reports data. Planned work is in `docs/ideas.md`.
 
     zig build                 # commands in zig-out/bin
