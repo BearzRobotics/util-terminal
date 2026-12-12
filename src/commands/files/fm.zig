@@ -1110,7 +1110,14 @@ const App = struct {
             .hidden = a.hidden,
         }) catch .{};
         const picture = a.shown.picture orelse return;
-        var prepared = transfer.Prepared.init(a.ctx.io, a.ctx.gpa, a.method.?, picture.width, picture.height, picture.rgba);
+        // Sent as whole cells: what a cell is not covered by would show the
+        // terminal's own background around the picture.
+        const padded = root.media.document.raster.padToCells(a.ctx.gpa, picture.rgba, picture.width, picture.height, a.cell_width, a.cell_height) catch null;
+        defer if (padded) |p| if (p.rgba) |b| a.ctx.gpa.free(b);
+        var prepared = if (padded) |p|
+            transfer.Prepared.init(a.ctx.io, a.ctx.gpa, a.method.?, p.width, p.height, p.rgba orelse picture.rgba)
+        else
+            transfer.Prepared.init(a.ctx.io, a.ctx.gpa, a.method.?, picture.width, picture.height, picture.rgba);
         defer prepared.deinit(a.ctx.io, a.ctx.gpa);
         var out: Io.Writer.Allocating = .init(a.ctx.gpa);
         defer out.deinit();
@@ -1149,19 +1156,22 @@ const App = struct {
         if (a.stale_image or (!a.previewing and !a.full)) return;
         const area = a.pictureArea() orelse return;
         const picture = a.shown.picture.?;
+        // As it was sent, in whole cells.
+        const pic_w = (picture.width + a.cell_width - 1) / a.cell_width * a.cell_width;
+        const pic_h = (picture.height + a.cell_height - 1) / a.cell_height * a.cell_height;
         var out: [16]root.tui.screen.Rect = undefined;
         for (screen.blocks(.{ .x = area.x, .y = area.y, .cols = area.cols, .rows = area.rows }, .page, &out), 1..) |b, n| {
             const x: u32 = @intCast((b.x - area.x) * a.cell_width);
             const y: u32 = @intCast((b.y - area.y) * a.cell_height);
-            if (x >= picture.width or y >= picture.height) continue;
+            if (x >= pic_w or y >= pic_h) continue;
             try w.print("\x1b[{d};{d}H", .{ b.y + 1, b.x + 1 });
             try kitty.writePlace(w, a.image_id, .{
                 .placement_id = @intCast(n),
                 .crop = .{
                     .x = x,
                     .y = y,
-                    .width = @min(picture.width - x, @as(u32, @intCast(b.cols)) * a.cell_width),
-                    .height = @min(picture.height - y, @as(u32, @intCast(b.rows)) * a.cell_height),
+                    .width = @min(pic_w - x, @as(u32, @intCast(b.cols)) * a.cell_width),
+                    .height = @min(pic_h - y, @as(u32, @intCast(b.rows)) * a.cell_height),
                 },
             }, .none);
         }

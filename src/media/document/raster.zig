@@ -130,6 +130,46 @@ pub const Picture = struct {
     }
 };
 
+/// A picture made as wide and high as whole cells, so that no part of a cell
+/// it covers is left to the terminal's background.
+pub const Padded = struct {
+    width: u32,
+    height: u32,
+    /// Owned by the caller; null when the picture already fills its cells.
+    rgba: ?[]u8,
+};
+
+/// `rgba` (`width` x `height`) on the smallest picture of whole `cell_width` x
+/// `cell_height` cells that holds it, in the top left corner, the rest in the
+/// colour of the corner pixel (a page's own paper).
+pub fn padToCells(gpa: Allocator, rgba: []const u8, width: u32, height: u32, cell_width: u32, cell_height: u32) Allocator.Error!Padded {
+    if (cell_width == 0 or cell_height == 0 or width == 0 or height == 0) return .{ .width = width, .height = height, .rgba = null };
+    const w = (width + cell_width - 1) / cell_width * cell_width;
+    const h = (height + cell_height - 1) / cell_height * cell_height;
+    if (w == width and h == height) return .{ .width = width, .height = height, .rgba = null };
+    const out = try gpa.alloc(u8, @as(usize, w) * h * 4);
+    const paper = rgba[0..4];
+    var i: usize = 0;
+    while (i < out.len) : (i += 4) @memcpy(out[i..][0..4], paper);
+    for (0..height) |y| @memcpy(out[y * w * 4 ..][0 .. width * 4], rgba[y * width * 4 ..][0 .. width * 4]);
+    return .{ .width = w, .height = h, .rgba = out };
+}
+
+test "a picture is padded to whole cells with the colour of its corner" {
+    const t = std.testing;
+    const px = [_]u8{ 9, 8, 7, 255, 1, 1, 1, 255, 2, 2, 2, 255, 3, 3, 3, 255, 4, 4, 4, 255, 5, 5, 5, 255 }; // 3x2
+    const p = try padToCells(t.allocator, &px, 3, 2, 4, 3);
+    defer if (p.rgba) |b| t.allocator.free(b);
+    try t.expectEqual(@as(u32, 4), p.width);
+    try t.expectEqual(@as(u32, 3), p.height);
+    const out = p.rgba.?;
+    try t.expectEqualSlices(u8, px[12..24], out[16..28]); // second row, first three pixels
+    try t.expectEqualSlices(u8, &.{ 9, 8, 7, 255 }, out[12..16]); // right of the first row
+    try t.expectEqualSlices(u8, &.{ 9, 8, 7, 255 }, out[out.len - 4 ..]); // the new row
+    const whole = try padToCells(t.allocator, &px, 3, 2, 3, 1);
+    try t.expect(whole.rgba == null);
+}
+
 /// Check the child's reply; null if it is not a picture.
 fn decode(reply: []u8) ?Picture {
     if (reply.len < 8) return null;

@@ -1224,7 +1224,14 @@ const App = struct {
                 match_marks.paint(m, picture.width, picture.height, slot.spans, line);
             }
         }
-        var prepared = transfer.Prepared.init(a.ctx.io, gpa, a.method.?, picture.width, picture.height, marked orelse picture.rgba);
+        // Sent as whole cells: what a cell is not covered by would show the
+        // terminal's own background beside the page.
+        const padded = if (a.cell_known) document.raster.padToCells(gpa, marked orelse picture.rgba, picture.width, picture.height, a.cell_width, a.cell_height) catch null else null;
+        defer if (padded) |p| if (p.rgba) |b| gpa.free(b);
+        const sent_w = if (padded) |p| p.width else picture.width;
+        const sent_h = if (padded) |p| p.height else picture.height;
+        const sent = if (padded) |p| (p.rgba orelse (marked orelse picture.rgba)) else (marked orelse picture.rgba);
+        var prepared = transfer.Prepared.init(a.ctx.io, gpa, a.method.?, sent_w, sent_h, sent);
         defer prepared.deinit(a.ctx.io, gpa);
         var out: Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
@@ -1330,21 +1337,24 @@ const App = struct {
             const area = a.pictureArea(part) orelse continue;
             const slot = a.slotFor(part.page);
             const picture = slot.drawn.?;
+            // As it was sent, in whole cells.
+            const pic_w = if (a.cell_known) (picture.width + a.cell_width - 1) / a.cell_width * a.cell_width else picture.width;
+            const pic_h = if (a.cell_known) (picture.height + a.cell_height - 1) / a.cell_height * a.cell_height else picture.height;
             if (!slot.held) continue;
             var out: [max_blocks]root.tui.screen.Rect = undefined;
             const found = screen.blocks(.{ .x = area.x, .y = area.y, .cols = area.cols, .rows = area.rows }, .page, &out);
             for (found, 1..) |b, n| {
                 const x: u32 = @intCast((b.x - area.x) * a.cell_width);
                 const y: u32 = @intCast((part.first + b.y - area.y) * a.cell_height);
-                if (x >= picture.width or y >= picture.height) continue;
+                if (x >= pic_w or y >= pic_h) continue;
                 try w.print("\x1b[{d};{d}H", .{ b.y + 1, b.x + 1 });
                 try kitty.writePlace(w, slot.id, .{
                     .placement_id = @intCast(n),
                     .crop = .{
                         .x = x,
                         .y = y,
-                        .width = @min(picture.width - x, @as(u32, @intCast(b.cols)) * a.cell_width),
-                        .height = @min(picture.height - y, @as(u32, @intCast(b.rows)) * a.cell_height),
+                        .width = @min(pic_w - x, @as(u32, @intCast(b.cols)) * a.cell_width),
+                        .height = @min(pic_h - y, @as(u32, @intCast(b.rows)) * a.cell_height),
                     },
                     // With a guessed cell size, let the terminal scale to the cells.
                     .columns = if (a.cell_known) null else @intCast(b.cols),
