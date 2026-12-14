@@ -46,6 +46,13 @@ const help_text =
     \\Exit status: 0 quit normally; 1 nothing to browse; 2 usage error; 4
     \\terminal I/O error.
     \\
+    \\Examples:
+    \\  iview ~/Pictures
+    \\  iview -r ~/Pictures/holiday
+    \\  igrep -r --min-width=3000 ~/Pictures | iview
+    \\
+    \\See iview(1) in the manual (man iview).
+    \\
 ;
 
 const image_extensions = [_][]const u8{

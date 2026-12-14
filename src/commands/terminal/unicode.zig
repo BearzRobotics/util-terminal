@@ -38,6 +38,13 @@ const help_text =
     \\Exit status: 0 something was listed; 1 nothing matched; 2 usage error; 4
     \\input or output error.
     \\
+    \\Examples:
+    \\  unicode rightwards arrow
+    \\  printf 'naïve' | unicode --long
+    \\  unicode U+2500..U+257F
+    \\
+    \\See unicode(1) in the manual (man unicode).
+    \\
 ;
 
 const max_input = 1 << 20;

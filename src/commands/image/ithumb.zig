@@ -34,6 +34,13 @@ const help_text =
     \\not an image or could not be written; 2 usage error; 4 the cache folder
     \\cannot be used or output failed.
     \\
+    \\Examples:
+    \\  ithumb photos/*.jpg
+    \\  ithumb --size=normal --force holiday.png
+    \\  ithumb -o small.png -p 200 big.png
+    \\
+    \\See ithumb(1) in the manual (man ithumb).
+    \\
 ;
 
 const Outcome = enum { made, current, failed };

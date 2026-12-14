@@ -65,6 +65,12 @@ const help_text =
     \\Exit status: 0 a file matched; 1 none matched; 2 usage error or a file
     \\could not be read; 3 ffprobe is not installed; 4 output error.
     \\
+    \\Examples:
+    \\  vgrep -r --video --no-audio ~/Videos
+    \\  vinfo --json *.mkv > all.json
+    \\
+    \\See vgrep(1) in the manual (man vgrep).
+    \\
 ;
 
 const media_extensions = [_][]const u8{

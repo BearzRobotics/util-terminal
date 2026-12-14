@@ -51,6 +51,13 @@ const help_text =
     \\Exit status: 0 quit normally; 1 nothing to browse; 2 usage error; 3 ffmpeg
     \\or ffprobe is missing; 4 terminal I/O error.
     \\
+    \\Examples:
+    \\  vview ~/Videos
+    \\  vview -r ~/Videos/holiday
+    \\  vgrep -r --min-duration=600 --codec=h264 ~/Videos | vview
+    \\
+    \\See vview(1) in the manual (man vview).
+    \\
 ;
 
 const video_extensions = [_][]const u8{

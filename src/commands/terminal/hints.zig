@@ -36,6 +36,11 @@ const help_text =
     \\Exit status: 0 something was written; 1 nothing found or nothing picked; 2
     \\usage error; 4 input or terminal error.
     \\
+    \\Examples:
+    \\  hints -T url build.log | xargs -r xdg-open
+    \\
+    \\See hints(1) in the manual (man hints).
+    \\
 ;
 
 const max_input = 8 << 20;

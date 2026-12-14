@@ -63,6 +63,13 @@ const help_text =
     \\Exit status: 0 a file matched; 1 none matched; 2 usage error or a file
     \\could not be read; 4 output error.
     \\
+    \\Examples:
+    \\  agrep -r --artist='the band' --lossless --min-year=2010 ~/Music
+    \\  agrep -r --min-duration=10:00 --sort=duration --reverse ~/Music
+    \\  agrep -r --untagged ~/Music
+    \\
+    \\See agrep(1) in the manual (man agrep).
+    \\
 ;
 
 const extensions = [_][]const u8{ "wav", "flac", "mp3", "ogg", "oga", "opus" };

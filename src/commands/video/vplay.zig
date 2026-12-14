@@ -51,6 +51,13 @@ const help_text =
     \\be played; 2 usage error; 3 ffmpeg or ffprobe is missing; 4 terminal I/O
     \\error; 5 the terminal lacks the protocol asked for, or refused a frame.
     \\
+    \\Examples:
+    \\  vplay clip.mp4
+    \\  vplay --width=960 --fps=24 --start=1:30 film.mkv
+    \\  vplay --loop animation.webm
+    \\
+    \\See vplay(1) in the manual (man vplay).
+    \\
 ;
 
 const max_fps: u32 = 60;

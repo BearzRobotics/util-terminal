@@ -41,6 +41,13 @@ const help_text =
     \\Exit status: 0 success; 1 something could not be converted; 2 usage error;
     \\3 ffmpeg is missing; 130 interrupted.
     \\
+    \\Examples:
+    \\  aconvert -t opus -b 96 album/*.flac
+    \\  aconvert -t mp3 talk.mp4
+    \\  aconvert -s 0:30 -l 15 -o ring.ogg song.mp3
+    \\
+    \\See aconvert(1) in the manual (man aconvert).
+    \\
 ;
 
 const Settings = struct {

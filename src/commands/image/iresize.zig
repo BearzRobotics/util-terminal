@@ -41,6 +41,13 @@ const help_text =
     \\Exit status: 0 success; 1 a file could not be read or written; 2 usage
     \\error; 4 output error.
     \\
+    \\Examples:
+    \\  iresize --width=800 photo.jpg
+    \\  iresize -p 50 -d small/ *.png
+    \\  iresize --exact=64x64 --force -o icon.png logo.png
+    \\
+    \\See iresize(1) in the manual (man iresize).
+    \\
 ;
 
 const max_side = 65535;

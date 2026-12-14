@@ -59,6 +59,13 @@ const help_text =
     \\Exit status: 0 quit normally; 1 nothing to browse; 2 usage error; 4
     \\terminal I/O error.
     \\
+    \\Examples:
+    \\  aview ~/Music
+    \\  agrep --json --artist=Bach -r ~/Music | aview --from-json
+    \\  find . -name '*.opus' | aview
+    \\
+    \\See aview(1) in the manual (man aview).
+    \\
 ;
 
 const audio_extensions = [_][]const u8{

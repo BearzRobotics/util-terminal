@@ -60,6 +60,13 @@ const help_text =
     \\Exit status: 0 success; 1 a file could not be shown; 2 usage error;
     \\4 terminal or output I/O error; 5 the protocol asked for is unavailable.
     \\
+    \\Examples:
+    \\  icat photo.png
+    \\  icat -w 60 a.png b.png
+    \\  curl -s https://example.org/x.png | icat -
+    \\
+    \\See icat(1) in the manual (man icat).
+    \\
 ;
 
 pub fn main(ctx: cli.Context) u8 {

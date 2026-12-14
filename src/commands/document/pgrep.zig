@@ -53,6 +53,13 @@ const help_text =
     \\Exit status: 0 a line matched; 1 none did; 2 usage error or a file or
     \\page could not be read; 4 output error.
     \\
+    \\Examples:
+    \\  pgrep -i 'annual report' report.pdf
+    \\  pgrep -rl -E 'invoice [0-9]+' ~/Documents
+    \\  pgrep -p 1-3 -F 'Abstract' paper.pdf
+    \\
+    \\See pgrep(1) in the manual (man pgrep).
+    \\
 ;
 
 const Mode = enum { lines, count, names, quiet };

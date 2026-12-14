@@ -40,6 +40,13 @@ const help_text =
     \\Exit status: 0 success; 1 something could not be converted; 2 usage error;
     \\3 ffmpeg is missing; 130 interrupted.
     \\
+    \\Examples:
+    \\  iconvert -t jpg -q 80 *.png
+    \\  iconvert -o photo.webp photo.tiff
+    \\  iconvert -t jpg -b 000000 -d out logo.png
+    \\
+    \\See iconvert(1) in the manual (man iconvert).
+    \\
 ;
 
 const Settings = struct {

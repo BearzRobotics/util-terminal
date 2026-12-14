@@ -31,6 +31,12 @@ const help_text =
     \\Exit status: 0 success; 1 a file could not be read or is not recognised
     \\audio; 2 usage error; 4 output error.
     \\
+    \\Examples:
+    \\  ainfo song.flac
+    \\  ainfo -j *.mp3 > library.json
+    \\
+    \\See ainfo(1) in the manual (man ainfo).
+    \\
 ;
 
 pub fn main(ctx: cli.Context) u8 {

@@ -104,6 +104,11 @@ const help_text =
     \\Exit status: 0 an image matched; 1 none matched; 2 usage error or a file
     \\could not be read; 4 output error.
     \\
+    \\Examples:
+    \\  igrep -r -f png,jpg --orientation=landscape --min-width=3000 ~/Pictures
+    \\
+    \\See igrep(1) in the manual (man igrep).
+    \\
 ;
 
 const Options = struct {

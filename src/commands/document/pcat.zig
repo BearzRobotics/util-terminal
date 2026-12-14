@@ -49,6 +49,12 @@ const help_text =
     \\error; 4 terminal or output I/O error; 5 the protocol asked for is
     \\unavailable.
     \\
+    \\Examples:
+    \\  pcat -p1 manual.pdf
+    \\  pcat --text -p3-5 manual.pdf | less
+    \\
+    \\See pcat(1) in the manual (man pcat).
+    \\
 ;
 
 /// How pictures are laid out and sent.

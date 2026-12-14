@@ -40,6 +40,13 @@ const help_text =
     \\Exit status: 0 done; 1 no such theme, or none chosen; 2 usage error; 4
     \\terminal or output error.
     \\
+    \\Examples:
+    \\  themes --dark
+    \\  themes apply Dracula
+    \\  themes export -f kitty "Gruvbox Dark" > ~/.config/kitty/current-theme.conf
+    \\
+    \\See themes(1) in the manual (man themes).
+    \\
 ;
 
 const max_file = 1 << 16;

@@ -58,6 +58,12 @@ const help_text =
     \\Exit status: 0 if every check passed, 1 if any check failed or got no
     \\reply, 2 for usage errors, 4 if no terminal could be opened or read.
     \\
+    \\Examples:
+    \\  test graphics
+    \\  util-terminal test -j graphics keyboard mouse
+    \\
+    \\See test(1) in the manual (man test).
+    \\
 ;
 
 pub fn main(ctx: cli.Context) u8 {

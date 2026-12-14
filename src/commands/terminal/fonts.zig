@@ -45,6 +45,13 @@ const help_text =
     \\drawn; 2 usage error; 4 terminal or output error; 5 the terminal lacks the
     \\protocol asked for.
     \\
+    \\Examples:
+    \\  fonts list --mono
+    \\  fonts list -c U+2500 -c λ
+    \\  fonts show "dejavu sans mono" "if (a != b) { return -> 0; }"
+    \\
+    \\See fonts(1) in the manual (man fonts).
+    \\
 ;
 
 const Action = enum { list, info, show };

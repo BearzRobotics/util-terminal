@@ -47,6 +47,13 @@ const help_text =
     \\Exit status: 0 success; 1 something could not be read, converted or
     \\written; 2 usage error; 4 output error.
     \\
+    \\Examples:
+    \\  pconvert manual.pdf > manual.txt
+    \\  pconvert -t png -p1 -d covers book.pdf
+    \\  pconvert -o scans.pdf page1.jpg page2.jpg
+    \\
+    \\See pconvert(1) in the manual (man pconvert).
+    \\
 ;
 
 const Format = enum { text, png, pdf };

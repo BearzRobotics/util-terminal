@@ -29,6 +29,13 @@ const help_text =
     \\Exit status: 0 all files played; 1 a file could not be played; 2 usage
     \\error; 3 no audio output device, or FFmpeg is needed and missing.
     \\
+    \\Examples:
+    \\  aplay song.flac
+    \\  aplay --backend=native ~/Music/*.mp3
+    \\  aplay lecture.m4a
+    \\
+    \\See aplay(1) in the manual (man aplay).
+    \\
 ;
 
 const Backend = enum { auto, native, ffmpeg };

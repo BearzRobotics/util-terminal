@@ -33,6 +33,13 @@ const help_text =
     \\Exit status: 0 on success, 1 if the terminal did not answer, 2 for usage
     \\errors, 4 if no terminal could be opened or read.
     \\
+    \\Examples:
+    \\  detect
+    \\  detect --json --timeout=2000 | jq .graphics
+    \\  if detect --json | grep -q '"kitty":"verified"'; then echo kitty; fi
+    \\
+    \\See detect(1) in the manual (man detect).
+    \\
 ;
 
 pub fn main(ctx: cli.Context) u8 {

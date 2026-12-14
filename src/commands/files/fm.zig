@@ -38,6 +38,11 @@ const help_text =
     \\
     \\Exit status: 0 success; 2 usage error; 4 terminal error.
     \\
+    \\Examples:
+    \\  fm ~/Pictures /media/backup
+    \\
+    \\See fm(1) in the manual (man fm).
+    \\
 ;
 
 const key_help =

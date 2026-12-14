@@ -38,6 +38,12 @@ const help_text =
     \\Exit status: 0 success; 1 a file could not be read or is not a recognised
     \\image; 2 usage error; 4 output error.
     \\
+    \\Examples:
+    \\  iinfo photo.jpg
+    \\  iinfo --json *.png | jq '.[] | select(.alpha)'
+    \\
+    \\See iinfo(1) in the manual (man iinfo).
+    \\
 ;
 
 pub fn main(ctx: cli.Context) u8 {

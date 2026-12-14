@@ -42,6 +42,11 @@ const help_text =
     \\Exit status: 0 quit normally; 1 the file could not be opened; 2 usage
     \\error; 4 terminal I/O error.
     \\
+    \\Examples:
+    \\  pview manual.pdf
+    \\
+    \\See pview(1) in the manual (man pview).
+    \\
 ;
 
 const Action = enum { open, info, quit, fit_page, fit_width, as_text, bookmarks, find, find_next, find_previous, clear_search, continuous, next_page, previous_page, first_page, last_page, go_to, show_keys, about, highlight, add_note, list_notes, save_into_pdf, copy_path, print_path, rename_file, trash_file };

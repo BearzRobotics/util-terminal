@@ -35,6 +35,13 @@ const help_text =
     \\Exit status: 0 success; 1 no frame could be made; 2 usage error; 3 ffmpeg
     \\is not installed; 4 output error.
     \\
+    \\Examples:
+    \\  vthumb movie.mkv | icat -
+    \\  vthumb --tiles=4x3 -w 240 -o storyboard.png movie.mkv
+    \\  vthumb -s 1:30:00 -o frame.png movie.mkv
+    \\
+    \\See vthumb(1) in the manual (man vthumb).
+    \\
 ;
 
 pub fn main(ctx: cli.Context) u8 {

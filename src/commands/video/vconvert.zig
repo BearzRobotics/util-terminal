@@ -45,6 +45,13 @@ const help_text =
     \\Exit status: 0 success; 1 something could not be converted; 2 usage error;
     \\3 ffmpeg is missing; 130 interrupted.
     \\
+    \\Examples:
+    \\  vconvert -t webm talk.mkv
+    \\  vconvert -s 1:30 -l 10 -o clip.gif talk.mkv
+    \\  vconvert -c -t mp4 recording.mkv
+    \\
+    \\See vconvert(1) in the manual (man vconvert).
+    \\
 ;
 
 const Settings = struct {

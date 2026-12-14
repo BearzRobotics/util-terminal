@@ -35,6 +35,12 @@ const help_text =
     \\Exit status: 0 success; 1 a file could not be read; 2 usage error; 4
     \\output error.
     \\
+    \\Examples:
+    \\  pinfo report.pdf
+    \\  pinfo -j *.pdf
+    \\
+    \\See pinfo(1) in the manual (man pinfo).
+    \\
 ;
 
 const Job = struct { path: []const u8, bytes: []const u8, password: []const u8, json: bool, all: bool = false };

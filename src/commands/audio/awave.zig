@@ -42,6 +42,13 @@ const help_text =
     \\Exit status: 0 success; 1 the file cannot be read or decoded; 2 usage
     \\error; 3 ffmpeg is needed and not installed; 4 output error.
     \\
+    \\Examples:
+    \\  awave song.flac
+    \\  awave --spectrogram song.flac
+    \\  awave --text --columns=60 --rows=4 song.mp3 > wave.txt
+    \\
+    \\See awave(1) in the manual (man awave).
+    \\
 ;
 
 pub fn main(ctx: cli.Context) u8 {

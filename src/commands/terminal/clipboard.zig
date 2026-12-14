@@ -40,6 +40,13 @@ const help_text =
     \\Exit status: 0 done; 1 refused, or the input could not be read; 2 usage
     \\error; 4 terminal I/O error; 5 the terminal did not answer or cannot do it.
     \\
+    \\Examples:
+    \\  git diff | clipboard copy
+    \\  clipboard paste > notes.txt
+    \\  clipboard copy --type=image/png shot.png
+    \\
+    \\See clipboard(1) in the manual (man clipboard).
+    \\
 ;
 
 const max_data = 32 << 20;

@@ -38,6 +38,13 @@ const help_text =
     \\Exit status: 0 success; 1 no picture in the file, or it cannot be read or
     \\decoded; 2 usage error; 4 output error.
     \\
+    \\Examples:
+    \\  athumb album/01.flac
+    \\  athumb -o cover.jpg album/01.mp3
+    \\  athumb --info --json song.opus
+    \\
+    \\See athumb(1) in the manual (man athumb).
+    \\
 ;
 
 const max_file_bytes = 256 * 1024 * 1024;

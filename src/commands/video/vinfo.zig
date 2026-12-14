@@ -25,6 +25,12 @@ const help_text =
     \\Exit status: 0 success; 1 a file could not be read as media; 2 usage
     \\error; 3 ffprobe is not installed; 4 output error.
     \\
+    \\Examples:
+    \\  vinfo movie.mkv
+    \\  vinfo --json *.mp4 | jq '.[] | select(.duration > 3600) | .file'
+    \\
+    \\See vinfo(1) in the manual (man vinfo).
+    \\
 ;
 
 pub fn main(ctx: cli.Context) u8 {
