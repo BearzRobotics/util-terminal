@@ -7,8 +7,8 @@
 //! -Dprogram-prefix (docs/decisions/0013-program-names.md).
 
 pub const all = [_][]const u8{
-    "icat", "iinfo", "igrep", "iview", "ithumb", "iresize", "iconvert", "fm", "aplay",
-    "ainfo", "agrep", "athumb", "aconvert", "awave", "aview", "vinfo", "vplay", "vview",
-    "vthumb", "vgrep", "vconvert", "pinfo", "pgrep", "pview", "pcat", "pconvert",
-    "unicode", "clipboard", "hints", "themes", "fonts", "detect", "test",
+    "icat",      "iinfo", "igrep",    "iview",    "ithumb", "iresize", "iconvert", "fm",       "aplay",
+    "ainfo",     "agrep", "athumb",   "aconvert", "awave",  "aview",   "vinfo",    "vplay",    "vview",
+    "vthumb",    "vgrep", "vconvert", "pinfo",    "pgrep",  "pview",   "pcat",     "pconvert", "unicode",
+    "clipboard", "hints", "themes",   "fonts",    "detect", "test",
 };

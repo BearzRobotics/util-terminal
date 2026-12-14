@@ -98,16 +98,15 @@ pub fn argv(arena: std.mem.Allocator, url: []const u8, o: Options) std.mem.Alloc
     try a.appendSlice(arena, &.{ "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file" });
     if (o.start > 0) try a.appendSlice(arena, &.{ "-ss", try std.fmt.allocPrint(arena, "{d:.3}", .{o.start}) });
     try a.appendSlice(arena, &.{
-        "-i",       url,
+        "-i", url,
     });
     if (o.stream) |index| try a.appendSlice(arena, &.{ "-map", try std.fmt.allocPrint(arena, "0:{d}", .{index}) });
     try a.appendSlice(arena, &.{
-        "-an",      "-sn",
-        "-dn",      "-vf",
-        try std.fmt.allocPrint(arena, "fps={d},scale={d}:{d}:flags=bilinear,format=rgba", .{ o.fps, o.width, o.height }),
-        "-f",       "rawvideo",
-        "-pix_fmt", "rgba",
-        "pipe:1",
+        "-an",                                                                                                            "-sn",
+        "-dn",                                                                                                            "-vf",
+        try std.fmt.allocPrint(arena, "fps={d},scale={d}:{d}:flags=bilinear,format=rgba", .{ o.fps, o.width, o.height }), "-f",
+        "rawvideo",                                                                                                       "-pix_fmt",
+        "rgba",                                                                                                           "pipe:1",
     });
     return a.items;
 }

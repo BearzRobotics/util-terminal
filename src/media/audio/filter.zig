@@ -30,7 +30,7 @@ pub const Filter = struct {
     has_tags: ?bool = null,
 
     pub fn matches(f: Filter, i: Info, size: u64) bool {
-        if (f.formats) |m| if (m & (@as(u8, 1) << @intFromEnum(i.format)) == 0) return false;
+        if (f.formats) |m| if (m & (@as(u8, 1) << @backingInt(i.format)) == 0) return false;
         if (f.codec) |t| if (std.ascii.findIgnoreCase(i.codec, t) == null) return false;
         if (!textHas(i.tags.title, f.title)) return false;
         if (!textHas(i.tags.artist, f.artist) and !(f.artist != null and textHas(i.tags.album_artist, f.artist))) return false;
@@ -83,12 +83,8 @@ pub fn parseFormats(text: []const u8) ?u8 {
     var it = std.mem.splitScalar(u8, text, ',');
     while (it.next()) |raw| {
         const name = std.mem.trim(u8, raw, " ");
-        const f: info_mod.Format = if (std.ascii.eqlIgnoreCase(name, "wav")) .wav
-            else if (std.ascii.eqlIgnoreCase(name, "flac")) .flac
-            else if (std.ascii.eqlIgnoreCase(name, "mp3")) .mp3
-            else if (std.ascii.eqlIgnoreCase(name, "ogg") or std.ascii.eqlIgnoreCase(name, "opus") or std.ascii.eqlIgnoreCase(name, "vorbis")) .ogg
-            else return null;
-        mask |= @as(u8, 1) << @intFromEnum(f);
+        const f: info_mod.Format = if (std.ascii.eqlIgnoreCase(name, "wav")) .wav else if (std.ascii.eqlIgnoreCase(name, "flac")) .flac else if (std.ascii.eqlIgnoreCase(name, "mp3")) .mp3 else if (std.ascii.eqlIgnoreCase(name, "ogg") or std.ascii.eqlIgnoreCase(name, "opus") or std.ascii.eqlIgnoreCase(name, "vorbis")) .ogg else return null;
+        mask |= @as(u8, 1) << @backingInt(f);
     }
     return if (mask == 0) null else mask;
 }

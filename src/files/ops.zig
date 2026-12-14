@@ -285,7 +285,7 @@ pub const Job = struct {
             var name_buf: [Io.Dir.max_path_bytes]u8 = undefined;
             const dir = std.fs.path.dirname(target);
             const temporary = try std.fmt.bufPrint(&name_buf, "{s}{s}.fm-{d}-{d}.link", .{
-                dir orelse "",                 if (dir != null) "/" else "",
+                dir orelse "",         if (dir != null) "/" else "",
                 std.os.linux.getpid(), link_counter.fetchAdd(1, .monotonic),
             });
             cwd.deleteFile(job.io, temporary) catch {};

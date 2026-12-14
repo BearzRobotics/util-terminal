@@ -123,13 +123,13 @@ pub fn writeColourSheet(w: *Io.Writer) Io.Writer.Error!void {
 
 pub fn writeTextSheet(w: *Io.Writer) Io.Writer.Error!void {
     const styles = [_][2][]const u8{
-        .{ "1", "bold" },                  .{ "2", "dim" },
-        .{ "3", "italic" },                .{ "4", "underline" },
-        .{ "4:2", "double underline" },    .{ "4:3", "curly underline" },
-        .{ "4:4", "dotted underline" },    .{ "4:5", "dashed underline" },
+        .{ "1", "bold" },                                .{ "2", "dim" },
+        .{ "3", "italic" },                              .{ "4", "underline" },
+        .{ "4:2", "double underline" },                  .{ "4:3", "curly underline" },
+        .{ "4:4", "dotted underline" },                  .{ "4:5", "dashed underline" },
         .{ "4m\x1b[58:2::255:0:0", "underline in red" }, .{ "53", "overline" },
-        .{ "9", "strikethrough" },         .{ "7", "reverse" },
-        .{ "5", "blinking" },              .{ "8", "invisible" },
+        .{ "9", "strikethrough" },                       .{ "7", "reverse" },
+        .{ "5", "blinking" },                            .{ "8", "invisible" },
     };
     try w.writeAll("\r\n");
     for (styles) |s| try w.print("  {s: <18} \x1b[{s}mThe quick brown fox\x1b[0m\r\n", .{ s[1], s[0] });

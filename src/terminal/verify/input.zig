@@ -192,14 +192,14 @@ fn writeProtocolKey(w: *Io.Writer, code: u32) Io.Writer.Error!bool {
         57376...57398 => try w.print("F{d}", .{code - 57376 + 13}),
         57399...57408 => try w.print("keypad {d}", .{code - 57399}),
         57409...57427 => try w.print("keypad {s}", .{([_][]const u8{
-            "decimal", "divide", "multiply", "subtract", "add", "enter", "equal", "separator",
-            "left",    "right",  "up",       "down",     "page up", "page down", "home", "end",
+            "decimal", "divide", "multiply", "subtract", "add",     "enter",     "equal", "separator",
+            "left",    "right",  "up",       "down",     "page up", "page down", "home",  "end",
             "insert",  "delete", "begin",
         })[code - 57409]}),
         57428...57440 => try w.writeAll(([_][]const u8{
-            "media play",  "media pause",         "media play/pause", "media reverse", "media stop",
+            "media play",         "media pause",  "media play/pause", "media reverse",        "media stop",
             "media fast forward", "media rewind", "media next track", "media previous track", "media record",
-            "volume down", "volume up",           "mute",
+            "volume down",        "volume up",    "mute",
         })[code - 57428]),
         57445 => try w.writeAll("left hyper"),
         57446 => try w.writeAll("left meta"),

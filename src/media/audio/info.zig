@@ -345,15 +345,7 @@ fn parseVorbisComment(arena: Allocator, b: []const u8, tags: *Tags, cover: *bool
         const eq = std.mem.indexOfScalar(u8, item, '=') orelse continue;
         const key = item[0..eq];
         const val = item[eq + 1 ..];
-        if (std.ascii.eqlIgnoreCase(key, "title")) setIfEmpty(&tags.title, try clean(arena, val))
-        else if (std.ascii.eqlIgnoreCase(key, "artist")) setIfEmpty(&tags.artist, try clean(arena, val))
-        else if (std.ascii.eqlIgnoreCase(key, "album")) setIfEmpty(&tags.album, try clean(arena, val))
-        else if (std.ascii.eqlIgnoreCase(key, "albumartist")) setIfEmpty(&tags.album_artist, try clean(arena, val))
-        else if (std.ascii.eqlIgnoreCase(key, "date")) setIfEmpty(&tags.date, try clean(arena, val))
-        else if (std.ascii.eqlIgnoreCase(key, "tracknumber")) setIfEmpty(&tags.track, try clean(arena, val))
-        else if (std.ascii.eqlIgnoreCase(key, "genre")) setIfEmpty(&tags.genre, try clean(arena, val))
-        else if (std.ascii.eqlIgnoreCase(key, "comment") or std.ascii.eqlIgnoreCase(key, "description")) setIfEmpty(&tags.comment, try clean(arena, val))
-        else if (std.ascii.eqlIgnoreCase(key, "metadata_block_picture")) cover.* = true;
+        if (std.ascii.eqlIgnoreCase(key, "title")) setIfEmpty(&tags.title, try clean(arena, val)) else if (std.ascii.eqlIgnoreCase(key, "artist")) setIfEmpty(&tags.artist, try clean(arena, val)) else if (std.ascii.eqlIgnoreCase(key, "album")) setIfEmpty(&tags.album, try clean(arena, val)) else if (std.ascii.eqlIgnoreCase(key, "albumartist")) setIfEmpty(&tags.album_artist, try clean(arena, val)) else if (std.ascii.eqlIgnoreCase(key, "date")) setIfEmpty(&tags.date, try clean(arena, val)) else if (std.ascii.eqlIgnoreCase(key, "tracknumber")) setIfEmpty(&tags.track, try clean(arena, val)) else if (std.ascii.eqlIgnoreCase(key, "genre")) setIfEmpty(&tags.genre, try clean(arena, val)) else if (std.ascii.eqlIgnoreCase(key, "comment") or std.ascii.eqlIgnoreCase(key, "description")) setIfEmpty(&tags.comment, try clean(arena, val)) else if (std.ascii.eqlIgnoreCase(key, "metadata_block_picture")) cover.* = true;
     }
 }
 
@@ -411,13 +403,7 @@ fn readWav(arena: Allocator, b: []const u8, size: u64) Allocator.Error!?Info {
                 const sb = p + 8;
                 if (slen > end - sb) break;
                 const val = try clean(arena, b[sb..][0..slen]);
-                if (std.mem.eql(u8, sid, "INAM")) setIfEmpty(&info.tags.title, val)
-                else if (std.mem.eql(u8, sid, "IART")) setIfEmpty(&info.tags.artist, val)
-                else if (std.mem.eql(u8, sid, "IPRD")) setIfEmpty(&info.tags.album, val)
-                else if (std.mem.eql(u8, sid, "ICRD")) setIfEmpty(&info.tags.date, val)
-                else if (std.mem.eql(u8, sid, "IGNR")) setIfEmpty(&info.tags.genre, val)
-                else if (std.mem.eql(u8, sid, "ITRK")) setIfEmpty(&info.tags.track, val)
-                else if (std.mem.eql(u8, sid, "ICMT")) setIfEmpty(&info.tags.comment, val);
+                if (std.mem.eql(u8, sid, "INAM")) setIfEmpty(&info.tags.title, val) else if (std.mem.eql(u8, sid, "IART")) setIfEmpty(&info.tags.artist, val) else if (std.mem.eql(u8, sid, "IPRD")) setIfEmpty(&info.tags.album, val) else if (std.mem.eql(u8, sid, "ICRD")) setIfEmpty(&info.tags.date, val) else if (std.mem.eql(u8, sid, "IGNR")) setIfEmpty(&info.tags.genre, val) else if (std.mem.eql(u8, sid, "ITRK")) setIfEmpty(&info.tags.track, val) else if (std.mem.eql(u8, sid, "ICMT")) setIfEmpty(&info.tags.comment, val);
                 p = sb + slen + (slen & 1);
             }
         }
@@ -531,14 +517,7 @@ fn readId3(arena: Allocator, b: []const u8, tags: *Tags, cover: *bool) Allocator
         if (flen > limit - body) break;
         const fb = b[body..][0..flen];
         const eql = std.mem.eql;
-        if (eql(u8, id, "TIT2") or eql(u8, id, "TT2")) setIfEmpty(&tags.title, try id3Text(arena, fb))
-        else if (eql(u8, id, "TPE1") or eql(u8, id, "TP1")) setIfEmpty(&tags.artist, try id3Text(arena, fb))
-        else if (eql(u8, id, "TALB") or eql(u8, id, "TAL")) setIfEmpty(&tags.album, try id3Text(arena, fb))
-        else if (eql(u8, id, "TPE2") or eql(u8, id, "TP2")) setIfEmpty(&tags.album_artist, try id3Text(arena, fb))
-        else if (eql(u8, id, "TDRC") or eql(u8, id, "TYER") or eql(u8, id, "TYE")) setIfEmpty(&tags.date, try id3Text(arena, fb))
-        else if (eql(u8, id, "TRCK") or eql(u8, id, "TRK")) setIfEmpty(&tags.track, try id3Text(arena, fb))
-        else if (eql(u8, id, "TCON") or eql(u8, id, "TCO")) setIfEmpty(&tags.genre, try id3Text(arena, fb))
-        else if (eql(u8, id, "APIC") or eql(u8, id, "PIC")) cover.* = true;
+        if (eql(u8, id, "TIT2") or eql(u8, id, "TT2")) setIfEmpty(&tags.title, try id3Text(arena, fb)) else if (eql(u8, id, "TPE1") or eql(u8, id, "TP1")) setIfEmpty(&tags.artist, try id3Text(arena, fb)) else if (eql(u8, id, "TALB") or eql(u8, id, "TAL")) setIfEmpty(&tags.album, try id3Text(arena, fb)) else if (eql(u8, id, "TPE2") or eql(u8, id, "TP2")) setIfEmpty(&tags.album_artist, try id3Text(arena, fb)) else if (eql(u8, id, "TDRC") or eql(u8, id, "TYER") or eql(u8, id, "TYE")) setIfEmpty(&tags.date, try id3Text(arena, fb)) else if (eql(u8, id, "TRCK") or eql(u8, id, "TRK")) setIfEmpty(&tags.track, try id3Text(arena, fb)) else if (eql(u8, id, "TCON") or eql(u8, id, "TCO")) setIfEmpty(&tags.genre, try id3Text(arena, fb)) else if (eql(u8, id, "APIC") or eql(u8, id, "PIC")) cover.* = true;
         o = body + flen;
     }
     return end;
@@ -829,8 +808,8 @@ pub fn writeTextWith(w: *Io.Writer, path: []const u8, size: u64, i: Info, entrie
     if (i.bit_rate) |b| try w.print("bit rate:    {d} kbit/s\n", .{(b + 500) / 1000});
     const t = i.tags;
     const fields = [_]struct { []const u8, ?[]const u8 }{
-        .{ "title", t.title },     .{ "artist", t.artist }, .{ "album", t.album }, .{ "album artist", t.album_artist },
-        .{ "date", t.date },       .{ "track", t.track },   .{ "genre", t.genre }, .{ "comment", t.comment },
+        .{ "title", t.title }, .{ "artist", t.artist }, .{ "album", t.album }, .{ "album artist", t.album_artist },
+        .{ "date", t.date },   .{ "track", t.track },   .{ "genre", t.genre }, .{ "comment", t.comment },
     };
     for (fields) |f| if (f[1]) |v| {
         try w.print("{s}:", .{f[0]});

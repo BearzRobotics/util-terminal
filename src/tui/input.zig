@@ -146,16 +146,18 @@ fn mouse(params: []const u8, final: u8) Key {
     const x = std.fmt.parseInt(u16, it.next() orelse return .other, 10) catch return .other;
     const y = std.fmt.parseInt(u16, it.next() orelse return .other, 10) catch return .other;
     if (x == 0 or y == 0 or (final != 'M' and final != 'm')) return .other;
-    return .{ .mouse = .{
-        .x = x - 1,
-        .y = y - 1,
-        // 64 and 65 are up and down; 66 and 67 are the sideways wheel.
-        .kind = if (b & 64 != 0)
-            (if (b & 2 != 0) .other else if (b & 1 == 0) .wheel_up else .wheel_down)
-        else if (b & 32 != 0 or b & 3 != 0)
-            .other
-        else if (final == 'M') .press else .release,
-    } };
+    return .{
+        .mouse = .{
+            .x = x - 1,
+            .y = y - 1,
+            // 64 and 65 are up and down; 66 and 67 are the sideways wheel.
+            .kind = if (b & 64 != 0)
+                (if (b & 2 != 0) .other else if (b & 1 == 0) .wheel_up else .wheel_down)
+            else if (b & 32 != 0 or b & 3 != 0)
+                .other
+            else if (final == 'M') .press else .release,
+        },
+    };
 }
 
 /// How many bytes at the end of `bytes` begin something whose rest has not

@@ -249,7 +249,6 @@ const Tiff = struct {
     }
 };
 
-
 /// The name of a standard EXIF, TIFF or GPS tag; null for one this does not
 /// know (it is then listed as `Tag 0xNNNN`).
 fn tagName(ifd: Ifd, tag: u16) ?[]const u8 {

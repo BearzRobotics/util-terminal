@@ -214,7 +214,6 @@ pub const Pictures = struct {
         it.state = 99;
         return null;
     }
-
 };
 
 /// A FLAC METADATA_BLOCK_PICTURE body (also what Ogg comments carry, base64).

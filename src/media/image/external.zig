@@ -37,11 +37,10 @@ pub fn run(gpa: std.mem.Allocator, io: Io, bytes: []const u8) decode.Error!decod
     const max = std.fmt.bufPrint(&max_text, "{d}", .{decode.max_pixels}) catch unreachable;
     var child = std.process.spawn(io, .{
         .argv = &.{
-            "ffmpeg", "-v",          "error",    "-xerror",       "-protocol_whitelist", "pipe", "-max_pixels", max,
+            "ffmpeg",        "-v",   "error", "-xerror", "-protocol_whitelist", "pipe",      "-max_pixels", max,
             // The EXIF turn is applied by our own code, once.
-            "-noautorotate",         "-f",       demuxer,         "-i",                  "pipe:0",
-            "-frames:v",             "1",        "-pix_fmt",      "rgba",                "-c:v", "pam",         "-f",
-            "image2pipe",            "pipe:1",
+            "-noautorotate", "-f",   demuxer, "-i",      "pipe:0",              "-frames:v", "1",           "-pix_fmt",
+            "rgba",          "-c:v", "pam",   "-f",      "image2pipe",          "pipe:1",
         },
         .stdin = .{ .file = file },
         .stdout = .pipe,
