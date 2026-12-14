@@ -41,10 +41,10 @@ Command names below are used both for the multicall subcommands (`util-terminal 
 
 Building needs Zig 0.17.1. The release tarball holds every dependency, so it builds offline. Build as your own user (a root account usually has no Zig), then copy the result into `/opt`:
 
-    wget https://github.com/BearzRobotics/util-terminal/releases/download/v0.1.0-rc.6/util-terminal-0.1.0-rc.6.tar.gz
-    echo "576091c279a0263275ffc4e2cde1acb855367e973b2f427178a0a2b0175b561e  util-terminal-0.1.0-rc.6.tar.gz" | sha256sum -c -
-    tar xzf util-terminal-0.1.0-rc.6.tar.gz
-    cd util-terminal-0.1.0-rc.6
+    wget https://github.com/BearzRobotics/util-terminal/releases/download/v0.1.0-rc.7/util-terminal-0.1.0-rc.6.tar.gz
+    echo "576091c279a0263275ffc4e2cde1acb855367e973b2f427178a0a2b0175b561e  util-terminal-0.1.0-rc.7.tar.gz" | sha256sum -c -
+    tar xzf util-terminal-0.1.0-rc.7.tar.gz
+    cd util-terminal-0.1.0-rc.7
     zig build --system zig-pkg -Doptimize=ReleaseSafe --prefix "$PWD/stage"
     sudo mkdir -p /opt/util-terminal
     sudo cp -a stage/. /opt/util-terminal/
