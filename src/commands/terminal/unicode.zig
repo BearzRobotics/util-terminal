@@ -32,7 +32,7 @@ const help_text =
     \\  -b, --block=NAME    list the characters of a block
     \\      --blocks        list the blocks
     \\  -j, --json          write one JSON object per line
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Exit status: 0 something was listed; 1 nothing matched; 2 usage error; 4
@@ -61,7 +61,7 @@ pub fn main(ctx: cli.Context) u8 {
     var list_blocks = false;
     var block: ?[]const u8 = null;
 
-    var p = getopt.Parser.init(ctx, "cslb:j", &.{
+    var p = getopt.Parser.init(ctx, "hcslb:j", &.{
         .{ .name = "characters", .id = 'c' },
         .{ .name = "search", .id = 's' },
         .{ .name = "long", .id = 'l' },
@@ -74,7 +74,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "unicode (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'c' => as_text = true,
             's' => as_search = true,

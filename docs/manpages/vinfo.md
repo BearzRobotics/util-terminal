@@ -6,7 +6,7 @@ vinfo - display video and audio file metadata
 
     vinfo [-a | --all] [-j | --json] FILE...
 
-    vinfo --help | --version
+    vinfo -h | --help | --version
 
 As part of the multicall binary: `util-terminal vinfo [OPTIONS] FILE...`. The standalone executable is `vinfo`, or with a build prefix such as `-Dprogram-prefix=t`, `tvinfo`.
 
@@ -35,7 +35,7 @@ vgrep(1) searches the same entries with **--meta** and **--meta-text**.
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Display help or version information and exit.
 
 # OUTPUT

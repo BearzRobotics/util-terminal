@@ -6,7 +6,7 @@ fm - two-panel file manager
 
     fm [OPTION]... [DIRECTORY [DIRECTORY]]
 
-    fm --help | --version
+    fm -h | --help | --version
 
 As part of the multicall binary: `util-terminal fm [OPTIONS] ...`. The standalone executable is `fm`, or with a build prefix such as `-Dprogram-prefix=t`, `tfm`.
 
@@ -35,7 +35,7 @@ Otherwise opening a file starts the matching viewer: iview(1) for images, pview(
 --last-dir=FILE
 : On leaving, write the active panel's folder to FILE; see **EXAMPLES**.
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # KEYS

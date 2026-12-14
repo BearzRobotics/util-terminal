@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed:** every program but `pgrep` accepts `-h` as `--help` (it was refused with status 2); in `pgrep`, `-h` stays `--no-filename` as in grep, and `--help` is the only help flag (documented). `testdata/check.sh` checks both.
+- `zig fmt` run over `src` (formatting only).
+
 ## 0.1.0-rc.6 (pre-release)
 
 - pdf-zig 0.14.0 (was 0.13.0), pdfrender-zig 0.3.0-rc.9 (was rc.5) and ebook-zig 0.1.0-rc.9 (was rc.7).

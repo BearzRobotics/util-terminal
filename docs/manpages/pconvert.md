@@ -6,7 +6,7 @@ pconvert - convert PDF documents to text or pictures, and images to PDF
 
     pconvert [OPTION]... FILE...
 
-    pconvert --help | --version
+    pconvert -h | --help | --version
 
 As part of the multicall binary: `util-terminal pconvert [OPTIONS] ...`. The standalone executable is `pconvert`, or with a build prefix such as `-Dprogram-prefix=t`, `tpconvert`.
 
@@ -49,7 +49,7 @@ As part of the multicall binary: `util-terminal pconvert [OPTIONS] ...`. The sta
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # EXIT STATUS

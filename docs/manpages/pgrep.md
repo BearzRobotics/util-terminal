@@ -66,7 +66,7 @@ EPUB books are searched too: the number printed is the chapter, a line is a para
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
 --help, --version
-: Print help or version to standard output and exit 0.
+: Print help or version to standard output and exit 0. There is no short form of `--help`: `-h` is `--no-filename`, as in grep.
 
 # OUTPUT
 

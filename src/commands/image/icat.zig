@@ -54,7 +54,7 @@ const help_text =
     \\      --clear           remove all images shown by the terminal
     \\  -t, --timeout=MS      terminal detection timeout (1-60000, default 500)
     \\      --json-in         files from JSON records on stdin
-    \\      --help            display this help and exit
+    \\  -h, --help            display this help and exit
     \\      --version         output version information and exit
     \\
     \\Exit status: 0 success; 1 a file could not be shown; 2 usage error;
@@ -84,7 +84,7 @@ pub fn main(ctx: cli.Context) u8 {
     var timeout_ms: i32 = 500;
 
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "p:w:H:nt:g0", &.{
+    var p = getopt.Parser.init(ctx, "hp:w:H:nt:g0", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "protocol", .arg = .required, .id = 'p' },
         .{ .name = "width", .arg = .required, .id = 'w' },
@@ -106,7 +106,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "icat (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'p' => {
                 if (std.mem.eql(u8, o.arg.?, "auto")) {

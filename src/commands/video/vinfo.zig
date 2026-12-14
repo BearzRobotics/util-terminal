@@ -19,7 +19,7 @@ const help_text =
     \\  -a, --all           list every tag of the container, streams and chapters
     \\  -j, --json[=lines]  write a JSON array with one object per file
     \\      --json-in       take the files from JSON records on standard input
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Exit status: 0 success; 1 a file could not be read as media; 2 usage
@@ -37,7 +37,7 @@ pub fn main(ctx: cli.Context) u8 {
     var as_json: ?root.pipeline.Json = null;
     var json_in = false;
     var all = false;
-    var p = getopt.Parser.init(ctx, "ja", &.{
+    var p = getopt.Parser.init(ctx, "hja", &.{
         .{ .name = "all", .id = 'a' },
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "json", .arg = .optional, .id = 'j' },
@@ -48,7 +48,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "vinfo (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'a' => all = true,
             'j' => as_json = root.pipeline.jsonValue(ctx, o.arg) orelse return 2,

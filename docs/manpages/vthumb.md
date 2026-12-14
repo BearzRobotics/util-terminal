@@ -8,7 +8,7 @@ vthumb - make a still frame or a frame grid from a video
 
     vthumb [--tiles=CxR] [-w PX] [-o FILE] FILE
 
-    vthumb --help | --version
+    vthumb -h | --help | --version
 
 As part of the multicall binary: `util-terminal vthumb [OPTIONS] FILE`. The standalone executable is `vthumb`, or with a build prefix such as `-Dprogram-prefix=t`, `tvthumb`.
 
@@ -38,7 +38,7 @@ Frames come from **ffmpeg**, and the length of the video from **ffprobe** (both 
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Display help or version information and exit.
 
 # EXIT STATUS

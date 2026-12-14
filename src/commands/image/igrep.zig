@@ -95,7 +95,7 @@ const help_text =
     \\  -j, --json[=lines]      write a JSON array of objects (as iinfo --json);
     \\                            with -c, {"count":N,"total":true}
     \\      --json-in           files from JSON records on stdin
-    \\      --help              display this help and exit
+    \\  -h, --help              display this help and exit
     \\      --version           output version information and exit
     \\
     \\Without --sort the output order follows the directory. Without -0, control
@@ -182,7 +182,7 @@ const id_meta_text = 1132;
 pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "f:rvc0jJ", &.{
+    var p = getopt.Parser.init(ctx, "hf:rvc0jJ", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "format", .arg = .required, .id = 'f' },
         .{ .name = "recursive", .id = 'r' },
@@ -231,7 +231,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |opt| switch (opt.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "igrep (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'f' => o.filter.formats = filter_mod.parseFormats(opt.arg.?) orelse {
                 getopt.usageError(ctx, "invalid format list: '{s}'", .{opt.arg.?});

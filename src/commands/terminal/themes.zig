@@ -34,7 +34,7 @@ const help_text =
     \\  -D, --dark          only themes with a dark background
     \\  -L, --light         only themes with a light background
     \\  -f, --format=NAME   export: ghostty (default), kitty or xresources
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Exit status: 0 done; 1 no such theme, or none chosen; 2 usage error; 4
@@ -66,7 +66,7 @@ pub fn main(ctx: cli.Context) u8 {
     var shade: Shade = .any;
     var format: theme.Format = .ghostty;
 
-    var p = getopt.Parser.init(ctx, "d:DLf:", &.{
+    var p = getopt.Parser.init(ctx, "hd:DLf:", &.{
         .{ .name = "dir", .arg = .required, .id = 'd' },
         .{ .name = "dark", .id = 'D' },
         .{ .name = "light", .id = 'L' },
@@ -77,7 +77,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "themes (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'd' => dirs.append(arena, o.arg.?) catch return 4,
             'D' => shade = .dark,

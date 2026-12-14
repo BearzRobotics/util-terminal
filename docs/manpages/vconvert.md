@@ -6,7 +6,7 @@ vconvert - convert videos
 
     vconvert [OPTION]... FILE...
 
-    vconvert --help | --version
+    vconvert -h | --help | --version
 
 As part of the multicall binary: `util-terminal vconvert [OPTIONS] ...`. The standalone executable is `vconvert`, or with a build prefix such as `-Dprogram-prefix=t`, `tvconvert`.
 
@@ -63,7 +63,7 @@ Without **--output**, the result is named after the input with the new extension
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # EXIT STATUS

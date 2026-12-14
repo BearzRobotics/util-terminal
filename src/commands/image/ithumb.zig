@@ -27,7 +27,7 @@ const help_text =
     \\  -p, --pixels=N      with --output: the longest side in pixels (16-4096)
     \\  -j, --json[=lines]  write one JSON array with an object per file
     \\      --json-in       take the files from JSON records on standard input
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Exit status: 0 every thumbnail is there; 1 a file could not be read, is
@@ -52,7 +52,7 @@ pub fn main(ctx: cli.Context) u8 {
     var pixels: ?u32 = null;
     var as_json: ?root.pipeline.Json = null;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "s:fo:p:j", &.{
+    var p = getopt.Parser.init(ctx, "hs:fo:p:j", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "size", .arg = .required, .id = 's' },
         .{ .name = "force", .id = 'f' },
@@ -66,7 +66,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "ithumb (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             's' => size = thumb.Size.parse(o.arg.?) orelse {
                 getopt.usageError(ctx, "invalid size: '{s}' (normal, large, x-large, xx-large)", .{o.arg.?});

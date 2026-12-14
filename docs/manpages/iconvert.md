@@ -6,7 +6,7 @@ iconvert - convert images to another format
 
     iconvert [OPTION]... FILE...
 
-    iconvert --help | --version
+    iconvert -h | --help | --version
 
 As part of the multicall binary: `util-terminal iconvert [OPTIONS] ...`. The standalone executable is `iconvert`, or with a build prefix such as `-Dprogram-prefix=t`, `ticonvert`.
 
@@ -44,7 +44,7 @@ Photographs turned by their EXIF orientation come out upright. Metadata (camera,
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # EXIT STATUS

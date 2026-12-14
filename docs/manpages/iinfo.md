@@ -6,7 +6,7 @@ iinfo - display image metadata
 
     iinfo [-a | --all] [-j | --json] FILE...
 
-    iinfo --help | --version
+    iinfo -h | --help | --version
 
 As part of the multicall binary: `util-terminal iinfo [OPTIONS] FILE...`. The standalone executable is `iinfo`, or with a build prefix such as `-Dprogram-prefix=t`, `tiinfo`.
 
@@ -35,7 +35,7 @@ igrep(1) searches the same entries with **--meta** and **--meta-text**.
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

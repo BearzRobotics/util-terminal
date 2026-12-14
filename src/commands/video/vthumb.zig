@@ -26,7 +26,7 @@ const help_text =
     \\  -o, --output=FILE   write FILE instead of standard output
     \\  -f, --force         let --output replace a file that exists
     \\      --json-in       take the files from JSON records on standard input
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Standard output must not be a terminal: write to a file or pipe to icat,
@@ -50,7 +50,7 @@ pub fn main(ctx: cli.Context) u8 {
     var output: ?[]const u8 = null;
     var force = false;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "s:w:o:f", &.{
+    var p = getopt.Parser.init(ctx, "hs:w:o:f", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "time", .arg = .required, .id = 's' },
         .{ .name = "width", .arg = .required, .id = 'w' },
@@ -64,7 +64,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |opt| switch (opt.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "vthumb (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             's' => {
                 o.at = frames.parseTime(opt.arg.?) orelse {

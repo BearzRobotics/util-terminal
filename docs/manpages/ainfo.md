@@ -6,7 +6,7 @@ ainfo - display audio file metadata
 
     ainfo [-a | --all] [OPTION]... FILE...
 
-    ainfo --help | --version
+    ainfo -h | --help | --version
 
 As part of the multicall binary: `util-terminal ainfo [OPTIONS] ...`. The standalone executable is `ainfo`, or with a build prefix such as `-Dprogram-prefix=t`, `tainfo`.
 
@@ -33,7 +33,7 @@ agrep(1) searches the same entries with **--meta** and **--meta-text**.
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

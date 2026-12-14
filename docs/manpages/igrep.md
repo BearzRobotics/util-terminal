@@ -6,7 +6,7 @@ igrep - list the images that match given criteria
 
     igrep [OPTION]... [FILE | DIRECTORY]...
 
-    igrep --help | --version
+    igrep -h | --help | --version
 
 As part of the multicall binary: `util-terminal igrep [OPTIONS] ...`. The standalone executable is `igrep`, or with a build prefix such as `-Dprogram-prefix=t`, `tigrep`.
 
@@ -95,7 +95,7 @@ An image without the EXIF data an EXIF criterion needs does not match it. EXIF a
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

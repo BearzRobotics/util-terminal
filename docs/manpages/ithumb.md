@@ -8,7 +8,7 @@ ithumb - make thumbnails in the shared thumbnail cache
 
     ithumb -o OUTPUT [-s SIZE | -p PIXELS] FILE
 
-    ithumb --help | --version
+    ithumb -h | --help | --version
 
 As part of the multicall binary: `util-terminal ithumb [OPTIONS] ...`. The standalone executable is `ithumb`, or with a build prefix such as `-Dprogram-prefix=t`, `tithumb`.
 
@@ -38,7 +38,7 @@ The image is decoded in a child process, turned upright by its EXIF orientation,
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

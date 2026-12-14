@@ -27,7 +27,7 @@ const help_text =
     \\  -j, --json          write the result as one JSON object
     \\  -t, --timeout=MS    wait at most MS milliseconds of silence for replies
     \\                        (1-60000, default 500)
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Exit status: 0 on success, 1 if the terminal did not answer, 2 for usage
@@ -46,7 +46,7 @@ pub fn main(ctx: cli.Context) u8 {
     var format: Format = .text;
     var timeout_ms: i32 = 500;
 
-    var p = getopt.Parser.init(ctx, "jt:", &.{
+    var p = getopt.Parser.init(ctx, "hjt:", &.{
         .{ .name = "json", .id = 'j' },
         .{ .name = "timeout", .arg = .required, .id = 't' },
     });
@@ -55,7 +55,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "detect (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'j' => format = .json,
             't' => {

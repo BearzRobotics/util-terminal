@@ -31,7 +31,7 @@ const help_text =
     \\  -Q, --quiet           show no progress
     \\  -n, --print-command   write the ffmpeg command and do nothing
     \\      --json-in         files from JSON records on stdin
-    \\      --help            display this help and exit
+    \\  -h, --help            display this help and exit
     \\      --version         output version information and exit
     \\
     \\Without --output, the result is the input's name with the new extension,
@@ -64,7 +64,7 @@ pub fn main(ctx: cli.Context) u8 {
     var directory: ?[]const u8 = null;
 
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "t:o:d:b:r:C:s:l:fQn", &.{
+    var p = getopt.Parser.init(ctx, "ht:o:d:b:r:C:s:l:fQn", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "to", .arg = .required, .id = 't' },
         .{ .name = "output", .arg = .required, .id = 'o' },
@@ -84,7 +84,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "aconvert (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             't' => format = std.meta.stringToEnum(convert.Format, o.arg.?) orelse {
                 getopt.usageError(ctx, "invalid format: '{s}' (use mp3, m4a, ogg, opus, flac or wav)", .{o.arg.?});

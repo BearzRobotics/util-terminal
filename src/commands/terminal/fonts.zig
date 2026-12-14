@@ -38,7 +38,7 @@ const help_text =
     \\  -p, --protocol=NAME show: auto (default), kitty, iterm2, sixel or ansi
     \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
     \\                        (1-60000, default 500)
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Exit status: 0 done; 1 nothing found, or a font could not be read or
@@ -222,7 +222,7 @@ pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
     var dirs: std.ArrayList([]const u8) = .empty;
 
-    var p = getopt.Parser.init(ctx, "mc:d:js:o:fp:t:", &.{
+    var p = getopt.Parser.init(ctx, "hmc:d:js:o:fp:t:", &.{
         .{ .name = "mono", .id = 'm' },
         .{ .name = "char", .arg = .required, .id = 'c' },
         .{ .name = "dir", .arg = .required, .id = 'd' },
@@ -238,7 +238,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |opt| switch (opt.id) {
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "fonts (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'm' => o.mono = true,
             'c' => {

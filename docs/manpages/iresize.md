@@ -6,7 +6,7 @@ iresize - write resized copies of images
 
     iresize (-W PX | -H PX | -p PERCENT | --exact WxH) [OPTIONS] FILE...
 
-    iresize --help | --version
+    iresize -h | --help | --version
 
 As part of the multicall binary: `util-terminal iresize [OPTIONS] ...`. The standalone executable is `iresize`, or with a build prefix such as `-Dprogram-prefix=t`, `tiresize`.
 
@@ -47,7 +47,7 @@ Making smaller averages the pixels each new pixel covers (transparent pixels do 
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

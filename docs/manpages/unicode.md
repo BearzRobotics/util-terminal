@@ -8,7 +8,7 @@ unicode - search Unicode characters by name and say what characters are
 
     unicode --blocks | --block=NAME
 
-    unicode --help | --version
+    unicode -h | --help | --version
 
 As part of the multicall binary: `util-terminal unicode [OPTIONS] ...`. The standalone executable is `unicode`, or with a build prefix such as `-Dprogram-prefix=t`, `tunicode`.
 
@@ -46,7 +46,7 @@ The data is Unicode 16.0, built into the program.
 -j, --json
 : One JSON object per line: `code`, `character`, `name`, `category`, `utf8`, `block`, `aliases`.
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

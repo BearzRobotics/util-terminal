@@ -10,7 +10,7 @@ fonts - list installed fonts, describe one and show how it looks
 
     fonts [OPTION]... show FONT [TEXT]...
 
-    fonts --help | --version
+    fonts -h | --help | --version
 
 As part of the multicall binary: `util-terminal fonts ...`. The standalone executable is `fonts`, or with a build prefix such as `-Dprogram-prefix=t`, `tfonts`.
 
@@ -51,7 +51,7 @@ A FONT is a file, or else words of a family and style: of the installed fonts ho
 -t, --timeout=MS
 : Longest silence to wait for the terminal while detecting it (1-60000, default 500).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

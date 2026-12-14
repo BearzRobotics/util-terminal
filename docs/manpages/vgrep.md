@@ -8,7 +8,7 @@ vgrep - search and filter video and audio collections by their metadata
 
     vgrep -J [CRITERIA] [-v] [-c] [-0] [-j] [--sort=KEY [--reverse]]
 
-    vgrep --help | --version
+    vgrep -h | --help | --version
 
 As part of the multicall binary: `util-terminal vgrep [OPTIONS]`. The standalone executable is `vgrep`, or with a build prefix such as `-Dprogram-prefix=t`, `tvgrep`.
 
@@ -77,7 +77,7 @@ With no operand it searches the current directory. In a directory it examines on
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Display help or version information and exit.
 
 # EXIT STATUS

@@ -8,7 +8,7 @@ awave - draw the waveform or spectrogram of an audio file
 
     awave -j [-s] [-c COLUMNS] [-r ROWS] FILE
 
-    awave --help | --version
+    awave -h | --help | --version
 
 As part of the multicall binary: `util-terminal awave [OPTIONS] ...`. The standalone executable is `awave`, or with a build prefix such as `-Dprogram-prefix=t`, `tawave`.
 
@@ -48,7 +48,7 @@ With **--spectrogram** it draws instead how loud each frequency is as the sound 
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

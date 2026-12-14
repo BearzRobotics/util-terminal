@@ -6,7 +6,7 @@ pcat - print the pages of PDF documents to the terminal
 
     pcat [OPTION]... FILE...
 
-    pcat --help | --version
+    pcat -h | --help | --version
 
 As part of the multicall binary: `util-terminal pcat [OPTIONS] ...`. The standalone executable is `pcat`, or with a build prefix such as `-Dprogram-prefix=t`, `tpcat`.
 
@@ -52,7 +52,7 @@ EPUB books are printed too, always as text, with chapters in place of pages (als
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # EXIT STATUS

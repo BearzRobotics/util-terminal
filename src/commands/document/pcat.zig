@@ -39,7 +39,7 @@ const help_text =
     \\                          users in the process list)
     \\      --password-file=F read the password from the first line of F
     \\      --json-in         files from JSON records on stdin
-    \\      --help            display this help and exit
+    \\  -h, --help            display this help and exit
     \\      --version         output version information and exit
     \\
     \\In text, pages are separated by a blank line on a terminal and end with a
@@ -219,7 +219,7 @@ pub fn main(ctx: cli.Context) u8 {
     var password: input.Password = .{};
 
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "p:tfw:", &.{
+    var p = getopt.Parser.init(ctx, "hp:tfw:", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "pages", .arg = .required, .id = 'p' },
         .{ .name = "text", .id = 't' },
@@ -237,7 +237,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "pcat (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'p' => range = document.search.Range.parse(o.arg.?) orelse {
                 getopt.usageError(ctx, "invalid page range: '{s}'", .{o.arg.?});

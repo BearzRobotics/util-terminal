@@ -23,7 +23,7 @@ const help_text =
     \\      --null          play to a silent device that keeps real time
     \\                        (for testing; no sound is made)
     \\      --json-in       take the files from JSON records on standard input
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Exit status: 0 all files played; 1 a file could not be played; 2 usage
@@ -45,7 +45,7 @@ pub fn main(ctx: cli.Context) u8 {
     var quiet = false;
     var use_null = false;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "b:q", &.{
+    var p = getopt.Parser.init(ctx, "hb:q", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "backend", .arg = .required, .id = 'b' },
         .{ .name = "quiet", .id = 'q' },
@@ -57,7 +57,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "aplay (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'b' => backend = std.meta.stringToEnum(Backend, o.arg.?) orelse {
                 getopt.usageError(ctx, "invalid backend: '{s}' (use auto, native or ffmpeg)", .{o.arg.?});

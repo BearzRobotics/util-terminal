@@ -26,7 +26,7 @@ const help_text =
     \\                              users in the process list)
     \\      --password-file=F     read the password from the first line of F
     \\      --json-in             files from JSON records on stdin
-    \\      --help                display this help and exit
+    \\  -h, --help                display this help and exit
     \\      --version             output version information and exit
     \\
     \\Each file is parsed in a separate process (Linux). pdf-zig's security has
@@ -65,7 +65,7 @@ pub fn main(ctx: cli.Context) u8 {
     var password: input.Password = .{};
     var json_in = false;
     var all = false;
-    var p = getopt.Parser.init(ctx, "ja", &.{
+    var p = getopt.Parser.init(ctx, "hja", &.{
         .{ .name = "all", .id = 'a' },
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "json", .arg = .optional, .id = 'j' },
@@ -78,7 +78,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "pinfo (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'a' => all = true,
             'j' => as_json = root.pipeline.jsonValue(ctx, o.arg) orelse return 2,

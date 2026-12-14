@@ -30,7 +30,7 @@ const help_text =
     \\  -P, --protocol=NAME   auto (default), osc52 or kitty
     \\  -t, --timeout=MS      wait at most MS milliseconds for the terminal
     \\                          (1-600000, default 10000)
-    \\      --help            display this help and exit
+    \\  -h, --help            display this help and exit
     \\      --version         output version information and exit
     \\
     \\Many terminals ask before letting a program read the clipboard, or do not
@@ -65,7 +65,7 @@ pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
     var trim = false;
 
-    var p = getopt.Parser.init(ctx, "pnT:P:t:", &.{
+    var p = getopt.Parser.init(ctx, "hpnT:P:t:", &.{
         .{ .name = "primary", .id = 'p' },
         .{ .name = "trim-newline", .id = 'n' },
         .{ .name = "type", .arg = .required, .id = 'T' },
@@ -77,7 +77,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |opt| switch (opt.id) {
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "clipboard (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'p' => o.selection = .primary,
             'n' => trim = true,

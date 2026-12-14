@@ -8,7 +8,7 @@ icat - display images in the terminal
 
     icat --clear
 
-    icat --help | --version
+    icat -h | --help | --version
 
 As part of the multicall binary: `util-terminal icat FILE...`. The standalone executable is `icat`, or with a build prefix such as `-Dprogram-prefix=t`, `ticat`.
 
@@ -53,7 +53,7 @@ With the Kitty protocol, PNG files are sent to the terminal undecoded (the proto
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print to standard output and exit 0.
 
 `FILE` of `-` reads standard input. At most 64 MiB is read per input.

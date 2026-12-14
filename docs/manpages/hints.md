@@ -6,7 +6,7 @@ hints - pick URLs, paths and other text out of terminal output
 
     hints [OPTION]... [FILE]
 
-    hints --help | --version
+    hints -h | --help | --version
 
 As part of the multicall binary: `util-terminal hints [OPTIONS] ...`. The standalone executable is `hints`, or with a build prefix such as `-Dprogram-prefix=t`, `thints`.
 
@@ -56,7 +56,7 @@ What is looked for (**--type**):
 -0, --null
 : End each result with NUL.
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # KEYS

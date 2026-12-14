@@ -6,7 +6,7 @@ pview - read PDF documents in the terminal
 
     pview [OPTION]... [FILE]
 
-    pview --help | --version
+    pview -h | --help | --version
 
 As part of the multicall binary: `util-terminal pview [OPTIONS] ...`. The standalone executable is `pview`, or with a build prefix such as `-Dprogram-prefix=t`, `tpview`.
 
@@ -51,7 +51,7 @@ EPUB books are shown too, laid out on pages of one fixed size, so that page numb
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # KEYS

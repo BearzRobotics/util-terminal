@@ -10,7 +10,7 @@ aview - browse and play audio files in the terminal
 
     aview --from-json < files.json
 
-    aview --help | --version
+    aview -h | --help | --version
 
 As part of the multicall binary: `util-terminal aview [OPTIONS] ...`. The standalone executable is `aview`, or with a build prefix such as `-Dprogram-prefix=t`, `taview`.
 
@@ -78,7 +78,7 @@ q, Esc (with a filter, Esc clears that first)
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # EXIT STATUS

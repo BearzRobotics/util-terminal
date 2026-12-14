@@ -31,7 +31,7 @@ const help_text =
     \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
     \\                        (1-60000, default 500)
     \\      --json-in       take the files from JSON records on standard input
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Keys: j/k or arrows move, PgUp/PgDn page, g/G first/last, / filter by
@@ -466,7 +466,7 @@ pub fn main(ctx: cli.Context) u8 {
     var nul = false;
     var timeout_ms: i32 = 500;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "r0t:", &.{
+    var p = getopt.Parser.init(ctx, "hr0t:", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "recursive", .id = 'r' },
         .{ .name = "null", .id = '0' },
@@ -478,7 +478,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "iview (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'r' => recursive = true,
             '0' => nul = true,

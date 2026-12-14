@@ -32,7 +32,7 @@ const help_text =
     \\                          users in the process list)
     \\      --password-file=F read the password from the first line of F
     \\      --json-in         files from JSON records on stdin
-    \\      --help            display this help and exit
+    \\  -h, --help            display this help and exit
     \\      --version         output version information and exit
     \\
     \\text  goes to standard output unless --output is given; each page ends with
@@ -324,7 +324,7 @@ pub fn main(ctx: cli.Context) u8 {
     var password: input.Password = .{};
 
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "t:o:d:p:r:f", &.{
+    var p = getopt.Parser.init(ctx, "ht:o:d:p:r:f", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "to", .arg = .required, .id = 't' },
         .{ .name = "output", .arg = .required, .id = 'o' },
@@ -341,7 +341,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "pconvert (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             't' => to = std.meta.stringToEnum(Format, o.arg.?) orelse {
                 getopt.usageError(ctx, "invalid format: '{s}' (use text, png or pdf)", .{o.arg.?});

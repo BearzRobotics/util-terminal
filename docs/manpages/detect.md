@@ -6,7 +6,7 @@ detect - report which terminal capabilities are supported, verified, unsupported
 
     detect [-j | --json] [-t MS | --timeout=MS]
 
-    detect --help | --version
+    detect -h | --help | --version
 
 As part of the multicall binary: `util-terminal detect [OPTIONS]`. The standalone executable is `detect`, or with a build prefix such as `-Dprogram-prefix=t`, `tdetect`.
 
@@ -38,7 +38,7 @@ Environment variables such as `TERM` and `COLORTERM` are printed as hints. They 
 -t MS, --timeout=MS
 : Longest silence to wait for replies, in milliseconds. The wait restarts whenever bytes arrive. Range 1-60000. Default 500. Raise it on slow SSH links.
 
---help
+-h, --help
 : Print help to standard output and exit 0.
 
 --version

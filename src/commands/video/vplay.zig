@@ -42,7 +42,7 @@ const help_text =
     \\  -t, --timeout=MS    wait at most MS milliseconds for the terminal
     \\                        (1-60000, default 500)
     \\      --json-in       take the files from JSON records on standard input
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Keys: q, Esc or Ctrl-C quit; space pauses and resumes.
@@ -74,7 +74,7 @@ pub fn main(ctx: cli.Context) u8 {
     var timeout_ms: i32 = 500;
 
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "w:r:s:lqt:p:", &.{
+    var p = getopt.Parser.init(ctx, "hw:r:s:lqt:p:", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "protocol", .arg = .required, .id = 'p' },
         .{ .name = "width", .arg = .required, .id = 'w' },
@@ -91,7 +91,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "vplay (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'w' => {
                 max_width = std.fmt.parseInt(u32, o.arg.?, 10) catch 0;

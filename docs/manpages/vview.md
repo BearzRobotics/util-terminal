@@ -8,7 +8,7 @@ vview - browse a collection of videos in the terminal
 
     vview [-w PX] [-t MS] --from-json < vgrep.json
 
-    vview --help | --version
+    vview -h | --help | --version
 
 As part of the multicall binary: `util-terminal vview [OPTIONS] ...`. The standalone executable is `vview`, or with a build prefix such as `-Dprogram-prefix=t`, `tvview`.
 
@@ -44,7 +44,7 @@ Keys: **j**/**k** or the arrow keys move; **PgUp**/**PgDn** page; **g**/**G** or
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

@@ -32,7 +32,7 @@ const help_text =
     \\  -S, --suffix=TEXT       name suffix (default -resized)
     \\  -f, --force             replace files that exist
     \\      --json-in       take the files from JSON records on standard input
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Reads the formats iinfo does; writes PNG only. Turned photos are made
@@ -63,7 +63,7 @@ pub fn main(ctx: cli.Context) u8 {
     var suffix: []const u8 = "-resized";
     var force = false;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "W:H:p:eo:d:S:f", &.{
+    var p = getopt.Parser.init(ctx, "hW:H:p:eo:d:S:f", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "width", .arg = .required, .id = 'W' },
         .{ .name = "height", .arg = .required, .id = 'H' },
@@ -81,7 +81,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "iresize (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'W' => width = number(ctx, o.arg.?, max_side) orelse return 2,
             'H' => height = number(ctx, o.arg.?, max_side) orelse return 2,

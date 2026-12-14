@@ -59,7 +59,7 @@ const help_text =
     \\  -j, --json[=lines]      write a JSON array of objects (as vinfo --json);
     \\                            with -c, {"count":N,"total":true}
     \\      --json-in           files from JSON records on stdin
-    \\      --help              display this help and exit
+    \\  -h, --help              display this help and exit
     \\      --version           output version information and exit
     \\
     \\Exit status: 0 a file matched; 1 none matched; 2 usage error or a file
@@ -155,7 +155,7 @@ const max_queries = 16;
 pub fn main(ctx: cli.Context) u8 {
     var o: Options = .{};
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "rvc0jJ", &.{
+    var p = getopt.Parser.init(ctx, "hrvc0jJ", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "recursive", .id = 'r' },
         .{ .name = "invert", .id = 'v' },
@@ -200,7 +200,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |opt| switch (opt.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "vgrep (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'r' => o.recursive = true,
             'v' => o.invert = true,

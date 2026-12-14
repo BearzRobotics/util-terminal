@@ -28,7 +28,7 @@ const help_text =
     \\                           and ppm (default ffffff)
     \\  -f, --force            replace files that exist
     \\      --json-in          files from JSON records on stdin
-    \\      --help             display this help and exit
+    \\  -h, --help             display this help and exit
     \\      --version          output version information and exit
     \\
     \\Without --output, the result is the input's name with the new extension,
@@ -63,7 +63,7 @@ pub fn main(ctx: cli.Context) u8 {
     var directory: ?[]const u8 = null;
 
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "t:o:d:q:Lb:f", &.{
+    var p = getopt.Parser.init(ctx, "ht:o:d:q:Lb:f", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "to", .arg = .required, .id = 't' },
         .{ .name = "output", .arg = .required, .id = 'o' },
@@ -79,7 +79,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "iconvert (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             't' => format = convert.Format.fromExtension(o.arg.?) orelse {
                 getopt.usageError(ctx, "invalid format: '{s}' (use png, jpg, webp, gif, bmp, tiff, qoi or ppm)", .{o.arg.?});

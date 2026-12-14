@@ -6,7 +6,7 @@ vplay - play a video in the terminal
 
     vplay [OPTION]... FILE
 
-    vplay --help | --version
+    vplay -h | --help | --version
 
 As part of the multicall binary: `util-terminal vplay [OPTIONS] ...`. The standalone executable is `vplay`, or with a build prefix such as `-Dprogram-prefix=t`, `tvplay`.
 
@@ -47,7 +47,7 @@ There is **no sound** yet. The picture is shown at the size that fits the termin
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

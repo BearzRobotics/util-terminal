@@ -8,7 +8,7 @@ clipboard - copy and paste through the terminal
 
     clipboard paste | types | clear [OPTION]...
 
-    clipboard --help | --version
+    clipboard -h | --help | --version
 
 As part of the multicall binary: `util-terminal clipboard ...`. The standalone executable is `clipboard`, or with a build prefix such as `-Dprogram-prefix=t`, `tclipboard`.
 
@@ -37,7 +37,7 @@ Two protocols are used. OSC 52 carries text only, and the terminal does not say 
 -t, --timeout=MS
 : Longest silence to wait for the terminal (1-600000, default 10000; long enough to answer its question).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

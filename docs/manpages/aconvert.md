@@ -6,7 +6,7 @@ aconvert - convert audio files
 
     aconvert [OPTION]... FILE...
 
-    aconvert --help | --version
+    aconvert -h | --help | --version
 
 As part of the multicall binary: `util-terminal aconvert [OPTIONS] ...`. The standalone executable is `aconvert`, or with a build prefix such as `-Dprogram-prefix=t`, `taconvert`.
 
@@ -60,7 +60,7 @@ Tags are kept. A cover picture is kept in mp3, m4a and flac. Without **--output*
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # EXIT STATUS

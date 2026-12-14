@@ -6,7 +6,7 @@ agrep - list the audio files that match given criteria
 
     agrep [OPTION]... [FILE | DIRECTORY]...
 
-    agrep --help | --version
+    agrep -h | --help | --version
 
 As part of the multicall binary: `util-terminal agrep [OPTIONS] ...`. The standalone executable is `agrep`, or with a build prefix such as `-Dprogram-prefix=t`, `tagrep`.
 
@@ -77,7 +77,7 @@ A file that does not state a value a criterion needs does not match it.
 --json-in
 : Take the files from JSON records on standard input instead of from operands; see **JSON RECORDS** in util-terminal(1).
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # OUTPUT

@@ -34,7 +34,7 @@ A THEME is a name from the list, or a file in the form of Ghostty (`palette = 1=
 -f, --format=NAME
 : export: `ghostty` (default), `kitty` or `xresources`.
 
---help, --version
+-h, --help, --version
 : Print help or version to standard output and exit 0.
 
 # KEYS

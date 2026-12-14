@@ -52,7 +52,7 @@ const help_text =
     \\  -j, --json          write a JSON array of {"name","result","message"}
     \\  -t, --timeout=MS    wait at most MS milliseconds of silence for a reply
     \\                        (1-60000, default 500)
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Exit status: 0 if every check passed, 1 if any check failed or got no
@@ -70,7 +70,7 @@ pub fn main(ctx: cli.Context) u8 {
     var timeout_ms: i32 = 500;
     var as_json = false;
 
-    var p = getopt.Parser.init(ctx, "jt:", &.{
+    var p = getopt.Parser.init(ctx, "hjt:", &.{
         .{ .name = "json", .id = 'j' },
         .{ .name = "timeout", .arg = .required, .id = 't' },
     });
@@ -79,7 +79,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
-            getopt.help_id => return if (cli.writeStdout(ctx.io, "Usage: ") and cli.writeStdout(ctx.io, ctx.name) and
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, "Usage: ") and cli.writeStdout(ctx.io, ctx.name) and
                 cli.writeStdout(ctx.io, " [OPTION]... [GROUP]...\n") and cli.writeStdout(ctx.io, help_text)) 0 else 1,
             getopt.version_id => return if (cli.writeStdout(ctx.io, ctx.name) and cli.writeStdout(ctx.io, " (util-terminal) " ++ root.version ++ "\n")) 0 else 1,
             'j' => as_json = true,

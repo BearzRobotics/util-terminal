@@ -33,7 +33,7 @@ const help_text =
     \\      --password-file=F   read the password from the first line of F
     \\                            (otherwise it is asked for)
     \\      --json-in           files from JSON records on stdin
-    \\      --help              display this help and exit
+    \\  -h, --help              display this help and exit
     \\      --version           output version information and exit
     \\
     \\F10 or Alt with a menu's first letter opens the menus; the mouse works too.
@@ -2171,7 +2171,7 @@ pub fn main(ctx: cli.Context) u8 {
     var password_file: ?[]const u8 = null;
     var text_only = false;
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "t", &.{
+    var p = getopt.Parser.init(ctx, "ht", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "text", .id = 't' },
         .{ .name = "password-file", .arg = .required, .id = 1100 },
@@ -2182,7 +2182,7 @@ pub fn main(ctx: cli.Context) u8 {
         .bad => return 2,
         .opt => |o| switch (o.id) {
             root.pipeline.json_in_id => json_in = true,
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "pview (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             1100 => password_file = o.arg.?,
             't' => text_only = true,

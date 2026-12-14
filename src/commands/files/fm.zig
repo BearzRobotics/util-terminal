@@ -33,7 +33,7 @@ const help_text =
     \\  -a, --all             show hidden files from the start
     \\  -t, --text            no pictures in previews
     \\      --last-dir=FILE   on leaving, write the current folder to FILE
-    \\      --help            display this help and exit
+    \\  -h, --help            display this help and exit
     \\      --version         output version information and exit
     \\
     \\Exit status: 0 success; 2 usage error; 4 terminal error.
@@ -1596,7 +1596,7 @@ pub fn main(ctx: cli.Context) u8 {
     var hidden = false;
     var text_only = false;
     var last_dir: ?[]const u8 = null;
-    var p = getopt.Parser.init(ctx, "at", &.{
+    var p = getopt.Parser.init(ctx, "hat", &.{
         .{ .name = "all", .id = 'a' },
         .{ .name = "text", .id = 't' },
         .{ .name = "last-dir", .arg = .required, .id = 1100 },
@@ -1606,7 +1606,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "fm (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'a' => hidden = true,
             't' => text_only = true,

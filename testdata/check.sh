@@ -121,6 +121,20 @@ for f in src/commands/*/*.zig; do
   done
 done
 
+# -h is --help, except in pgrep where -h means --no-filename (grep).
+for f in src/commands/*/*.zig; do
+  name=$(basename "$f" .zig)
+  [ -x "$bin/$p$name" ] || continue
+  long=$($bin/$p$name --help 2>/dev/null)
+  if [ "$name" = pgrep ]; then
+    printf '%s\n' "$long" | grep -q -- '^ *-h, --help' && { echo "FAIL pgrep --help claims -h"; fail=1; }
+    continue
+  fi
+  short=$($bin/$p$name -h 2>/dev/null); rc=$?
+  [ $rc = 0 ] && [ -n "$short" ] && [ "$short" = "$long" ] || { echo "FAIL $name -h is not --help (status $rc)"; fail=1; }
+  printf '%s\n' "$long" | grep -q -- '^ *-h, --help' || { echo "FAIL $name --help does not show -h"; fail=1; }
+done
+
 # Tests run only in files that test_all.zig imports.
 for f in $(grep -rl '^test ' src); do
   [ "$f" = src/test_all.zig ] && continue

@@ -27,7 +27,7 @@ const help_text =
     \\  -m, --multiple      pick several; Enter finishes
     \\  -c, --copy          also copy what is picked to the clipboard (OSC 52)
     \\  -0, --null          end each result with NUL, not newline
-    \\      --help          display this help and exit
+    \\  -h, --help          display this help and exit
     \\      --version       output version information and exit
     \\
     \\Keys: the label picks (in capitals: pick and copy), PgUp and PgDn scroll,
@@ -126,7 +126,7 @@ pub fn main(ctx: cli.Context) u8 {
     var copy = false;
     var end: u8 = '\n';
 
-    var p = getopt.Parser.init(ctx, "T:e:lmc0", &.{
+    var p = getopt.Parser.init(ctx, "hT:e:lmc0", &.{
         .{ .name = "type", .arg = .required, .id = 'T' },
         .{ .name = "regex", .arg = .required, .id = 'e' },
         .{ .name = "list", .id = 'l' },
@@ -139,7 +139,7 @@ pub fn main(ctx: cli.Context) u8 {
         .done => break,
         .bad => return 2,
         .opt => |o| switch (o.id) {
-            getopt.help_id => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
+            getopt.help_id, 'h' => return if (cli.writeStdout(ctx.io, help_text)) 0 else 4,
             getopt.version_id => return if (cli.writeStdout(ctx.io, "hints (util-terminal) " ++ root.version ++ "\n")) 0 else 4,
             'T' => {
                 settings.kinds = .{};
