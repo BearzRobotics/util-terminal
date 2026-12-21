@@ -56,7 +56,7 @@ const help_text =
 ;
 
 const image_extensions = [_][]const u8{
-    "png", "jpg", "jpeg", "gif", "bmp", "webp", "qoi", "tif", "tiff", "tga", "pcx", "pnm", "pbm", "pgm", "ppm", "pam",
+    "png", "jpg", "jpeg", "gif", "bmp", "webp", "qoi", "tif", "tiff", "tga", "pcx", "svg", "pnm", "pbm", "pgm", "ppm", "pam",
 };
 
 fn isFile(io: Io, path: []const u8) bool {

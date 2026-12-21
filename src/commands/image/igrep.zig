@@ -32,7 +32,7 @@ const help_text =
     \\not images are never listed (not even with -v).
     \\
     \\Criteria:
-    \\  -f, --format=LIST       png, jpeg (jpg), gif, bmp, webp, qoi, tiff, tga, pcx, netpbm
+    \\  -f, --format=LIST       png, jpeg (jpg), gif, bmp, webp, qoi, tiff, tga, pcx, svg, netpbm
     \\                            (pnm, pbm, pgm, ppm, pam), comma separated
     \\      --min-width=N  --max-width=N     pixels, inclusive
     \\      --min-height=N --max-height=N
@@ -476,7 +476,7 @@ const Run = struct {
         // Where later bytes tell more (a GIF's frames, a PNG's chunks after a large
         // profile, a JPEG's markers), the rest of the header is read too.
         const later = if (root.media.image.format.sniff(r.header[0..n])) |f| switch (f) {
-            .png, .gif, .jpeg, .webp => true,
+            .png, .gif, .jpeg, .webp, .svg => true,
             else => false,
         } else false;
         if (n == first and first == first_read_bytes and later) {

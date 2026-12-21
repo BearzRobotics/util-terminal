@@ -26,5 +26,4 @@ terminal. With it set, a PNG is decoded and not sent as the file.
 ## Consequences
 
 - Without one of the four programs an SVG is reported as undecodable.
-- `iinfo` and the like cannot give the size of an SVG (null); they know it
-  only once drawn.
+- `iinfo` and `igrep` read an SVG's size from its `width`/`height` or `viewBox` (percentages are skipped).

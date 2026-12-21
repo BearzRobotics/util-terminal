@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `icat` shows SVG files, drawn by `rsvg-convert`, `resvg`, `inkscape` or `magick` (decision 0016), and has `-b, --background=#rrggbb` to fill see-through parts of any picture.
+- `iinfo`, `igrep` (`-f svg`) and `iview` know SVG: the size comes from its `width`/`height` or `viewBox`.
 
 ## 0.1.0-rc.7 (pre-release)
 

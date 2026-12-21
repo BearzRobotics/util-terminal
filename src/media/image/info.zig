@@ -84,13 +84,85 @@ pub fn read(data: []const u8) ?Info {
             const h = format_mod.tgaHeader(data) orelse break :blk null;
             break :blk .{ .format = .tga, .width = h.size.width, .height = h.size.height, .bits_per_pixel = h.bits_per_pixel };
         },
-        // Its size is known only once it is drawn.
-        .svg => null,
+        .svg => svg(data),
         .pcx => blk: {
             const h = format_mod.pcxHeader(data) orelse break :blk null;
             break :blk .{ .format = .pcx, .width = h.size.width, .height = h.size.height, .bits_per_pixel = h.bits_per_pixel };
         },
     };
+}
+
+/// The size an SVG is drawn at: its `width` and `height` when both are
+/// lengths, else the `viewBox` (SVG 1.1 §7.1, §5.1). Percentages and font
+/// units say nothing without a viewport, so they are skipped.
+fn svg(data: []const u8) ?Info {
+    const head = data[0..@min(data.len, 64 * 1024)];
+    const start = std.mem.indexOf(u8, head, "<svg") orelse return null;
+    const end = std.mem.indexOfScalarPos(u8, head, start, '>') orelse head.len;
+    const tag = head[start..end];
+    var w: ?f64 = null;
+    var h: ?f64 = null;
+    if (svgAttr(tag, "width")) |v| w = svgLength(v);
+    if (svgAttr(tag, "height")) |v| h = svgLength(v);
+    if (w == null or h == null) if (svgAttr(tag, "viewBox")) |v| {
+        var it = std.mem.tokenizeAny(u8, v, " ,\t\r\n");
+        _ = it.next();
+        _ = it.next();
+        const vw = std.fmt.parseFloat(f64, it.next() orelse "") catch return null;
+        const vh = std.fmt.parseFloat(f64, it.next() orelse "") catch return null;
+        // One side given: the other follows the box's proportions.
+        if (w == null and h != null and vh > 0) w = h.? * vw / vh;
+        if (h == null and w != null and vw > 0) h = w.? * vh / vw;
+        if (w == null and h == null) {
+            w = vw;
+            h = vh;
+        }
+    };
+    const fw = w orelse return null;
+    const fh = h orelse return null;
+    if (!(fw >= 0.5 and fh >= 0.5 and fw <= 1e6 and fh <= 1e6)) return null;
+    return .{ .format = .svg, .width = @intFromFloat(@round(fw)), .height = @intFromFloat(@round(fh)), .alpha = true };
+}
+
+/// The value of attribute `name` in the text of a tag, in either quote.
+fn svgAttr(tag: []const u8, name: []const u8) ?[]const u8 {
+    var from: usize = 0;
+    while (std.mem.indexOfPos(u8, tag, from, name)) |at| {
+        from = at + name.len;
+        if (at == 0 or !std.ascii.isWhitespace(tag[at - 1])) continue;
+        var i = from;
+        while (i < tag.len and std.ascii.isWhitespace(tag[i])) i += 1;
+        if (i >= tag.len or tag[i] != '=') continue;
+        i += 1;
+        while (i < tag.len and std.ascii.isWhitespace(tag[i])) i += 1;
+        if (i >= tag.len or (tag[i] != '"' and tag[i] != '\'')) continue;
+        const close = std.mem.indexOfScalarPos(u8, tag, i + 1, tag[i]) orelse return null;
+        return tag[i + 1 .. close];
+    }
+    return null;
+}
+
+/// A length in CSS pixels (96 to the inch); null for a percentage, font unit
+/// or anything unreadable.
+fn svgLength(text: []const u8) ?f64 {
+    const t = std.mem.trim(u8, text, " \t\r\n");
+    var n: usize = 0;
+    while (n < t.len and (std.ascii.isDigit(t[n]) or t[n] == '.' or t[n] == '-' or t[n] == '+')) n += 1;
+    const v = std.fmt.parseFloat(f64, t[0..n]) catch return null;
+    const unit = t[n..];
+    const k: f64 = if (unit.len == 0 or std.mem.eql(u8, unit, "px")) 1 else if (std.mem.eql(u8, unit, "pt")) 4.0 / 3.0 else if (std.mem.eql(u8, unit, "pc")) 16 else if (std.mem.eql(u8, unit, "in")) 96 else if (std.mem.eql(u8, unit, "cm")) @as(f64, 96) / 2.54 else if (std.mem.eql(u8, unit, "mm")) @as(f64, 96) / 25.4 else return null;
+    return v * k;
+}
+
+test "SVG sizes come from width and height, or the viewBox" {
+    const t = std.testing;
+    try t.expectEqual(@as(u32, 64), svg("<svg xmlns='x' width=\"64\" height='32px'>").?.width);
+    try t.expectEqual(@as(u32, 32), svg("<svg width=\"64\" height='32px'>").?.height);
+    const v = svg("<svg viewBox=\"0 0 24 12\" width=\"100%\">").?;
+    try t.expectEqual(@as(u32, 24), v.width);
+    try t.expectEqual(@as(u32, 12), v.height);
+    try t.expectEqual(@as(u32, 96), svg("<svg width=\"1in\" height=\"1in\">").?.width);
+    try t.expect(svg("<svg>") == null);
 }
 
 fn be32(b: []const u8, at: usize) u32 {
