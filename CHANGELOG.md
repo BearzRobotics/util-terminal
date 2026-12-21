@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `icat` shows SVG files, drawn by `rsvg-convert`, `resvg`, `inkscape` or `magick` (decision 0016), and has `-b, --background=#rrggbb` to fill see-through parts of any picture.
+
 ## 0.1.0-rc.7 (pre-release)
 
 - util-core 0.6.2 (was 0.6.0) and kitty-zig 0.2.1 (was 0.2.0).

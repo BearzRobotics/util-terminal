@@ -20,6 +20,8 @@ pub const Format = enum {
     tiff,
     tga,
     pcx,
+    /// Drawn by a rasterizer program (decision 0016), not decoded here.
+    svg,
 
     pub fn name(f: Format) []const u8 {
         return switch (f) {
@@ -33,6 +35,7 @@ pub const Format = enum {
             .tiff => "TIFF",
             .tga => "TGA",
             .pcx => "PCX",
+            .svg => "SVG",
         };
     }
 };
@@ -50,7 +53,40 @@ pub fn sniff(data: []const u8) ?Format {
     if (std.mem.startsWith(u8, data, "II*\x00") or std.mem.startsWith(u8, data, "MM\x00*")) return .tiff;
     if (pcxSize(data) != null) return .pcx;
     if (tgaHeader(data) != null) return .tga;
+    if (looksLikeSvg(data)) return .svg;
     return null;
+}
+
+/// Whether `data` is an SVG document: after a byte order mark, white space,
+/// the XML declaration, comments and a doctype, an `<svg` element.
+pub fn looksLikeSvg(data: []const u8) bool {
+    var rest = data;
+    if (std.mem.startsWith(u8, rest, "\xef\xbb\xbf")) rest = rest[3..];
+    // Only the head of a file is looked at.
+    rest = rest[0..@min(rest.len, 64 * 1024)];
+    while (true) {
+        rest = std.mem.trimStart(u8, rest, " \t\r\n");
+        if (std.mem.startsWith(u8, rest, "<?")) {
+            const end = std.mem.indexOf(u8, rest, "?>") orelse return false;
+            rest = rest[end + 2 ..];
+        } else if (std.mem.startsWith(u8, rest, "<!--")) {
+            const end = std.mem.indexOf(u8, rest, "-->") orelse return false;
+            rest = rest[end + 3 ..];
+        } else if (std.mem.startsWith(u8, rest, "<!")) {
+            // A doctype, which may hold declarations in brackets.
+            const open = std.mem.indexOfScalar(u8, rest, '[');
+            const close = std.mem.indexOfScalar(u8, rest, '>') orelse return false;
+            if (open != null and open.? < close) {
+                const end = std.mem.indexOf(u8, rest, "]>") orelse return false;
+                rest = rest[end + 2 ..];
+            } else rest = rest[close + 1 ..];
+        } else break;
+    }
+    if (!std.mem.startsWith(u8, rest, "<svg") or rest.len < 5) return false;
+    return switch (rest[4]) {
+        ' ', '\t', '\r', '\n', '>', '/' => true,
+        else => false,
+    };
 }
 
 pub const png_signature = "\x89PNG\r\n\x1a\n";
@@ -102,6 +138,10 @@ test "sniff" {
     try t.expect(sniff("Plain text") == null);
     try t.expect(sniff("RIFF\x00\x00\x00\x00WAVE") == null);
     try t.expect(sniff("") == null);
+    try t.expectEqual(Format.svg, sniff("<svg xmlns=\"http://www.w3.org/2000/svg\"/>").?);
+    try t.expectEqual(Format.svg, sniff("\xef\xbb\xbf<?xml version=\"1.0\"?>\n<!-- c -->\n<!DOCTYPE svg PUBLIC \"a\" \"b\">\n<svg>").?);
+    try t.expect(sniff("<svgs></svgs>") == null);
+    try t.expect(sniff("<html><svg></svg></html>") == null);
     try t.expect(sniff("hello") == null);
 }
 

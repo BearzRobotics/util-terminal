@@ -16,12 +16,15 @@ As part of the multicall binary: `util-terminal icat FILE...`. The standalone ex
 
 **icat** shows image files inside a terminal. It probes the terminal first (see detect(1)) and uses the best way the terminal has: Kitty graphics, iTerm2 inline images, Sixel, or a picture made of characters, which any terminal with 256 colours can show.
 
-With the Kitty protocol, PNG files are sent to the terminal undecoded (the protocol accepts them) when they are at most 8 megapixels and no larger than the terminal would show them; larger ones are decoded, shrunk and sent as raw pixels, because some terminals refuse big PNGs and a smaller picture is faster to send. JPEG, GIF (first frame only), BMP, QOI, TIFF, TGA, PCX and netpbm files are decoded first and sent as raw pixels. WebP is recognised but not supported. The other ways scale the picture in icat itself (except that iTerm2 is given PNG, JPEG and GIF files as they are). Character pictures show two pixels a cell, in 24-bit colour when the environment says the terminal has it. Sixel is not chosen automatically inside tmux or screen, which claim it whether or not the terminal behind them has it; iTerm2 cannot be asked about and is chosen only when TERM_PROGRAM names iTerm2 or WezTerm.
+With the Kitty protocol, PNG files are sent to the terminal undecoded (the protocol accepts them) when they are at most 8 megapixels and no larger than the terminal would show them; larger ones are decoded, shrunk and sent as raw pixels, because some terminals refuse big PNGs and a smaller picture is faster to send. JPEG, GIF (first frame only), BMP, QOI, TIFF, TGA, PCX and netpbm files are decoded first and sent as raw pixels. SVG files are drawn at their own size by `rsvg-convert`, `resvg`, `inkscape` or `magick`, the first of them that is installed (without one, SVG is not supported). WebP is recognised but not supported. The other ways scale the picture in icat itself (except that iTerm2 is given PNG, JPEG and GIF files as they are). Character pictures show two pixels a cell, in 24-bit colour when the environment says the terminal has it. Sixel is not chosen automatically inside tmux or screen, which claim it whether or not the terminal behind them has it; iTerm2 cannot be asked about and is chosen only when TERM_PROGRAM names iTerm2 or WezTerm.
 
 # OPTIONS
 
 -p NAME, --protocol=NAME
 : `auto` (default), `kitty`, `iterm2`, `sixel` or `ansi` (characters). An explicit choice is never replaced by another: if the terminal says it lacks that protocol, icat stops with exit status 5. If the terminal merely gave no answer to the probe, an explicit choice is tried anyway.
+
+-b HEX, --background=HEX
+: Fill the see-through parts of every picture with this colour (`#rrggbb`), so that transparent pictures can be seen. A PNG is then decoded, not sent as the file.
 
 -n, --natural
 : Do not shrink large images. By default an image larger than the terminal (rows minus one, by columns) is scaled down to fit, keeping its aspect ratio; smaller images keep their own size and are never enlarged. The terminal size and cell size come from the terminal (TIOCGWINSZ); if it reports no pixel size, a cell of 9x18 pixels is assumed, so the fit is approximate. If the size cannot be read at all, nothing is scaled.

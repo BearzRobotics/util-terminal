@@ -202,6 +202,7 @@ pub fn parseFormat(name: []const u8) ?Format {
         .{ "tif", .tiff },
         .{ "tga", .tga },
         .{ "pcx", .pcx },
+        .{ "svg", .svg },
         .{ "netpbm", .netpbm },
         .{ "pnm", .netpbm },
         .{ "pbm", .netpbm },

@@ -50,7 +50,7 @@ pub fn decode(allocator: std.mem.Allocator, bytes: []const u8) Error!Decoded {
     };
 }
 
-fn own(allocator: std.mem.Allocator, bytes: []const u8) Error!Decoded {
+pub fn own(allocator: std.mem.Allocator, bytes: []const u8) Error!Decoded {
     if (!trusted(bytes)) return error.Unsupported;
     // Only the first picture of an animation is wanted, whatever the length of
     // the animation: the decoder is given that much and the trailer.

@@ -84,6 +84,8 @@ pub fn read(data: []const u8) ?Info {
             const h = format_mod.tgaHeader(data) orelse break :blk null;
             break :blk .{ .format = .tga, .width = h.size.width, .height = h.size.height, .bits_per_pixel = h.bits_per_pixel };
         },
+        // Its size is known only once it is drawn.
+        .svg => null,
         .pcx => blk: {
             const h = format_mod.pcxHeader(data) orelse break :blk null;
             break :blk .{ .format = .pcx, .width = h.size.width, .height = h.size.height, .bits_per_pixel = h.bits_per_pixel };

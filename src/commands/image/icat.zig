@@ -14,6 +14,10 @@ const image = root.media.image;
 const require = root.terminal.require;
 const transfer = root.terminal.transfer;
 
+/// The colour put behind see-through parts (`--background`); with one set,
+/// every picture is decoded, so a PNG is not sent as the file.
+var fill: ?[3]u8 = null;
+
 /// Largest input accepted, to bound memory (the file is held whole).
 const max_input_bytes = 64 * 1024 * 1024;
 
@@ -22,8 +26,9 @@ const help_text =
     \\       icat --clear
     \\Display images in the terminal. FILE '-' reads standard input.
     \\
-    \\Supported files: PNG, JPEG, GIF (first frame), BMP, QOI and netpbm. PNG is sent
-    \\to the terminal as is; the others are decoded first.
+    \\Supported files: PNG, JPEG, GIF (first frame), BMP, QOI, netpbm and SVG. PNG is
+    \\sent to the terminal as is; the others are decoded first. SVG is drawn by
+    \\rsvg-convert, resvg, inkscape or magick, whichever is installed.
     \\
     \\  -p, --protocol=NAME   auto (default), kitty, iterm2, sixel or ansi
     \\                          (characters). auto takes the best the terminal
@@ -31,6 +36,8 @@ const help_text =
     \\  -w, --width=COLS      display width in terminal columns
     \\  -H, --height=ROWS     display height in terminal rows
     \\                          (one of the two keeps the aspect ratio)
+    \\  -b, --background=HEX  fill see-through parts with this colour (#rrggbb), so
+    \\                          that transparent pictures can be seen
     \\  -n, --natural         do not shrink large images to fit the terminal
     \\  -g, --grid           show the images as a contact sheet of thumbnails
     \\                          instead of one by one, with a numbered list of the
@@ -63,6 +70,7 @@ const help_text =
     \\Examples:
     \\  icat photo.png
     \\  icat -w 60 a.png b.png
+    \\  icat -b '#ffffff' logo.svg
     \\  curl -s https://example.org/x.png | icat -
     \\
     \\See icat(1) in the manual (man icat).
@@ -84,13 +92,14 @@ pub fn main(ctx: cli.Context) u8 {
     var timeout_ms: i32 = 500;
 
     var json_in = false;
-    var p = getopt.Parser.init(ctx, "hp:w:H:nt:g0", &.{
+    var p = getopt.Parser.init(ctx, "hp:w:H:nt:g0b:", &.{
         .{ .name = "json-in", .id = root.pipeline.json_in_id },
         .{ .name = "protocol", .arg = .required, .id = 'p' },
         .{ .name = "width", .arg = .required, .id = 'w' },
         .{ .name = "height", .arg = .required, .id = 'H' },
         .{ .name = "timeout", .arg = .required, .id = 't' },
         .{ .name = "natural", .id = 'n' },
+        .{ .name = "background", .arg = .required, .id = 'b' },
         .{ .name = "clear", .id = 1100 },
         .{ .name = "transmit", .arg = .required, .id = 1101 },
         .{ .name = "medium", .arg = .required, .id = 1105 },
@@ -133,6 +142,10 @@ pub fn main(ctx: cli.Context) u8 {
                 timeout_ms = ms;
             },
             'n' => natural = true,
+            'b' => fill = image.convert.parseColour(o.arg.?) orelse {
+                getopt.usageError(ctx, "invalid colour: '{s}' (use #rrggbb)", .{o.arg.?});
+                return 2;
+            },
             'g' => grid = true,
             '0' => nul_list = true,
             1102, 1103 => {
@@ -317,7 +330,7 @@ pub fn main(ctx: cli.Context) u8 {
         // is the terminal's work. Raw pixels are not decoded by the terminal.
         // A terminal that said it cannot take PNG data gets raw pixels.
         // An animation goes to iTerm2 as its first picture, not whole.
-        const as_file = !force_raw and !(backend == .iterm2 and fmt == .gif) and (backend != .kitty or detected.graphics.kitty_png != .unsupported) and
+        const as_file = !force_raw and fill == null and !(backend == .iterm2 and fmt == .gif) and (backend != .kitty or detected.graphics.kitty_png != .unsupported) and
             if (png_size) |sz| pngFitsAsFile(fitter, sz) else true;
         // Holds a compressed copy or a shared memory object until the
         // terminal has answered.
@@ -468,6 +481,7 @@ fn makeThumb(ctx: cli.Context, path: []const u8, edge: u32) ?Thumb {
         return null;
     };
     defer upright.deinit(ctx.gpa);
+    if (fill) |colour| image.convert.flatten(upright.rgba, colour);
     const sw: u32 = @intCast(upright.width);
     const sh: u32 = @intCast(upright.height);
     const size = image.scale.fit(sw, sh, edge, edge);
@@ -545,6 +559,7 @@ fn showDecoded(ctx: cli.Context, w: *Io.Writer, backend: renderer.Backend, fitte
         return null;
     };
     defer upright.deinit(ctx.gpa);
+    if (fill) |colour| image.convert.flatten(upright.rgba, colour);
     const plan = fitter.plan(@intCast(upright.width), @intCast(upright.height));
     // Send no more pixels than the picture will occupy on screen.
     var px_w: u32 = @intCast(upright.width);
