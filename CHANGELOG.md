@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-rc.9 (pre-release)
+
+- util-core 0.7.0 (was 0.6.2), with regex-zig 0.9.0 underneath. No source changes were needed here; what changed in the library is in util-core's changelog.
+
 ## 0.1.0-rc.8 (pre-release)
 
 - `icat` shows SVG files, drawn by `rsvg-convert`, `resvg`, `inkscape` or `magick` (decision 0016), and has `-b, --background=#rrggbb` to fill see-through parts of any picture.
